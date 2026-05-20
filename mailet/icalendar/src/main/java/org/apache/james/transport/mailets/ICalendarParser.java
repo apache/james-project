@@ -139,7 +139,7 @@ public class ICalendarParser extends GenericMailet {
         ICal4JTimeZoneRegistry timeZoneRegistry = new ICal4JTimeZoneRegistry(remainingCustomTimezones);
         CalendarBuilder builder = new CalendarBuilder(
             CalendarParserFactory.getInstance().get(),
-            new ContentHandlerContext().withSupressInvalidProperties(true)
+            new ContentHandlerContext().withSuppressInvalidProperties(true)
                 .withPropertyFactorySupplier(InMemoryAttachFactory::propertyFactories)
                 .withComponentFactorySupplier(timeZoneRegistry::componentFactories),
             timeZoneRegistry);
