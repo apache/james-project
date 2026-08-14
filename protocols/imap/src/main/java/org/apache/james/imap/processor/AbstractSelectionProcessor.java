@@ -159,6 +159,7 @@ abstract class AbstractSelectionProcessor<R extends AbstractMailboxSelectionRequ
             .flatMap(metaData -> {
                 SelectedMailbox selected = session.getSelected();
                 permanentFlags(responder, metaData.getPermanentFlags(), selected, session.getMailboxSession());
+                selected.resetNewApplicableFlags();
                 highestModSeq(responder, metaData);
                 uidNext(responder, metaData, selected);
 
