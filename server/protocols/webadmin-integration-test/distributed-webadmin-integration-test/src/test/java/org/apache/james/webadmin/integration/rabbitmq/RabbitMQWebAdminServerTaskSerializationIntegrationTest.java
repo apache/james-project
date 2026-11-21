@@ -415,7 +415,9 @@ class RabbitMQWebAdminServerTaskSerializationIntegrationTest {
     }
 
     @Test
-    void userReindexingShouldComplete() {
+    void userReindexingShouldComplete() throws Exception {
+        dataProbe.addUser(USERNAME, "secret");
+
         String taskId = with()
                 .queryParam("task", "reIndex")
             .post("users/" + USERNAME + "/mailboxes")
