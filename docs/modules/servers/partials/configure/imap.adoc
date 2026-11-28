@@ -131,7 +131,7 @@ will use the specified value.
 | Set the maximum simultaneous incoming connections per IP for this service
 
 | concurrentRequests
-| Maximum number of IMAP requests executed simultaneously. Past that limit requests are queued. Defaults to 20.
+| Maximum number of IMAP requests executed simultaneously. Past that limit requests are queued. Defaults to 128.
 Negative values deactivate this feature, leading to unbounded concurrency.
 
 | maxQueueSize
