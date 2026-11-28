@@ -19,7 +19,7 @@
 
 package org.apache.james.jmap.memory.identity
 
-import com.google.common.collect.{HashBasedTable, Table}
+import com.google.common.collect.{HashBasedTable, Table, Tables}
 import org.apache.james.core.Username
 import org.apache.james.jmap.api.identity.{CustomIdentityDAO, IdentityCreationRequest, IdentityNotFoundException, IdentityUpdate}
 import org.apache.james.jmap.api.model.{Identity, IdentityId}
@@ -29,7 +29,7 @@ import reactor.core.scala.publisher.{SFlux, SMono}
 import scala.jdk.CollectionConverters._
 
 class MemoryCustomIdentityDAO extends CustomIdentityDAO {
-  private val table: Table[Username, IdentityId, Identity] = HashBasedTable.create
+  private val table: Table[Username, IdentityId, Identity] = Tables.synchronizedTable(HashBasedTable.create[Username, IdentityId, Identity]())
 
   override def save(user: Username, creationRequest: IdentityCreationRequest): Publisher[Identity] =
     save(user, IdentityId.generate, creationRequest)
@@ -39,17 +39,25 @@ class MemoryCustomIdentityDAO extends CustomIdentityDAO {
       .map(creationRequest.asIdentity)
       .doOnNext(identity => table.put(user, identity.id, identity))
 
-  override def list(user: Username): Publisher[Identity] = SFlux.fromIterable(table.row(user).values().asScala)
+  override def list(user: Username): Publisher[Identity] =
+    SFlux.defer(SFlux.fromIterable(table.synchronized(table.row(user).values().asScala.toList)))
 
   override def findByIdentityId(user: Username, identityId: IdentityId): SMono[Identity] =
-    SFlux.fromIterable(table.row(user).values().asScala)
-      .filter(identity => identity.id.equals(identityId))
-      .next()
+    SMono.fromCallable(() => table.get(user, identityId))
 
   override def update(user: Username, identityId: IdentityId, identityUpdate: IdentityUpdate): Publisher[Unit] =
-    Option(table.get(user, identityId))
-      .map(identityUpdate.update)
-      .fold(SMono.error[Unit](IdentityNotFoundException(identityId)))(identity => SMono.fromCallable[Unit](() => table.put(user, identityId, identity)))
+    SMono.fromCallable(() => updateIfExists(user, identityId, identityUpdate))
+      .flatMap(_.fold(SMono.error[Unit](IdentityNotFoundException(identityId)))(_ => SMono.just(())))
+
+  private def updateIfExists(user: Username, identityId: IdentityId, identityUpdate: IdentityUpdate): Option[Identity] =
+    table.synchronized {
+      Option(table.get(user, identityId))
+        .map(identityUpdate.update)
+        .map(updatedIdentity => {
+          table.put(user, identityId, updatedIdentity)
+          updatedIdentity
+        })
+    }
 
   override def upsert(user: Username, patch: Identity): SMono[Unit] = SMono.fromCallable[Unit](() => table.put(user, patch.id, patch))
 
@@ -57,5 +65,5 @@ class MemoryCustomIdentityDAO extends CustomIdentityDAO {
     .doOnNext(id => table.remove(username, id))
     .`then`()
 
-  override def delete(username: Username): Publisher[Unit] = SMono.fromCallable(() => table.rowMap().remove(username))
+  override def delete(username: Username): Publisher[Unit] = SMono.fromCallable(() => table.synchronized(table.rowMap().remove(username)))
 }
