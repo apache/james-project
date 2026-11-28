@@ -292,13 +292,9 @@ public class SelectedMailboxImpl implements SelectedMailbox, EventListener.React
     }
 
     @Override
-    public synchronized void resetEvents() {
-        sizeChanged.set(false);
-        flagUpdateUids.clear();
+    public synchronized void resetEvents(Collection<MessageUid> reportedFlagUpdateUids) {
+        flagUpdateUids.removeAll(reportedFlagUpdateUids);
         isDeletedByOtherSession.set(false);
-        long stamp = applicableFlagsLock.writeLock();
-        applicableFlags = applicableFlags.ackUpdates();
-        applicableFlagsLock.unlockWrite(stamp);
     }
 
     @Override
@@ -324,10 +320,10 @@ public class SelectedMailboxImpl implements SelectedMailbox, EventListener.React
     }
     
     @Override
-    public synchronized void resetExpungedUids() {
-        // The expunged messages are no longer \Recent: forget them before forgetting the expunged UIDs
-        checkExpungedRecents();
-        expungedUids.clear();
+    public synchronized void resetExpungedUids(Collection<MessageUid> reportedExpungedUids) {
+        // The reported expunged messages are no longer \Recent: forget them before forgetting their expunged UIDs
+        reportedExpungedUids.forEach(this::removeRecent);
+        expungedUids.removeAll(reportedExpungedUids);
     }
 
     /**
@@ -350,6 +346,11 @@ public class SelectedMailboxImpl implements SelectedMailbox, EventListener.React
     @Override
     public final boolean isSizeChanged() {
         return sizeChanged.get();
+    }
+
+    @Override
+    public final boolean getAndResetSizeChanged() {
+        return sizeChanged.getAndSet(false);
     }
 
     /**
