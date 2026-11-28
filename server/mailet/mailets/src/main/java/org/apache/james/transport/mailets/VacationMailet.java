@@ -175,14 +175,29 @@ public class VacationMailet extends GenericMailet {
                 .vacation(vacation)
                 .build(mimeMessageBodyGenerator);
 
-            sendNotification(vacationReply, recipient);
-
-            vacationService.registerNotification(AccountId.fromString(recipient.toString()),
-                RecipientId.fromMailAddress(processedMail.getMaybeSender().get()),
-                vacation.getToDate())
-                .block();
+            if (registerNotification(recipient, processedMail, vacation)) {
+                sendNotification(vacationReply, recipient);
+            }
         } catch (MessagingException e) {
             LOGGER.warn("Failed to send JMAP vacation notification from {} to {}", recipient, processedMail.getMaybeSender(), e);
+        }
+    }
+
+    /**
+     * Registering before sending, atomically, lets only one of the mails processed at once send the reply.
+     *
+     * @return true when this mail is the one to reply to
+     */
+    private boolean registerNotification(MailAddress recipient, Mail processedMail, Vacation vacation) {
+        try {
+            return vacationService.registerNotificationIfAbsent(AccountId.fromString(recipient.toString()),
+                    RecipientId.fromMailAddress(processedMail.getMaybeSender().get()),
+                    vacation.getToDate())
+                .blockOptional()
+                .orElse(true);
+        } catch (RuntimeException e) {
+            LOGGER.warn("Failed to register JMAP vacation notification from {} to {}, sending it anyway", recipient, processedMail.getMaybeSender(), e);
+            return true;
         }
     }
 
