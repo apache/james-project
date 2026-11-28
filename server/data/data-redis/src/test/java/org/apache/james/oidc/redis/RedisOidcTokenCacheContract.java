@@ -21,6 +21,7 @@ package org.apache.james.oidc.redis;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -32,6 +33,7 @@ import org.apache.james.backends.redis.RedisClientFactory;
 import org.apache.james.backends.redis.RedisConfiguration;
 import org.apache.james.backends.redis.RedisReactiveCommandsFactory;
 import org.apache.james.core.Username;
+import org.apache.james.oidc.LoggedOutSessionException;
 import org.apache.james.oidc.OidcTokenCache;
 import org.apache.james.oidc.OidcTokenCacheConfiguration;
 import org.apache.james.oidc.OidcTokenCacheContract;
@@ -97,6 +99,18 @@ public abstract class RedisOidcTokenCacheContract extends OidcTokenCacheContract
         verify(tokenInfoResolver, times(1)).apply(token);
     }
 
+    @Test
+    public void cacheHitShouldBeRefusedWhenTheLogoutMissedTheToken() {
+        testee().associatedInformation(token).block();
+        // The logout cannot find the cached token under its session
+        redisCommands.del(RedisOidcTokenCacheKeyPrefix.JAMES_DEFAULT.sidPrefix() + SID_STRING).block();
+
+        testee().invalidate(SID).block();
+
+        assertThatThrownBy(() -> testee().associatedInformation(token).block())
+            .isInstanceOf(LoggedOutSessionException.class);
+    }
+
     @Timeout(value = 30, unit = TimeUnit.SECONDS)
     @Test
     public void associatedUsernameShouldStillReturnValueWhenRedisIsDown() {
@@ -124,7 +138,8 @@ public abstract class RedisOidcTokenCacheContract extends OidcTokenCacheContract
 
         pauseRedis();
 
-        assertThatCode(() -> testee().invalidate(SID).block())
+        // Another session: a logout recorded in Redis refuses the tokens of its own session
+        assertThatCode(() -> testee().invalidate(SID_2).block())
             .doesNotThrowAnyException();
 
         assertThat(testee().associatedInformation(token).block())
