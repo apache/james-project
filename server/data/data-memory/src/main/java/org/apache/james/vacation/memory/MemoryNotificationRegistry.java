@@ -20,6 +20,7 @@
 package org.apache.james.vacation.memory;
 
 import java.time.ZonedDateTime;
+import java.util.Collection;
 import java.util.Optional;
 
 import jakarta.inject.Inject;
@@ -68,6 +69,31 @@ public class MemoryNotificationRegistry implements NotificationRegistry {
     public Mono<Void> register(AccountId accountId, RecipientId recipientId, Optional<ZonedDateTime> expiryDate) {
         registrations.put(accountId, new Entry(recipientId, expiryDate));
         return Mono.empty();
+    }
+
+    @Override
+    public Mono<Boolean> registerIfAbsent(AccountId accountId, RecipientId recipientId, Optional<ZonedDateTime> expiryDate) {
+        return Mono.fromCallable(() -> {
+            ZonedDateTime currentTime = zonedDateTimeProvider.get();
+            synchronized (registrations) {
+                Collection<Entry> entries = registrations.get(accountId);
+                boolean alreadyRegistered = entries.stream()
+                    .filter(entry -> entry.getRecipientId().equals(recipientId))
+                    .anyMatch(entry -> isActive(currentTime, entry));
+                if (alreadyRegistered) {
+                    return false;
+                }
+                entries.removeIf(entry -> entry.getRecipientId().equals(recipientId));
+                registrations.put(accountId, new Entry(recipientId, expiryDate));
+                return true;
+            }
+        });
+    }
+
+    private boolean isActive(ZonedDateTime currentTime, Entry entry) {
+        return entry.getExpiryDate()
+            .map(registrationEnd -> isStrictlyBefore(currentTime, registrationEnd))
+            .orElse(true);
     }
 
     @Override
