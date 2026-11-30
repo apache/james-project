@@ -51,7 +51,8 @@ public class JPAMariaDBJamesServerTest {
     public Path tempDir;
 
     @Container
-    public MariaDBContainer<?> mariaDB = new MariaDBContainer<>();
+    public MariaDBContainer<?> mariaDB = new MariaDBContainer<>()
+        .withUrlParam("sslMode", "disable");
 
     @BeforeEach
     public void setup() throws Exception {
