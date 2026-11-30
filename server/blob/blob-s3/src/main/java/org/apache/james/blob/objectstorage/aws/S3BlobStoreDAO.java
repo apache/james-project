@@ -324,7 +324,7 @@ public class S3BlobStoreDAO implements BlobStoreDAO {
         return Mono.using(
             () -> new FileBackedOutputStream(FILE_THRESHOLD),
             fileBackedOutputStream ->
-                Mono.fromCallable(() -> IOUtils.copy(inputStream, fileBackedOutputStream))
+                Mono.fromCallable(() -> IOUtils.copyLarge(inputStream, fileBackedOutputStream))
                     .flatMap(size -> save(bucketName, blobId, new FileBackedOutputStreamByteSource(fileBackedOutputStream, size), blobMetadata)),
             Throwing.consumer(FileBackedOutputStream::reset),
             LAZY)
