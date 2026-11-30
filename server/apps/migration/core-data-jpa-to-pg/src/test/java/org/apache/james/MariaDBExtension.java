@@ -44,6 +44,7 @@ public class MariaDBExtension implements GuiceModuleTestExtension {
 
     public MariaDBExtension() {
         container = new MariaDBContainer<>("mariadb:10.6")
+                .withUrlParam("sslMode", "disable")
                 .withLogConsumer(MariaDBExtension::displayDockerLog)
                 .withReuse(true);
     }
