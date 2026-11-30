@@ -185,6 +185,13 @@ public class InMemoryMailboxMapper implements MailboxMapper {
             .filter(mailbox -> hasRightOn(mailbox, userName, right));
     }
 
+    @Override
+    public Flux<Mailbox> findNonPersonalMailboxesDenyingRights(Username userName) {
+        return Mono.fromCallable(mailboxesById::values)
+            .flatMapIterable(Function.identity())
+            .filter(mailbox -> mailbox.getACL().getEntries().containsKey(MailboxACL.EntryKey.createUserEntryKey(userName, true)));
+    }
+
     private Boolean hasRightOn(Mailbox mailbox, Username userName, Right right) {
         return Optional.ofNullable(
             mailbox.getACL()

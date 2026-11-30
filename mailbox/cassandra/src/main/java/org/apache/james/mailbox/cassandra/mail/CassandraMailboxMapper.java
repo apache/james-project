@@ -286,4 +286,12 @@ public class CassandraMailboxMapper implements MailboxMapper {
                 .map(Pair::getLeft)
                 .flatMap(this::retrieveMailbox, CONCURRENCY));
     }
+
+    @Override
+    public Flux<Mailbox> findNonPersonalMailboxesDenyingRights(Username userName) {
+        return performReadRepair(
+            userMailboxRightsDAO.listNegativeRightsForUser(userName)
+                .map(Pair::getLeft)
+                .flatMap(this::retrieveMailbox, CONCURRENCY));
+    }
 }
