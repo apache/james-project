@@ -90,13 +90,26 @@ public class ACLUsernameChangeTaskStep implements UsernameChangeTaskStep {
 
     private Publisher<? extends Void> migrateACLs(Username oldUsername, Username newUsername, Mailbox mailbox) {
         MailboxSession ownerSession = mailboxManager.createSystemSession(mailbox.getUser());
-        MailboxACL.Rfc4314Rights rights = Optional.ofNullable(mailbox.getACL().getEntries().get(MailboxACL.EntryKey.createUserEntryKey(oldUsername)))
-            .orElse(MailboxACL.NO_RIGHTS);
 
-        return Mono.fromRunnable(Throwing.runnable(() -> mailboxManager.applyRightsCommand(mailbox.getMailboxId(), MailboxACL.command().rights(rights).forUser(newUsername).asAddition(), ownerSession)))
-            .then(Mono.fromRunnable(Throwing.runnable(() -> mailboxManager.applyRightsCommand(mailbox.getMailboxId(), MailboxACL.command().rights(rights).forUser(oldUsername).asRemoval(), ownerSession))))
-            .subscribeOn(ReactorUtils.BLOCKING_CALL_WRAPPER)
+        // Negative entries are migrated too, and first: a right denied to the old name must stay denied to the new one,
+        // even while the positive entry is being migrated
+        return Flux.just(true, false)
+            .concatMap(negative -> migrateEntry(MailboxACL.EntryKey.createUserEntryKey(oldUsername, negative),
+                MailboxACL.EntryKey.createUserEntryKey(newUsername, negative), mailbox, ownerSession))
             .then()
             .doFinally(any -> mailboxManager.endProcessingRequest(ownerSession));
+    }
+
+    private Mono<Void> migrateEntry(MailboxACL.EntryKey oldKey, MailboxACL.EntryKey newKey, Mailbox mailbox, MailboxSession ownerSession) {
+        MailboxACL.Rfc4314Rights rights = Optional.ofNullable(mailbox.getACL().getEntries().get(oldKey))
+            .orElse(MailboxACL.NO_RIGHTS);
+        if (rights.isEmpty()) {
+            return Mono.empty();
+        }
+
+        return Mono.fromRunnable(Throwing.runnable(() -> mailboxManager.applyRightsCommand(mailbox.getMailboxId(), MailboxACL.command().key(newKey).rights(rights).asAddition(), ownerSession)))
+            .then(Mono.fromRunnable(Throwing.runnable(() -> mailboxManager.applyRightsCommand(mailbox.getMailboxId(), MailboxACL.command().key(oldKey).rights(rights).asRemoval(), ownerSession))))
+            .subscribeOn(ReactorUtils.BLOCKING_CALL_WRAPPER)
+            .then();
     }
 }
