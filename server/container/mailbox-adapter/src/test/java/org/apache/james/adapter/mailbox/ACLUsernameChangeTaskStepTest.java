@@ -115,6 +115,21 @@ class ACLUsernameChangeTaskStepTest {
     }
 
     @Test
+    void shouldMigrateNegativeOnlyACLs() throws Exception {
+        MailboxSession cedricSession = mailboxManager.createSystemSession(CEDRIC);
+        mailboxManager.createMailbox(MailboxPath.inbox(CEDRIC), MailboxManager.CreateOption.NONE, cedricSession);
+        mailboxManager.applyRightsCommand(MailboxPath.inbox(CEDRIC),
+            MailboxACL.command().key(MailboxACL.EntryKey.createUserEntryKey(ALICE, true)).rights(MailboxACL.Right.Read).asAddition(),
+            cedricSession);
+
+        Mono.from(testee.changeUsername(ALICE, BOB)).block();
+
+        assertThat(mailboxManager.listRights(MailboxPath.inbox(CEDRIC), cedricSession).getEntries())
+            .doesNotContainKey(MailboxACL.EntryKey.createUserEntryKey(ALICE, true))
+            .containsEntry(MailboxACL.EntryKey.createUserEntryKey(BOB, true), new MailboxACL.Rfc4314Rights(MailboxACL.Right.Read));
+    }
+
+    @Test
     void shouldMigrateSubscriptionsOnDelegatedUsers() throws Exception {
         MailboxSession cedricSession = mailboxManager.createSystemSession(CEDRIC);
         mailboxManager.createMailbox(MailboxPath.inbox(CEDRIC), MailboxManager.CreateOption.NONE, cedricSession);

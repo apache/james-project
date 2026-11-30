@@ -82,6 +82,13 @@ public interface MailboxMapper extends Mapper {
     Flux<Mailbox> findNonPersonalMailboxes(Username userName, Right right);
 
     /**
+     * Return the {@link Mailbox} denying rights to the given userName, as far as the implementation tracks them
+     */
+    default Flux<Mailbox> findNonPersonalMailboxesDenyingRights(Username userName) {
+        return Flux.empty();
+    }
+
+    /**
      * Return a List of {@link Mailbox} which name is like the given name
      */
     Flux<Mailbox> findMailboxWithPathLike(MailboxQuery.UserBound query);

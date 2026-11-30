@@ -39,7 +39,6 @@ import org.apache.james.backends.cassandra.utils.CassandraAsyncExecutor;
 import org.apache.james.backends.cassandra.utils.ProfileLocator;
 import org.apache.james.core.Username;
 import org.apache.james.mailbox.acl.ACLDiff;
-import org.apache.james.mailbox.acl.PositiveUserACLDiff;
 import org.apache.james.mailbox.cassandra.ids.CassandraId;
 import org.apache.james.mailbox.exception.UnsupportedRightException;
 import org.apache.james.mailbox.model.MailboxACL;
@@ -106,20 +105,25 @@ public class CassandraUserMailboxRightsDAO {
             .build());
     }
 
+    // Negative user entries are indexed under their serialized key ("-user"): no username can start with the negative
+    // marker, so these partitions never collide with the positive ones, that are the only ones read for access
     public Mono<Void> update(CassandraId cassandraId, ACLDiff aclDiff) {
-        PositiveUserACLDiff userACLDiff = new PositiveUserACLDiff(aclDiff);
         return Flux.merge(
-                addAll(cassandraId, userACLDiff.addedEntries()),
-                removeAll(cassandraId, userACLDiff.removedEntries()),
-                addAll(cassandraId, userACLDiff.changedEntries()))
+                addAll(cassandraId, aclDiff.addedEntries().filter(this::hasUserKey)),
+                removeAll(cassandraId, aclDiff.removedEntries().filter(this::hasUserKey)),
+                addAll(cassandraId, aclDiff.changedEntries().filter(this::hasUserKey)))
             .then();
+    }
+
+    private boolean hasUserKey(MailboxACL.Entry entry) {
+        return entry.getKey().getNameType().equals(MailboxACL.NameType.user);
     }
 
     private Flux<Void> removeAll(CassandraId cassandraId, Stream<MailboxACL.Entry> removedEntries) {
         return Flux.fromStream(removedEntries)
             .flatMap(entry -> cassandraAsyncExecutor.executeVoid(
                     delete.bind()
-                        .setString(USER_NAME, entry.getKey().getName())
+                        .setString(USER_NAME, entry.getKey().serialize())
                         .setUuid(MAILBOX_ID, cassandraId.asUuid())
                         .setExecutionProfile(writeProfile)),
                 DEFAULT_CONCURRENCY);
@@ -129,7 +133,7 @@ public class CassandraUserMailboxRightsDAO {
         return Flux.fromStream(addedEntries)
             .flatMap(entry -> cassandraAsyncExecutor.executeVoid(
                     insert.bind()
-                        .setString(USER_NAME, entry.getKey().getName())
+                        .setString(USER_NAME, entry.getKey().serialize())
                         .setUuid(MAILBOX_ID, cassandraId.asUuid())
                         .setString(RIGHTS, entry.getValue().serialize())
                         .setExecutionProfile(writeProfile)),
@@ -150,6 +154,17 @@ public class CassandraUserMailboxRightsDAO {
         return cassandraAsyncExecutor.executeRows(
                 selectUser.bind()
                     .setString(USER_NAME, userName.asString())
+                    .setExecutionProfile(readProfile))
+            .map(Throwing.function(this::toPair));
+    }
+
+    /**
+     * Lists the rights denied to this user. Only the negative entries written since they are indexed are listed.
+     */
+    public Flux<Pair<CassandraId, Rfc4314Rights>> listNegativeRightsForUser(Username userName) {
+        return cassandraAsyncExecutor.executeRows(
+                selectUser.bind()
+                    .setString(USER_NAME, MailboxACL.EntryKey.createUserEntryKey(userName, true).serialize())
                     .setExecutionProfile(readProfile))
             .map(Throwing.function(this::toPair));
     }
