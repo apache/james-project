@@ -184,7 +184,13 @@ public class JamesServerExtension implements BeforeAllCallback, BeforeEachCallba
     }
 
     private void stop(ExtensionContext extensionContext) throws Exception {
-        guiceJamesServer.stop();
+        try {
+            guiceJamesServer.stop();
+        } finally {
+            // The extension usually lives in a static field: holding the stopped server would keep its whole
+            // object graph alive for every test class run later in the same (reused) fork.
+            guiceJamesServer = null;
+        }
         registrableExtension.afterEach(extensionContext);
         folderRegistrableExtension.afterEach(extensionContext);
     }
