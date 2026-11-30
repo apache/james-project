@@ -68,6 +68,8 @@ public class ACLUsernameChangeTaskStep implements UsernameChangeTaskStep {
         MailboxMapper mailboxMapper = mailboxManager.getMapperFactory().getMailboxMapper(oldSession);
         return Flux.fromArray(MailboxACL.Right.values())
             .concatMap(right -> mailboxMapper.findNonPersonalMailboxes(oldUsername, right))
+            // A mailbox can only deny rights to the user
+            .concatWith(mailboxMapper.findNonPersonalMailboxesDenyingRights(oldUsername))
             .distinct(Mailbox::getMailboxId)
             .filter(mailbox -> !mailbox.getUser().equals(oldUsername))
             .concatMap(mailbox -> migrateACLs(oldUsername, newUsername, mailbox))
