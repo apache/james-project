@@ -72,10 +72,12 @@ public class MetadataResponseEncoder implements ImapResponseEncoder<MetadataResp
         }
     }
 
-    // RFC 5464: a value may hold several lines, which a quoted string can not carry. A NUL fits in neither of them:
-    // SETMETADATA refuses it, values stored before that get it replaced, by ImapResponseComposer#quote otherwise.
+    // RFC 5464: a value may hold several lines, which a quoted string can not carry. Nor can it carry a non ASCII
+    // character (ImapResponseComposer#quote writes '?' in its place): a literal holds the UTF-8 bytes of the value
+    // intact. A NUL fits in neither of them: SETMETADATA refuses it, values stored before that get it replaced, by
+    // ImapResponseComposer#quote otherwise.
     private void composeValue(ImapResponseComposer composer, String value) throws IOException {
-        if (LINE_BREAK.matchesAnyOf(value)) {
+        if (LINE_BREAK.matchesAnyOf(value) || !CharMatcher.ascii().matchesAllOf(value)) {
             composer.literal(BytesBackedLiteral.of(value.replace('\0', ' ').getBytes(StandardCharsets.UTF_8)));
         } else {
             composer.quote(value);

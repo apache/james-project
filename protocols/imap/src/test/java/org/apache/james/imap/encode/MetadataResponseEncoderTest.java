@@ -21,6 +21,8 @@ package org.apache.james.imap.encode;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.charset.StandardCharsets;
+
 import org.apache.james.imap.encode.base.ByteImapResponseWriter;
 import org.apache.james.imap.encode.base.ImapResponseComposerImpl;
 import org.apache.james.imap.message.response.MetadataResponse;
@@ -102,6 +104,23 @@ class MetadataResponseEncoderTest {
         assertThat(byteImapResponseWriter.getString())
             .contains("/private/comment {10}\r\n")
             .contains("two\r\nlines")
+            .contains(" /shared/comment \"Shared comment\")\r\n");
+    }
+
+    @Test
+    void encodingShouldKeepNonAsciiCharactersOfAValue() throws Exception {
+        MetadataResponse response = new MetadataResponse("INBOX", ImmutableList.of(
+            MailboxAnnotation.newInstance(PRIVATE_KEY, "Équipe RH"),
+            SHARED_ANNOTATION));
+
+        encoder.encode(response, composer);
+        composer.flush();
+
+        // The test writer does not order literals with the buffered response: only check what is written
+        assertThat(new String(byteImapResponseWriter.getBytes(), StandardCharsets.UTF_8))
+            .contains("/private/comment {10}\r\n")
+            .contains("Équipe RH")
+            .doesNotContain("?quipe")
             .contains(" /shared/comment \"Shared comment\")\r\n");
     }
 
