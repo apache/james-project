@@ -271,9 +271,8 @@ public class PostgresMessageMapper implements MessageMapper {
 
     @Override
     public Iterator<UpdatedFlags> updateFlags(Mailbox mailbox, FlagsUpdateCalculator flagsUpdateCalculator, MessageRange range) {
-        return updateFlagsPublisher(mailbox, flagsUpdateCalculator, range)
-            .toIterable()
-            .iterator();
+        // Blocks until every update is done: a lazy iterator would let them run after the call returns
+        return updateFlagsReactive(mailbox, flagsUpdateCalculator, range).block().iterator();
     }
 
     @Override
