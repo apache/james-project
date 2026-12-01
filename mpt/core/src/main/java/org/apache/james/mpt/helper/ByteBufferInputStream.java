@@ -22,15 +22,11 @@ package org.apache.james.mpt.helper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
-import java.nio.CharBuffer;
-import java.nio.charset.CharsetEncoder;
 import java.nio.charset.StandardCharsets;
 
 
 public class ByteBufferInputStream extends InputStream {
     private final ByteBuffer buffer = ByteBuffer.allocate(160384);
-
-    private final CharsetEncoder encoder = StandardCharsets.US_ASCII.newEncoder();
 
     private boolean readLast = true;
 
@@ -42,7 +38,7 @@ public class ByteBufferInputStream extends InputStream {
         }
         int result = -1;
         if (buffer.hasRemaining()) {
-            result = buffer.get();
+            result = buffer.get() & 0xFF;
         }
         return result;
     }
@@ -51,7 +47,8 @@ public class ByteBufferInputStream extends InputStream {
         if (buffer.position() > 0 && readLast) {
             buffer.compact();
         }
-        encoder.encode(CharBuffer.wrap(line), buffer, true);
+        // UTF-8, of which US-ASCII is a subset: a script can send 8-bit data (eg in a literal, or once UTF8=ACCEPT is enabled)
+        buffer.put(line.getBytes(StandardCharsets.UTF_8));
         buffer.put((byte) '\r');
         buffer.put((byte) '\n');
         readLast = false;

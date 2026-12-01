@@ -19,12 +19,11 @@
 
 package org.apache.james.mpt.helper;
 
-import static java.nio.charset.StandardCharsets.US_ASCII;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
-import java.nio.CharBuffer;
 
 import org.apache.james.mpt.api.Continuation;
 
@@ -41,7 +40,7 @@ public class ByteBufferOutputStream extends OutputStream {
     }
 
     public void write(String message) throws IOException {
-        US_ASCII.newEncoder().encode(CharBuffer.wrap(message), buffer, true);
+        buffer.put(message.getBytes(UTF_8));
     }
 
     @Override
@@ -83,7 +82,8 @@ public class ByteBufferOutputStream extends OutputStream {
             limit = 0;
         }
         readOnlyBuffer.limit(limit);
-        String result = US_ASCII.decode(readOnlyBuffer).toString();
+        // UTF-8, of which US-ASCII is a subset: 8-bit server data (eg a literal) is matched as the characters it encodes
+        String result = UTF_8.decode(readOnlyBuffer).toString();
         buffer.compact();
         return result;
     }

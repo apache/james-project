@@ -19,7 +19,7 @@
 
 package org.apache.james.mpt.helper;
 
-import static java.nio.charset.StandardCharsets.US_ASCII;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -1217,7 +1217,7 @@ public class ScriptBuilder {
 
         public void write(String phrase) throws Exception {
             out.print(phrase);
-            final ByteBuffer buffer = US_ASCII.encode(phrase);
+            final ByteBuffer buffer = UTF_8.encode(phrase);
             writeRemaining(buffer);
         }
 
