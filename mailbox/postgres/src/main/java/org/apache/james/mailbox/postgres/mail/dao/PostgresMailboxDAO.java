@@ -182,7 +182,11 @@ public class PostgresMailboxDAO {
     }
 
     public Flux<PostgresMailbox> findMailboxesByUsername(Username userName) {
-        Param<String> userNameParam = DSL.val(userName.asString());
+        return findMailboxesByACLKey(MailboxACL.EntryKey.createUserEntryKey(userName));
+    }
+
+    public Flux<PostgresMailbox> findMailboxesByACLKey(MailboxACL.EntryKey entryKey) {
+        Param<String> aclKeyParam = DSL.val(entryKey.serialize());
         return postgresExecutor.executeRows(dslContext -> Flux.from(dslContext.select(MAILBOX_ID,
                     MAILBOX_NAME,
                     MAILBOX_UID_VALIDITY,
@@ -192,7 +196,7 @@ public class PostgresMailboxDAO {
                     MAILBOX_HIGHEST_MODSEQ,
                     DSL.field(MAILBOX_ACL.getName(), DefaultDataType.getDefaultDataType("hstore")).as(MAILBOX_ACL)
                 ).from(TABLE_NAME)
-                .where(DSL.condition("defined({0}, {1})", MAILBOX_ACL, userNameParam))), PostgresExecutor.EAGER_FETCH)
+                .where(DSL.condition("defined({0}, {1})", MAILBOX_ACL, aclKeyParam))), PostgresExecutor.EAGER_FETCH)
             .map(RECORD_TO_POSTGRES_MAILBOX_FUNCTION);
     }
 

@@ -280,6 +280,60 @@ public abstract class MailboxMapperACLTest {
     }
 
     @Test
+    void findNonPersonalMailboxesDenyingRightsShouldReturnMailboxesDenyingRightsToTheUser() {
+        mailboxMapper.updateACL(benwaInboxMailbox,
+            MailboxACL.command()
+                .key(EntryKey.createUserEntryKey(USER, MailboxACL.NEGATIVE_KEY))
+                .rights(new Rfc4314Rights(Right.Read))
+                .asAddition()).block();
+
+        assertThat(mailboxMapper.findNonPersonalMailboxesDenyingRights(USER).collectList().block())
+            .containsOnly(benwaInboxMailbox);
+    }
+
+    @Test
+    void findNonPersonalMailboxesDenyingRightsShouldNotReturnMailboxesOnlyGrantingRights() {
+        mailboxMapper.updateACL(benwaInboxMailbox,
+            MailboxACL.command()
+                .key(EntryKey.createUserEntryKey(USER))
+                .rights(new Rfc4314Rights(Right.Read))
+                .asAddition()).block();
+
+        assertThat(mailboxMapper.findNonPersonalMailboxesDenyingRights(USER).collectList().block())
+            .isEmpty();
+    }
+
+    @Test
+    void findNonPersonalMailboxesDenyingRightsShouldNotReturnMailboxesNoLongerDenyingRights() {
+        EntryKey negativeKey = EntryKey.createUserEntryKey(USER, MailboxACL.NEGATIVE_KEY);
+        mailboxMapper.updateACL(benwaInboxMailbox,
+            MailboxACL.command()
+                .key(negativeKey)
+                .rights(new Rfc4314Rights(Right.Read))
+                .asAddition()).block();
+        mailboxMapper.updateACL(benwaInboxMailbox,
+            MailboxACL.command()
+                .key(negativeKey)
+                .rights(new Rfc4314Rights(Right.Read))
+                .asRemoval()).block();
+
+        assertThat(mailboxMapper.findNonPersonalMailboxesDenyingRights(USER).collectList().block())
+            .isEmpty();
+    }
+
+    @Test
+    void findNonPersonalMailboxesShouldNotReturnMailboxesOnlyDenyingRights() {
+        mailboxMapper.updateACL(benwaInboxMailbox,
+            MailboxACL.command()
+                .key(EntryKey.createUserEntryKey(USER, MailboxACL.NEGATIVE_KEY))
+                .rights(new Rfc4314Rights(Right.Read))
+                .asAddition()).block();
+
+        assertThat(mailboxMapper.findNonPersonalMailboxes(USER, Right.Read).collectList().block())
+            .isEmpty();
+    }
+
+    @Test
     void updateACLShouldOverwriteUsersRights() {
         EntryKey key = EntryKey.createUserEntryKey(USER);
         Rfc4314Rights initialRights = new Rfc4314Rights(Right.Administer);
