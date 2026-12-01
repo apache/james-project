@@ -24,7 +24,6 @@ import java.util.function.Function;
 
 import org.apache.james.core.Username;
 import org.apache.james.mailbox.acl.ACLDiff;
-import org.apache.james.mailbox.acl.PositiveUserACLDiff;
 import org.apache.james.mailbox.exception.UnsupportedRightException;
 import org.apache.james.mailbox.model.Mailbox;
 import org.apache.james.mailbox.model.MailboxACL;
@@ -56,6 +55,15 @@ public class RLSSupportPostgresMailboxMapper extends PostgresMailboxMapper {
     }
 
     @Override
+    public Flux<Mailbox> findNonPersonalMailboxesDenyingRights(Username userName) {
+        return postgresMailboxMemberDAO.findMailboxIdByEntryKey(MailboxACL.EntryKey.createUserEntryKey(userName, MailboxACL.NEGATIVE_KEY))
+            .collectList()
+            .filter(postgresMailboxIds -> !postgresMailboxIds.isEmpty())
+            .flatMapMany(postgresMailboxDAO::findMailboxByIds)
+            .map(Function.identity());
+    }
+
+    @Override
     public Mono<ACLDiff> updateACL(Mailbox mailbox, MailboxACL.ACLCommand mailboxACLCommand) {
         return postgresMailboxDAO.getACL(mailbox.getMailboxId())
             .flatMap(pairMailboxACLAndVersion -> {
@@ -68,7 +76,7 @@ public class RLSSupportPostgresMailboxMapper extends PostgresMailboxMapper {
                 }
             }).retryWhen(Retry.backoff(3, Duration.ofMillis(100))
                 .filter(throwable -> throwable instanceof PostgresACLUpsertException))
-            .flatMap(aclDiff -> updateMembersOfMailbox(mailbox, new PositiveUserACLDiff(aclDiff))
+            .flatMap(aclDiff -> updateMembersOfMailbox(mailbox, aclDiff)
                 .thenReturn(aclDiff));
     }
 
@@ -79,14 +87,20 @@ public class RLSSupportPostgresMailboxMapper extends PostgresMailboxMapper {
                 postgresMailboxDAO.upsertACL(mailbox.getMailboxId(), mailboxACL, pairMailboxACLAndVersion.getRight())
                     .thenReturn(ACLDiff.computeDiff(pairMailboxACLAndVersion.getLeft(), mailboxACL))).retryWhen(Retry.backoff(3, Duration.ofMillis(100))
                 .filter(throwable -> throwable instanceof PostgresACLUpsertException))
-            .flatMap(aclDiff -> updateMembersOfMailbox(mailbox, new PositiveUserACLDiff(aclDiff))
+            .flatMap(aclDiff -> updateMembersOfMailbox(mailbox, aclDiff)
                 .thenReturn(aclDiff));
     }
 
-    private Mono<Void> updateMembersOfMailbox(Mailbox mailbox, PositiveUserACLDiff userACLDiff) {
+    // Negative user entries are indexed under their serialized key ("-user"): no username can start with the negative
+    // marker, so these rows never collide with the positive ones, that are the only ones read for access
+    private Mono<Void> updateMembersOfMailbox(Mailbox mailbox, ACLDiff aclDiff) {
         return postgresMailboxMemberDAO.delete(PostgresMailboxId.class.cast(mailbox.getMailboxId()),
-                userACLDiff.removedEntries().map(entry -> Username.of(entry.getKey().getName())).toList())
+                aclDiff.removedEntries().map(MailboxACL.Entry::getKey).filter(this::isUserKey).toList())
             .then(postgresMailboxMemberDAO.insert(PostgresMailboxId.class.cast(mailbox.getMailboxId()),
-                userACLDiff.addedEntries().map(entry -> Username.of(entry.getKey().getName())).toList()));
+                aclDiff.addedEntries().map(MailboxACL.Entry::getKey).filter(this::isUserKey).toList()));
+    }
+
+    private boolean isUserKey(MailboxACL.EntryKey entryKey) {
+        return entryKey.getNameType().equals(MailboxACL.NameType.user);
     }
 }
