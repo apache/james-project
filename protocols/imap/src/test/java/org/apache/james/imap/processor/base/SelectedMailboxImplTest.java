@@ -363,6 +363,19 @@ class SelectedMailboxImplTest {
         }
 
         @Test
+        void updateApplicableFlagsShouldKeepPendingUpdateWhenLaterEventBringsNoNewUserFlag() {
+            ApplicableFlags applicableFlags = ApplicableFlags.from(flagsBuilder().add(SEEN).build());
+            ApplicableFlags withNewUserFlag = SelectedMailboxImpl.updateApplicableFlags(applicableFlags,
+                added(flagsBuilder().add("Foo").build()));
+            ApplicableFlags actual = SelectedMailboxImpl.updateApplicableFlags(withNewUserFlag,
+                added(flagsBuilder().add(ANSWERED).build()));
+            assertThat(actual).satisfies(ap -> {
+                assertThat(ap.updated()).isTrue();
+                assertThat(ap.flags()).isEqualTo(flagsBuilder().add(SEEN).add(ANSWERED).add("Foo").build());
+            });
+        }
+
+        @Test
         void updateApplicableFlagsShouldNotUpdateWhenAddedWithAlreadyKnownUserFlag() {
             ApplicableFlags applicableFlags = ApplicableFlags.from(flagsBuilder().add(SEEN).add("Foo").build());
             Added added = added(flagsBuilder().add("Foo").build());
