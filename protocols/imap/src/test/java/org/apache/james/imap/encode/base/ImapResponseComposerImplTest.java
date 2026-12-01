@@ -21,6 +21,8 @@ package org.apache.james.imap.encode.base;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.charset.StandardCharsets;
+
 import org.junit.jupiter.api.Test;
 
 class ImapResponseComposerImplTest {
@@ -36,5 +38,23 @@ class ImapResponseComposerImplTest {
         composer.flush();
 
         assertThat(writer.getString()).isEqualTo("* FETCH \"  * 1 EXPUNGE\" \"en- Ret\"\r\n");
+    }
+
+    @Test
+    void quoteShouldWriteALiteralWhenNonAsciiWithoutUtf8Accept() throws Exception {
+        ByteImapResponseWriter writer = new ByteImapResponseWriter();
+        ImapResponseComposerImpl composer = new ImapResponseComposerImpl(writer, 1024);
+
+        composer.untagged().message("ID").openParen();
+        composer.quote("name");
+        composer.quote("Équipe\r\nRH");
+        composer.closeParen().end();
+        composer.flush();
+
+        // The test writer does not order literals with the buffered response: only check what is written
+        assertThat(new String(writer.getBytes(), StandardCharsets.UTF_8))
+            .contains("* ID (\"name\" {11}\r\n")
+            .contains("Équipe  RH")
+            .doesNotContain("?");
     }
 }

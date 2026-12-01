@@ -22,6 +22,7 @@ package org.apache.james.imap.encode.base;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
 import jakarta.mail.Flags;
@@ -35,6 +36,7 @@ import org.apache.james.imap.api.message.MessageFlags;
 import org.apache.james.imap.api.message.UidRange;
 import org.apache.james.imap.encode.ImapResponseComposer;
 import org.apache.james.imap.encode.ImapResponseWriter;
+import org.apache.james.imap.message.BytesBackedLiteral;
 import org.apache.james.imap.message.Literal;
 import org.apache.james.imap.utils.FastByteArrayOutputStream;
 
@@ -253,6 +255,11 @@ public class ImapResponseComposerImpl implements ImapConstants, ImapResponseComp
 
     @Override
     public ImapResponseComposer quote(String message) throws IOException {
+        if (hasNonAscii(message)) {
+            // A quoted string is 7-bit without UTF8=ACCEPT: a literal (CHAR8) carries the UTF-8 bytes of the string
+            // instead of losing its non ASCII characters. CR, LF and NUL are replaced as in a quoted string.
+            return literal(BytesBackedLiteral.of(replaceForbiddenInQuotedString(message).getBytes(StandardCharsets.UTF_8)));
+        }
         space();
         final int length = message.length();
        
@@ -262,10 +269,7 @@ public class ImapResponseComposerImpl implements ImapConstants, ImapResponseComp
             if (character == ImapConstants.BACK_SLASH || character == DQUOTE) {
                 buffer.write(BYTE_BACK_SLASH);
             }
-            // 7-bit ASCII only
-            if (character >= 128) {
-                buffer.write(BYTE_QUESTION);
-            } else if (isForbiddenInQuotedString(character)) {
+            if (isForbiddenInQuotedString(character)) {
                 buffer.write(SP);
             } else {
                 buffer.write((byte) character);
@@ -281,6 +285,14 @@ public class ImapResponseComposerImpl implements ImapConstants, ImapResponseComp
      */
     private static boolean isForbiddenInQuotedString(int character) {
         return character == '\r' || character == '\n' || character == 0;
+    }
+
+    private static boolean hasNonAscii(String message) {
+        return message.chars().anyMatch(character -> character >= 128);
+    }
+
+    private static String replaceForbiddenInQuotedString(String message) {
+        return message.replace('\r', ' ').replace('\n', ' ').replace('\0', ' ');
     }
 
     @Override
