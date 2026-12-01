@@ -1,0 +1,47 @@
+################################################################
+# Licensed to the Apache Software Foundation (ASF) under one   #
+# or more contributor license agreements.  See the NOTICE file #
+# distributed with this work for additional information        #
+# regarding copyright ownership.  The ASF licenses this file   #
+# to you under the Apache License, Version 2.0 (the            #
+# "License"); you may not use this file except in compliance   #
+# with the License.  You may obtain a copy of the License at   #
+#                                                              #
+#   http://www.apache.org/licenses/LICENSE-2.0                 #
+#                                                              #
+# Unless required by applicable law or agreed to in writing,   #
+# software distributed under the License is distributed on an  #
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY       #
+# KIND, either express or implied.  See the License for the    #
+# specific language governing permissions and limitations      #
+# under the License.                                           #
+################################################################
+# Without UTF8=ACCEPT, mailbox names are modified UTF-7
+C: a1 CREATE &AMk-quipe
+S: a1 OK \[MAILBOXID \(.+\)\] CREATE completed.
+
+C: a2 LIST "" &AMk-quipe
+S: \* LIST \(\\HasNoChildren\) "\." "&AMk-quipe"
+S: a2 OK LIST completed.
+
+C: a3 ENABLE UTF8=ACCEPT
+S: \* ENABLED UTF8=ACCEPT
+S: a3 OK ENABLE completed.
+
+# Once UTF8=ACCEPT is enabled, they are UTF-8 both ways (RFC 6855 section 3)
+C: a4 LIST "" "Équipe"
+S: \* LIST \(\\HasNoChildren\) "\." "Équipe"
+S: a4 OK LIST completed.
+
+C: a5 CREATE "Société"
+S: a5 OK \[MAILBOXID \(.+\)\] CREATE completed.
+
+C: a6 STATUS "Société" (MESSAGES)
+S: \* STATUS "Société" \(MESSAGES 0\)
+S: a6 OK STATUS completed.
+
+C: a7 DELETE "Société"
+S: a7 OK DELETE completed.
+
+C: a8 DELETE "Équipe"
+S: a8 OK DELETE completed.
