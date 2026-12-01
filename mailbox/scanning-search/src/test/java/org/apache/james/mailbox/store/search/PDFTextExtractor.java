@@ -27,6 +27,8 @@ import org.apache.james.mailbox.extractor.ParsedContent;
 import org.apache.james.mailbox.extractor.TextExtractor;
 import org.apache.james.mailbox.model.ContentType;
 import org.apache.james.mailbox.model.ContentType.MimeType;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 
@@ -52,6 +54,8 @@ public class PDFTextExtractor implements TextExtractor {
     }
 
     private ParsedContent extractTextFromPDF(InputStream inputStream) throws IOException {
-        return ParsedContent.of(new PDFTextStripper().getText(PDDocument.load(inputStream)));
+        try (PDDocument document = Loader.loadPDF(new RandomAccessReadBuffer(inputStream))) {
+            return ParsedContent.of(new PDFTextStripper().getText(document));
+        }
     }
 }
