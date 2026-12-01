@@ -23,6 +23,7 @@ import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
@@ -140,7 +141,7 @@ public class ProtocolSessionBuilder {
      *            The ProtocolSession to add elements to.
      */
     public void addProtocolLines(String scriptName, InputStream is, ProtocolInteractor session) throws Exception {
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(is))) {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
         
                     doAddProtocolLines(session, scriptName, reader);
         }
