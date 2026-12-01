@@ -64,7 +64,9 @@ public final class ImapRequestStreamHandler extends AbstractImapRequestHandler {
             writeSignoff(output, session);
             result = false;
         } else {
-            ImapRequestLineReader request = new ImapRequestStreamLineReader(input, output);
+            // As the Netty server does: once UTF8=ACCEPT is enabled, quoted strings are UTF-8 both ways
+            ImapRequestLineReader request = new ImapRequestStreamLineReader(input, output)
+                .setUtf8Accept(session.utf8Enabled());
 
             try {
                 request.nextChar();
@@ -75,7 +77,8 @@ public final class ImapRequestStreamHandler extends AbstractImapRequestHandler {
             }
 
             OutputStreamImapResponseWriter writer = new OutputStreamImapResponseWriter(output);
-            ImapResponseComposerImpl response = new ImapResponseComposerImpl(writer);
+            ImapResponseComposerImpl response = new ImapResponseComposerImpl(writer)
+                .setUtf8Accepted(session.utf8Enabled());
             writer.setFlushCallback(response::flush);
 
             if (doProcessRequest(request, response, session)) {
