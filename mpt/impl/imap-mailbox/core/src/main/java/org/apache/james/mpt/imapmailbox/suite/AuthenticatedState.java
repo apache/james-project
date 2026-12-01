@@ -150,6 +150,16 @@ public abstract class AuthenticatedState extends BasicImapCommands {
     }
 
     @Test
+    public void testListUtf8() throws Exception {
+        simpleScriptedTestProtocol.run("ListUtf8");
+    }
+
+    @Test
+    public void testFetchUtf8() throws Exception {
+        simpleScriptedTestProtocol.run("FetchUtf8");
+    }
+
+    @Test
     public void testAppendExpungeUS() throws Exception {
         simpleScriptedTestProtocol.run("AppendExpunge");
     }
