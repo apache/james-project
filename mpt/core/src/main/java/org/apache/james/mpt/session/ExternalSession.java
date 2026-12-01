@@ -19,9 +19,10 @@
 
 package org.apache.james.mpt.session;
 
-import static java.nio.charset.StandardCharsets.US_ASCII;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.awaitility.Durations.ONE_MINUTE;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.SocketChannel;
@@ -65,22 +66,23 @@ public final class ExternalSession implements Session {
 
     @Override
     public String readLine() throws Exception {
-        StringBuffer buffer = new StringBuffer();
+        // The bytes of the line, decoded once complete: UTF-8, of which US-ASCII is a subset
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         readlineInto(buffer);
         final String result;
         if (first && shabang != null) {
             // fake shabang
-            monitor.note("<-" + buffer.toString());
+            monitor.note("<-" + buffer.toString(UTF_8));
             result = shabang;
             first = false;
         } else {
-            result = buffer.toString();
+            result = buffer.toString(UTF_8);
             monitor.note("<-" + result);
         }
         return result;
     }
 
-    private void readlineInto(StringBuffer buffer) throws Exception {
+    private void readlineInto(ByteArrayOutputStream buffer) throws Exception {
         monitor.debug("[Reading line]");
         readBuffer.flip();
         while (oneFromLine(buffer)) {
@@ -91,10 +93,10 @@ public final class ExternalSession implements Session {
         monitor.debug("[Done]");
     }
 
-    private boolean oneFromLine(StringBuffer buffer) throws Exception {
+    private boolean oneFromLine(ByteArrayOutputStream buffer) throws Exception {
         final boolean result;
         if (readBuffer.hasRemaining()) {
-            char next = (char) readBuffer.get();
+            byte next = readBuffer.get();
             if (next == '\n') {
                 monitor.debug("[LF]");
                 // Reached end of the line
@@ -105,8 +107,8 @@ public final class ExternalSession implements Session {
                 result = true;
             } else {
                 // Load buffer
-                monitor.debug(next);
-                buffer.append(next);
+                monitor.debug((char) (next & 0xFF));
+                buffer.write(next);
                 result = true;
             }
         } else {
@@ -160,7 +162,7 @@ public final class ExternalSession implements Session {
     public void writeLine(String line) throws Exception {
         monitor.note("-> " + line);
         monitor.debug("[Writing line]");
-        socket.write(ByteBuffer.wrap((line + "\r\n").getBytes(US_ASCII)));
+        socket.write(ByteBuffer.wrap((line + "\r\n").getBytes(UTF_8)));
         monitor.debug("[Done]");
     }
 
