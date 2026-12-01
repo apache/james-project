@@ -291,6 +291,11 @@ public class ImapResponseComposerImpl implements ImapConstants, ImapResponseComp
 
     @Override
     public ImapResponseComposer quote(String message) throws IOException {
+        if (!utf8Accepted && hasNonAscii(message)) {
+            // A quoted string is 7-bit without UTF8=ACCEPT: a literal (CHAR8) carries the UTF-8 bytes of the string
+            // instead of losing its non ASCII characters. CR, LF and NUL are replaced as in a quoted string.
+            return literal(BytesBackedLiteral.of(replaceForbiddenInQuotedString(message).getBytes(StandardCharsets.UTF_8)));
+        }
         space();
         buffer.write(BYTE_DQUOTE);
         if (utf8Accepted) {
@@ -311,10 +316,7 @@ public class ImapResponseComposerImpl implements ImapConstants, ImapResponseComp
                 if (character == ImapConstants.BACK_SLASH || character == DQUOTE) {
                     buffer.write(BYTE_BACK_SLASH);
                 }
-                // 7-bit ASCII only
-                if (character >= 128) {
-                    buffer.write(BYTE_QUESTION);
-                } else if (isForbiddenInQuotedString(character)) {
+                if (isForbiddenInQuotedString(character)) {
                     buffer.write(SP);
                 } else {
                     buffer.write((byte) character);
@@ -331,6 +333,14 @@ public class ImapResponseComposerImpl implements ImapConstants, ImapResponseComp
      */
     private static boolean isForbiddenInQuotedString(int character) {
         return character == '\r' || character == '\n' || character == 0;
+    }
+
+    private static boolean hasNonAscii(String message) {
+        return message.chars().anyMatch(character -> character >= 128);
+    }
+
+    private static String replaceForbiddenInQuotedString(String message) {
+        return message.replace('\r', ' ').replace('\n', ' ').replace('\0', ' ');
     }
 
     @Override
