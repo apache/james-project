@@ -96,6 +96,12 @@ public class PostgresMailboxMapper implements MailboxMapper {
     }
 
     @Override
+    public Flux<Mailbox> findNonPersonalMailboxesDenyingRights(Username userName) {
+        return postgresMailboxDAO.findMailboxesByACLKey(MailboxACL.EntryKey.createUserEntryKey(userName, MailboxACL.NEGATIVE_KEY))
+            .map(Function.identity());
+    }
+
+    @Override
     public Mono<ACLDiff> updateACL(Mailbox mailbox, MailboxACL.ACLCommand mailboxACLCommand) {
         return postgresMailboxDAO.getACL(mailbox.getMailboxId())
             .flatMap(pairMailboxACLAndVersion -> {
