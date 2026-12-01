@@ -19,6 +19,7 @@
 
 package org.apache.james.imap.encode;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import jakarta.mail.Flags;
@@ -61,13 +62,13 @@ class ImapResponseComposerImplTest {
     }
 
     @Test
-    void encodeShouldHandleQuotedChar128() throws Exception {
+    void encodeShouldWriteQuotedChar128AsALiteral() throws Exception {
         Character c = 128;
         composer.quote(c.toString());
         composer.end();
         composer.flush();
 
-        assertThat(writer.getString()).isEqualTo(" \"?\"\r\n");
+        assertThat(new String(writer.getBytes(), UTF_8)).isEqualTo(" {2}\r\n\u0080\r\n");
     }
 
     @Test
@@ -80,11 +81,11 @@ class ImapResponseComposerImplTest {
     }
 
     @Test
-    void quoteUpperCaseAsciiShouldReplaceNonAsciiCharacters() throws Exception {
+    void quoteUpperCaseAsciiShouldWriteNonAsciiCharactersInALiteral() throws Exception {
         composer.quoteUpperCaseAscii("pl" + (char) 233 + "in");
         composer.end();
         composer.flush();
 
-        assertThat(writer.getString()).isEqualTo(" \"PL?IN\"\r\n");
+        assertThat(new String(writer.getBytes(), UTF_8)).isEqualTo(" {6}\r\nPLéIN\r\n");
     }
 }
