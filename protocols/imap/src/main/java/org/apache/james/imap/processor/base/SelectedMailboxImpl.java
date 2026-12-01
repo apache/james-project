@@ -118,7 +118,7 @@ public class SelectedMailboxImpl implements SelectedMailbox, EventListener.React
             updatedFlags.remove(Flag.RECENT);
 
             boolean applicableFlagsChanged = size < updatedFlags.getUserFlags().length;
-            return new ApplicableFlags(updatedFlags, applicableFlagsChanged);
+            return new ApplicableFlags(updatedFlags, updated || applicableFlagsChanged);
         }
     }
 
@@ -508,9 +508,9 @@ public class SelectedMailboxImpl implements SelectedMailbox, EventListener.React
     }
 
     private Void handleAddition(Added added) {
-        sizeChanged.set(true);
         uidMsnConverter.addAll(added.getUids());
         recentUids.addAll(added.getUids());
+        sizeChanged.set(true);
         return VOID;
     }
 
