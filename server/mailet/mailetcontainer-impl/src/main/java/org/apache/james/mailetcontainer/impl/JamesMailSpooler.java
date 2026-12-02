@@ -64,7 +64,6 @@ import com.google.common.collect.ImmutableList;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
-import reactor.core.publisher.SignalType;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
@@ -123,21 +122,12 @@ public class JamesMailSpooler implements Disposable, Configurable, MailSpoolerMB
                 .subscribeOn(scheduler)
                 .doFinally(signal -> {
                     if (claimed.compareAndSet(false, true)) {
-                        releaseUnprocessed(queueItem, signal);
+                        // Only release the mail, without acking nor requeueing it: a requeue would loop back to this
+                        // stopping consumer (and could exhaust quorum queue delivery limits), whereas the broker
+                        // redelivers unacked deliveries once the consumer closes.
+                        LifecycleUtil.dispose(queueItem.getMail());
                     }
                 });
-        }
-
-        private void releaseUnprocessed(MailQueueItem queueItem, SignalType signal) {
-            if (signal == SignalType.ON_ERROR) {
-                // Not a cancellation (eg scheduler rejecting the task while shutting down): hand the mail back to the queue
-                try {
-                    queueItem.done(MailQueueItem.CompletionStatus.RETRY);
-                } catch (Exception e) {
-                    LOGGER.error("Failed to requeue {} which could not be processed", queueItem.getMail().getName(), e);
-                }
-            }
-            LifecycleUtil.dispose(queueItem.getMail());
         }
 
         private Mono<Void> handleOnQueueItem(MailQueueItem queueItem, AtomicBoolean claimed) {
