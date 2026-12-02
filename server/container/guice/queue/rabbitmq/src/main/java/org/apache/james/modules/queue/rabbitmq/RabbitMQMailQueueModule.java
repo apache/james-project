@@ -32,7 +32,6 @@ import org.apache.james.queue.api.MailQueueFactory;
 import org.apache.james.queue.api.ManageableMailQueue;
 import org.apache.james.queue.rabbitmq.MailQueueName;
 import org.apache.james.queue.rabbitmq.RabbitMQMailQueue;
-import org.apache.james.queue.rabbitmq.RabbitMQMailQueueConsumers;
 import org.apache.james.queue.rabbitmq.RabbitMQMailQueueFactory;
 import org.apache.james.queue.rabbitmq.view.RabbitMQMailQueueConfiguration;
 
@@ -49,8 +48,8 @@ public class RabbitMQMailQueueModule extends AbstractModule {
     }
 
     @ProvidesIntoSet
-    MonitoredRabbitMQConsumers mailQueueConsumers(RabbitMQMailQueueConsumers mailQueueConsumers) {
-        return mailQueueConsumers;
+    MonitoredRabbitMQConsumers spoolerConsumers(SpoolerConsumers spoolerConsumers) {
+        return spoolerConsumers;
     }
 
     @ProvidesIntoSet
