@@ -22,6 +22,11 @@ package org.apache.james.queue.rabbitmq;
 import static org.apache.james.queue.api.MailQueue.DEQUEUED_METRIC_NAME_PREFIX;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 import org.apache.james.backends.rabbitmq.ReceiverProvider;
@@ -82,6 +87,39 @@ class Dequeuer {
 
     }
 
+    /**
+     * Loaded items not yet taken for emission, released (disposed) when the dequeue flux terminates or is cancelled.
+     */
+    private static class LoadedItems {
+        private final Set<RabbitMQMailQueueItem> items = new HashSet<>();
+        private boolean released = false;
+
+        void register(RabbitMQMailQueueItem item) {
+            synchronized (this) {
+                if (!released) {
+                    items.add(item);
+                    return;
+                }
+            }
+            // Loaded after the dequeue flux was cancelled
+            LifecycleUtil.dispose(item.getMail());
+        }
+
+        synchronized boolean take(RabbitMQMailQueueItem item) {
+            return items.remove(item);
+        }
+
+        void release() {
+            List<RabbitMQMailQueueItem> toDispose;
+            synchronized (this) {
+                released = true;
+                toDispose = new ArrayList<>(items);
+                items.clear();
+            }
+            toDispose.forEach(item -> LifecycleUtil.dispose(item.getMail()));
+        }
+    }
+
     private final MailLoader mailLoader;
     private final Metric dequeueMetric;
     private final MailReferenceSerializer mailReferenceSerializer;
@@ -103,19 +141,33 @@ class Dequeuer {
     }
 
     Flux<? extends MailQueue.MailQueueItem> deQueue() {
-        return Flux.using(receiverProvider::createReceiver,
-                receiver -> receiver.consumeManualAck(this.name.toWorkQueueName().asString(), new ConsumeOptions().qos(this.prefetchCount.asInt())),
-                Receiver::close)
-            .filter(getResponse -> getResponse.getBody() != null)
-            .flatMapSequential(this::loadItem)
-            .concatMap(this::filterIfDeleted);
+        return Flux.defer(() -> {
+            // Loaded mails hold temporary files. Those buffered by flatMapSequential / concatMap are silently dropped upon
+            // cancellation (eg spooler restart) and need to be released. Unacknowledged deliveries are redelivered.
+            LoadedItems loadedItems = new LoadedItems();
+            return Flux.using(receiverProvider::createReceiver,
+                    receiver -> receiver.consumeManualAck(this.name.toWorkQueueName().asString(), new ConsumeOptions().qos(this.prefetchCount.asInt())),
+                    Receiver::close)
+                .filter(getResponse -> getResponse.getBody() != null)
+                .flatMapSequential(response -> loadItem(response).doOnNext(loadedItems::register))
+                .concatMap(item -> {
+                    if (loadedItems.take(item)) {
+                        return filterIfDeleted(item);
+                    }
+                    return Mono.empty();
+                })
+                .doFinally(signal -> loadedItems.release());
+        });
     }
 
     private Mono<RabbitMQMailQueueItem> filterIfDeleted(RabbitMQMailQueueItem item) {
+        AtomicBoolean emitted = new AtomicBoolean(false);
         return mailQueueView.isPresent(item.getEnqueueId())
             .<RabbitMQMailQueueItem>handle((isPresent, sink) -> {
                 if (isPresent) {
-                    sink.next(item);
+                    if (emitted.compareAndSet(false, true)) {
+                        sink.next(item);
+                    }
                 } else {
                     item.done(MailQueue.MailQueueItem.CompletionStatus.SUCCESS);
                     sink.complete();
@@ -126,7 +178,13 @@ class Dequeuer {
                 item.done(MailQueue.MailQueueItem.CompletionStatus.RETRY);
             })
                 .subscribeOn(ReactorUtils.BLOCKING_CALL_WRAPPER)
-                .then(Mono.error(e)));
+                .then(Mono.error(e)))
+            .doOnCancel(() -> {
+                // Cancelled while checking the view: the item will never be emitted
+                if (emitted.compareAndSet(false, true)) {
+                    LifecycleUtil.dispose(item.getMail());
+                }
+            });
     }
 
     private Mono<RabbitMQMailQueueItem> loadItem(AcknowledgableDelivery response) {
