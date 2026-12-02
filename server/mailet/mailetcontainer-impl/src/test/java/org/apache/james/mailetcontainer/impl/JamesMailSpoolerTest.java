@@ -23,18 +23,27 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.apache.james.lifecycle.api.Disposable;
+import org.apache.james.mailetcontainer.api.MailProcessor;
 import org.apache.james.mailrepository.api.MailRepositoryStore;
 import org.apache.james.mailrepository.api.MailRepositoryUrl;
 import org.apache.james.metrics.api.NoopGaugeRegistry;
 import org.apache.james.metrics.tests.RecordingMetricFactory;
 import org.apache.james.queue.api.MailQueue;
 import org.apache.james.queue.api.MailQueueFactory;
+import org.apache.mailet.Mail;
+import org.apache.mailet.PerRecipientHeaders;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -100,5 +109,139 @@ class JamesMailSpoolerTest {
         spooler.dispose();
 
         assertThat(liveConsumers.get()).isZero();
+    }
+
+    @Test
+    void disposeShouldReleaseMailsWhoseProcessingNeverStarted() throws Exception {
+        AtomicInteger createdSchedulers = new AtomicInteger();
+        Schedulers.setFactory(new Schedulers.Factory() {
+            @Override
+            public Scheduler newBoundedElastic(int threadCap, int queuedTaskCap, ThreadFactory threadFactory, int ttlSeconds) {
+                if (createdSchedulers.getAndIncrement() == 0) {
+                    // The processing scheduler never runs its tasks
+                    return Schedulers.fromExecutor(task -> { });
+                }
+                return Schedulers.immediate();
+            }
+        });
+        Mail mail = disposableMail();
+        MailProcessor mailProcessor = mock(MailProcessor.class);
+        JamesMailSpooler spooler = spooler(mailProcessor, mail);
+
+        spooler.dispose();
+
+        verify(mailProcessor, never()).service(any());
+        verify((Disposable) mail).dispose();
+    }
+
+    @Test
+    void processedMailsShouldBeReleasedOnce() throws Exception {
+        Mail mail = disposableMail();
+        MailProcessor mailProcessor = mock(MailProcessor.class);
+        JamesMailSpooler spooler = spooler(mailProcessor, mail);
+
+        spooler.dispose();
+
+        verify(mailProcessor).service(mail);
+        verify((Disposable) mail, times(1)).dispose();
+    }
+
+    private Mail disposableMail() {
+        Mail mail = mock(Mail.class, withSettings().extraInterfaces(Disposable.class));
+        when(mail.getPerRecipientSpecificHeaders()).thenReturn(new PerRecipientHeaders());
+        return mail;
+    }
+
+    private JamesMailSpooler spooler(MailProcessor mailProcessor, Mail mail) {
+        MailQueue.MailQueueItem item = mock(MailQueue.MailQueueItem.class);
+        when(item.getMail()).thenReturn(mail);
+        MailQueue queue = mock(MailQueue.class);
+        when(queue.deQueue()).thenReturn(Flux.just(item).concatWith(Flux.never()));
+        MailQueueFactory<MailQueue> queueFactory = mock(MailQueueFactory.class);
+        when(queueFactory.createQueue(any(), any())).thenReturn(queue);
+
+        JamesMailSpooler spooler = new JamesMailSpooler(new RecordingMetricFactory(), new NoopGaugeRegistry(),
+            mailProcessor, mock(MailRepositoryStore.class), queueFactory);
+        spooler.configure(new JamesMailSpooler.Configuration(1, MailRepositoryUrl.from("memory://var/mail/error")));
+        spooler.init();
+        return spooler;
+    }
+
+    @Test
+    void isRunningShouldBeFalseBeforeInit() {
+        JamesMailSpooler spooler = spooler(mock(MailQueueFactory.class));
+        spooler.configure(configuration(1));
+
+        assertThat(spooler.isRunning()).isFalse();
+    }
+
+    @Test
+    void isRunningShouldBeTrueAfterInit() {
+        JamesMailSpooler spooler = spooler(neverDequeuingQueueFactory());
+        spooler.configure(configuration(1));
+        spooler.init();
+
+        assertThat(spooler.isRunning()).isTrue();
+    }
+
+    @Test
+    void isRunningShouldBeFalseWhenDeactivated() {
+        JamesMailSpooler spooler = spooler(neverDequeuingQueueFactory());
+        spooler.configure(configuration(0));
+        spooler.init();
+
+        assertThat(spooler.isRunning()).isFalse();
+    }
+
+    @Test
+    void restartShouldNotStartTheSpoolerBeforeConfiguration() {
+        MailQueueFactory<MailQueue> queueFactory = neverDequeuingQueueFactory();
+        JamesMailSpooler spooler = spooler(queueFactory);
+
+        spooler.restart();
+
+        assertThat(spooler.isRunning()).isFalse();
+        verifyNoInteractions(queueFactory);
+    }
+
+    @Test
+    void restartShouldNotStartTheSpoolerBeforeInit() {
+        MailQueueFactory<MailQueue> queueFactory = neverDequeuingQueueFactory();
+        JamesMailSpooler spooler = spooler(queueFactory);
+        spooler.configure(configuration(1));
+
+        spooler.restart();
+
+        assertThat(spooler.isRunning()).isFalse();
+        verifyNoInteractions(queueFactory);
+    }
+
+    @Test
+    void restartShouldNotStartTheSpoolerAfterDispose() {
+        JamesMailSpooler spooler = spooler(neverDequeuingQueueFactory());
+        spooler.configure(configuration(1));
+        spooler.init();
+        spooler.dispose();
+
+        spooler.restart();
+
+        assertThat(spooler.isRunning()).isFalse();
+    }
+
+    private JamesMailSpooler spooler(MailQueueFactory<?> queueFactory) {
+        return new JamesMailSpooler(new RecordingMetricFactory(), new NoopGaugeRegistry(),
+            mail -> { }, mock(MailRepositoryStore.class), queueFactory);
+    }
+
+    private JamesMailSpooler.Configuration configuration(int threads) {
+        return new JamesMailSpooler.Configuration(threads, MailRepositoryUrl.from("memory://var/mail/error"));
+    }
+
+    private MailQueueFactory<MailQueue> neverDequeuingQueueFactory() {
+        MailQueue queue = mock(MailQueue.class);
+        when(queue.deQueue()).thenReturn(Flux.never());
+        MailQueueFactory<MailQueue> queueFactory = mock(MailQueueFactory.class);
+        when(queueFactory.createQueue(any(), any())).thenReturn(queue);
+        return queueFactory;
     }
 }
