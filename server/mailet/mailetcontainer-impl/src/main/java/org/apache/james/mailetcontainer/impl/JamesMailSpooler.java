@@ -281,7 +281,7 @@ public class JamesMailSpooler implements Disposable, Configurable, MailSpoolerMB
     private final MailQueueFactory<?> queueFactory;
 
     private Configuration configuration;
-    private volatile Optional<Runner> runner;
+    private volatile Optional<Runner> runner = Optional.empty();
     private MailQueue queue;
 
     @Inject
@@ -293,7 +293,13 @@ public class JamesMailSpooler implements Disposable, Configurable, MailSpoolerMB
         this.queueFactory = queueFactory;
     }
 
+    /**
+     * Does nothing when the spooler is not running: not initialized yet, deactivated or disposed.
+     */
     public synchronized void restart() {
+        if (!isRunning()) {
+            return;
+        }
         Optional<Runner> previous = runner;
         runner = Optional.of(new Runner(metricFactory, gaugeRegistry, mailProcessor, errorRepository(), queue, configuration));
         previous.ifPresent(Runner::dispose);
@@ -312,7 +318,7 @@ public class JamesMailSpooler implements Disposable, Configurable, MailSpoolerMB
      * Initializes the spool manager.
      */
     @PostConstruct
-    public void init() {
+    public synchronized void init() {
         if (configuration.isEnabled()) {
             LOGGER.info("init...");
             LOGGER.info("Concurrency level is {}", configuration.getConcurrencyLevel());
@@ -346,6 +352,14 @@ public class JamesMailSpooler implements Disposable, Configurable, MailSpoolerMB
     @Override
     public synchronized void dispose() {
         runner.ifPresent(Runner::dispose);
+        runner = Optional.empty();
+    }
+
+    /**
+     * Whether the spooler consumes the spool: initialized, activated and not disposed.
+     */
+    public boolean isRunning() {
+        return runner.isPresent();
     }
 
     @Override
