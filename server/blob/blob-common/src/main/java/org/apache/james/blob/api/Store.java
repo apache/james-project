@@ -202,7 +202,7 @@ public interface Store<T, I> {
             private static void close(CloseableByteSource part) {
                 try {
                     part.close();
-                } catch (IOException e) {
+                } catch (IOException | RuntimeException e) {
                     LOGGER.warn("Failed to release a blob part", e);
                 }
             }
