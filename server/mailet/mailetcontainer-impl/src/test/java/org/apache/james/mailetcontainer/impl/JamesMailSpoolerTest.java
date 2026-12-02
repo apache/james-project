@@ -134,7 +134,7 @@ class JamesMailSpoolerTest {
     }
 
     @Test
-    void mailsRejectedByTheProcessingSchedulerShouldBeRequeuedAndReleased() throws Exception {
+    void mailsRejectedByTheProcessingSchedulerShouldBeReleasedWithoutBeingRequeued() throws Exception {
         useProcessingScheduler(Schedulers.fromExecutor(task -> {
             throw new RejectedExecutionException("shutting down");
         }));
@@ -146,7 +146,7 @@ class JamesMailSpoolerTest {
         spooler.dispose();
 
         verify(mailProcessor, never()).service(any());
-        verify(item).done(MailQueue.MailQueueItem.CompletionStatus.RETRY);
+        verify(item, never()).done(any());
         verify((Disposable) mail).dispose();
     }
 
