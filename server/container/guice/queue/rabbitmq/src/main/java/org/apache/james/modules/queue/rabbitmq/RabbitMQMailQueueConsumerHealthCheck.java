@@ -17,9 +17,7 @@
  * under the License.                                           *
  ****************************************************************/
 
-package org.apache.james.queue.rabbitmq;
-
-import java.util.Set;
+package org.apache.james.modules.queue.rabbitmq;
 
 import jakarta.inject.Inject;
 
@@ -27,6 +25,9 @@ import org.apache.james.backends.rabbitmq.SimpleConnectionPool;
 import org.apache.james.core.healthcheck.ComponentName;
 import org.apache.james.core.healthcheck.HealthCheck;
 import org.apache.james.core.healthcheck.Result;
+import org.apache.james.mailetcontainer.impl.JamesMailSpooler;
+import org.apache.james.queue.api.MailQueueFactory;
+import org.apache.james.queue.rabbitmq.MailQueueName;
 
 import com.github.fge.lambdas.Throwing;
 import com.rabbitmq.client.Channel;
@@ -35,18 +36,27 @@ import com.rabbitmq.client.Connection;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
+/**
+ * Monitors the consumers of the spool mail queue, restarted with the spooler.
+ *
+ * Other mail queues are not monitored: their consumers, if any, are not owned by the spooler (eg RemoteDelivery
+ * outgoing queues) and restarting the spooler would not bring them back. A spooler that is not running (not
+ * initialized yet, deactivated or disposed) does not consume the spool: nothing is monitored.
+ */
 public class RabbitMQMailQueueConsumerHealthCheck implements HealthCheck {
     public static final ComponentName COMPONENT_NAME = new ComponentName("RabbitMQMailQueueConsumersHealthCheck");
     public static final ComponentName COMPONENT = new ComponentName("MailQueueConsumers");
+    private static final String SPOOL_WORK_QUEUE = MailQueueName.workQueueName(MailQueueFactory.SPOOL);
 
-    private final RabbitMQMailQueueFactory queueFactory;
-    private final Set<SimpleConnectionPool.ReconnectionHandler> reconnectionHandlers;
+    private final JamesMailSpooler spooler;
+    private final SpoolerReconnectionHandler spoolerReconnectionHandler;
     private final SimpleConnectionPool connectionPool;
 
     @Inject
-    public RabbitMQMailQueueConsumerHealthCheck(RabbitMQMailQueueFactory queueFactory, Set<SimpleConnectionPool.ReconnectionHandler> reconnectionHandlers, SimpleConnectionPool connectionPool) {
-        this.queueFactory = queueFactory;
-        this.reconnectionHandlers = reconnectionHandlers;
+    public RabbitMQMailQueueConsumerHealthCheck(JamesMailSpooler spooler, SpoolerReconnectionHandler spoolerReconnectionHandler,
+                                                SimpleConnectionPool connectionPool) {
+        this.spooler = spooler;
+        this.spoolerReconnectionHandler = spoolerReconnectionHandler;
         this.connectionPool = connectionPool;
     }
 
@@ -57,6 +67,9 @@ public class RabbitMQMailQueueConsumerHealthCheck implements HealthCheck {
 
     @Override
     public Mono<Result> check() {
+        if (!spooler.isRunning()) {
+            return Mono.just(Result.healthy(COMPONENT));
+        }
         return connectionPool.getResilientConnection()
             .flatMap(connection -> Mono.using(connection::createChannel,
                 channel -> check(connection, channel),
@@ -65,18 +78,13 @@ public class RabbitMQMailQueueConsumerHealthCheck implements HealthCheck {
     }
 
     private Mono<Result> check(Connection connection, Channel channel) {
-        boolean queueWithoutConsumers = queueFactory.listCreatedMailQueues()
-            .stream()
-            .map(org.apache.james.queue.api.MailQueueName::asString)
-            .map(MailQueueName::fromString)
-            .map(m -> m.toWorkQueueName().asString())
-            .anyMatch(Throwing.predicate(queue -> channel.consumerCount(queue) == 0));
-
-        if (queueWithoutConsumers) {
-            return Mono.fromRunnable(() -> reconnectionHandlers.forEach(r -> r.handleReconnection(connection)))
-                .thenReturn(Result.degraded(COMPONENT, "No consumers"));
-        } else {
-            return Mono.just(Result.healthy(COMPONENT));
-        }
+        return Mono.fromCallable(() -> channel.consumerCount(SPOOL_WORK_QUEUE))
+            .flatMap(consumerCount -> {
+                if (consumerCount == 0) {
+                    return Mono.from(spoolerReconnectionHandler.handleReconnection(connection))
+                        .thenReturn(Result.degraded(COMPONENT, "No consumers for the mail spooler"));
+                }
+                return Mono.just(Result.healthy(COMPONENT));
+            });
     }
 }
