@@ -33,6 +33,7 @@ import org.apache.james.jmap.api.model.{AccountId, State, TypeName}
 import org.apache.james.jmap.change.MailboxChangeListener.LOGGER
 import org.apache.james.jmap.core.UuidState
 import org.apache.james.mailbox.MailboxManager
+import org.apache.james.mailbox.acl.{MailboxACLResolver, UnionMailboxACLResolver}
 import org.apache.james.mailbox.events.MailboxEvents
 import org.apache.james.mailbox.events.MailboxEvents.{Added, Expunged, FlagsUpdated, MailboxACLUpdated, MailboxAdded, MailboxDeletion, MailboxEvent, MailboxRenamed}
 import org.apache.james.mailbox.exception.{MailboxException, MailboxNotFoundException}
@@ -48,34 +49,40 @@ import scala.jdk.CollectionConverters._
 case class MailboxChangeListenerGroup() extends Group {}
 
 private[change] object Sharees {
-  val EMPTY: Sharees = Sharees(List.empty, Set.empty)
+  val EMPTY: Sharees = Sharees(List.empty, List.empty, Set.empty)
 
-  def from(mailboxACL: MailboxACL): Sharees = {
-    val entries: Map[MailboxACL.EntryKey, MailboxACL.Rfc4314Rights] = mailboxACL.getEntries.asScala.toMap
-    val userKeys: List[MailboxACL.EntryKey] = entries.keys
+  private val ACL_RESOLVER: MailboxACLResolver = new UnionMailboxACLResolver()
+
+  def from(mailboxACL: MailboxACL, owner: Username): Sharees = {
+    val users: List[Username] = mailboxACL.getEntries.keySet.asScala
       .filter(!_.isNegative)
       .filter(_.getNameType == MailboxACL.NameType.user)
+      .map(key => Username.of(key.getName))
       .toList
+    // Rights are resolved like on the read path: every applicable negative entry
+    // (the user's own, "anyone", global ones...) is subtracted.
+    val rights: Map[Username, MailboxACL.Rfc4314Rights] = users
+      .map(user => user -> ACL_RESOLVER.resolveRights(user, mailboxACL, owner))
+      .toMap
+
+    def holding(right: MailboxACL.Right): List[AccountId] = users
+      .filter(user => rights(user).contains(right))
+      .map(AccountId.fromUsername)
 
     Sharees(
-      mailboxSharees = userKeys.map(key => AccountId.fromString(key.getName)),
-      emailSharees = userKeys
-        .filter(key => resolveRights(entries, key).contains(MailboxACL.Right.Read))
-        .map(key => AccountId.fromString(key.getName))
-        .toSet)
+      aclSharees = users.map(AccountId.fromUsername),
+      mailboxSharees = holding(MailboxACL.Right.Lookup),
+      emailSharees = holding(MailboxACL.Right.Read).toSet)
   }
-
-  private def resolveRights(entries: Map[MailboxACL.EntryKey, MailboxACL.Rfc4314Rights], positiveKey: MailboxACL.EntryKey): MailboxACL.Rfc4314Rights =
-    entries.get(MailboxACL.EntryKey.createUserEntryKey(positiveKey.getName, true))
-      .map(negativeRights => entries(positiveKey).except(negativeRights))
-      .getOrElse(entries(positiveKey))
 }
 
 /**
- * @param mailboxSharees users seeing the mailbox: they receive mailbox changes
- * @param emailSharees users allowed to read the messages of the mailbox: they also receive email changes
+ * @param aclSharees users holding a positive entry in the ACL: they are told about ACL updates, including the ones
+ *                   revoking their access
+ * @param mailboxSharees users allowed to see the mailbox (Lookup right): they receive mailbox changes
+ * @param emailSharees users allowed to read the messages of the mailbox (Read right): they also receive email changes
  */
-private[change] case class Sharees(mailboxSharees: List[AccountId], emailSharees: Set[AccountId])
+private[change] case class Sharees(aclSharees: List[AccountId], mailboxSharees: List[AccountId], emailSharees: Set[AccountId])
 
 object MailboxChangeListener {
   val LOGGER: Logger = LoggerFactory.getLogger(classOf[MailboxChangeListener])
@@ -131,7 +138,7 @@ case class MailboxChangeListener @Inject() (@Named(InjectionKeys.JMAP) eventBus:
           .flatMapIterable(sharees => mailboxChangeFactory.fromMailboxRenamed(mailboxRenamed, now, sharees.mailboxSharees.asJava).asScala)
       case mailboxACLUpdated: MailboxACLUpdated =>
         getSharees(mailboxId, username)
-          .flatMapIterable(sharees => mailboxChangeFactory.fromMailboxACLUpdated(mailboxACLUpdated, now, sharees.mailboxSharees.asJava).asScala)
+          .flatMapIterable(sharees => mailboxChangeFactory.fromMailboxACLUpdated(mailboxACLUpdated, now, sharees.aclSharees.asJava).asScala)
       case mailboxDeletion: MailboxDeletion =>
         SFlux.fromIterable(mailboxChangeFactory.fromMailboxDeletion(mailboxDeletion, now).asScala)
       case added: Added =>
@@ -167,8 +174,7 @@ case class MailboxChangeListener @Inject() (@Named(InjectionKeys.JMAP) eventBus:
   private def getSharees(mailboxId: MailboxId, username: Username): SMono[Sharees] = {
     val session = mailboxManager.createSystemSession(username)
     SMono(mailboxManager.getMailboxReactive(mailboxId, session))
-      .map(mailbox => mailbox.getResolvedAcl(session))
-      .map(Sharees.from)
+      .map(mailbox => Sharees.from(mailbox.getResolvedAcl(session), mailbox.getMailboxEntity.getUser))
       .onErrorResume({
         case e: MailboxNotFoundException =>
           LOGGER.warn("Could not get sharees for mailbox {} as the mailbox was deleted", mailboxId)
