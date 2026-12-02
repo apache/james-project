@@ -28,7 +28,7 @@ import com.google.common.base.Preconditions;
 
 public final class MailQueueName {
 
-    public static class WorkQueueName {
+    static class WorkQueueName {
         static Optional<WorkQueueName> fromString(String name) {
             Preconditions.checkNotNull(name);
             return Optional.of(name)
@@ -47,7 +47,7 @@ public final class MailQueueName {
             this.name = name;
         }
 
-        public String asString() {
+        String asString() {
             return WORKQUEUE_PREFIX + name;
         }
 
@@ -148,7 +148,7 @@ public final class MailQueueName {
         return new ExchangeName(name);
     }
 
-    public WorkQueueName toWorkQueueName() {
+    WorkQueueName toWorkQueueName() {
         return new WorkQueueName(name);
     }
 
