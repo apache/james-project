@@ -44,10 +44,11 @@ import reactor.core.publisher.Mono;
  * A slot is returned with the payload and metadata it was stored with. Chunks are written and deleted by compaction
  * only: saving a chunk id is refused and deleting one is ignored, as its space is reclaimed by re-compaction.</p>
  *
- * <p>A slot is read with a single ranged read, without the chunk header or footer. Only a checksum mismatch, meaning the
- * slot bytes changed, triggers a read of the whole chunk, letting the object store verify and repair it. Any other
- * format error, such as a slot of the wrong length, fails directly. Slot addresses come from the metadata store and
- * are trusted.</p>
+ * <p>A slot is read with a single ranged read, without the chunk header or footer. A checksum mismatch cannot tell
+ * changed bytes from a wrong address, so it is retried once over the whole chunk, which also checks the address
+ * against the chunk footer: a wrong address then fails as such, and a slot whose stored bytes changed fails with
+ * {@link CorruptedSlotException}. No repair is attempted. Any other format error, such as a range of the wrong length,
+ * fails directly. Slot addresses come from the metadata store and are trusted.</p>
  */
 public class ChunkedBlobStoreDAO implements BlobStoreDAO {
     private static final Logger LOGGER = LoggerFactory.getLogger(ChunkedBlobStoreDAO.class);
@@ -149,11 +150,20 @@ public class ChunkedBlobStoreDAO implements BlobStoreDAO {
             .flatMap(range -> Mono.fromCallable(() -> ChunkParser.parseSlot(payload(range), location)));
     }
 
-    /** Lets the object store verify, and if possible repair, the chunk before giving up. */
+    /** Retries over the whole chunk, which recovers a range corrupted in transit and reports a wrong address as such. */
     private Mono<BytesBlob> readSlotFromWholeChunk(BucketName bucketName, SlotAddress address, CorruptedSlotException corruption) {
-        LOGGER.warn("Slot {} of chunk {} failed its checksum, reading the whole chunk", address.location(), address.chunk().asString(), corruption);
+        LOGGER.warn("Slot {} of chunk {} failed its checksum ({}), retrying over the whole chunk",
+            address.location(), address.chunk().asString(), corruption.getMessage());
         return Mono.from(underlying.readBytes(bucketName, address.chunk()))
-            .flatMap(chunk -> Mono.fromCallable(() -> ChunkParser.parseSlot(ChunkParser.sliceSlot(chunk.payload(), address.location()), address.location())));
+            .flatMap(chunk -> Mono.fromCallable(() -> slotOfWholeChunk(chunk.payload(), address)));
+    }
+
+    private static BytesBlob slotOfWholeChunk(byte[] chunk, SlotAddress address) {
+        SlotLocation location = address.location();
+        if (!ChunkParser.parseFooterOf(chunk).slots().contains(location)) {
+            throw new ChunkFormatException("Slot " + location + " does not match any slot of chunk " + address.chunk().asString());
+        }
+        return ChunkParser.parseSlot(ChunkParser.sliceSlot(chunk, location), location);
     }
 
     private static byte[] payload(Blob blob) {

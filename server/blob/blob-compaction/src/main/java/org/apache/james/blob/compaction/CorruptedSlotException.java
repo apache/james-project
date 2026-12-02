@@ -20,7 +20,7 @@
 package org.apache.james.blob.compaction;
 
 /**
- * A slot failed its checksum. Reading the whole chunk lets the object store run its own integrity checks and repair.
+ * A slot failed its checksum. {@link ChunkedBlobStoreDAO} retries such a read once over the whole chunk.
  */
 public class CorruptedSlotException extends ChunkFormatException {
     public CorruptedSlotException(String message) {
