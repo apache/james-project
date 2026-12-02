@@ -196,7 +196,11 @@ public interface Store<T, I> {
                     toClose = new ArrayList<>(parts);
                     parts.clear();
                 }
-                toClose.forEach(ReadParts::close);
+                if (!toClose.isEmpty()) {
+                    // Deleting temporary files is blocking while release may run on the thread delivering the
+                    // terminal or cancel signal (possibly non-blocking)
+                    ReactorUtils.BLOCKING_CALL_WRAPPER.schedule(() -> toClose.forEach(ReadParts::close));
+                }
             }
 
             private static void close(CloseableByteSource part) {
