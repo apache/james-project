@@ -24,6 +24,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.Charset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
@@ -31,6 +33,8 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.apache.james.blob.api.BlobStore.StoragePolicy;
 import org.apache.james.util.ReactorUtils;
 import org.reactivestreams.Publisher;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Optional;
@@ -105,30 +109,46 @@ public interface Store<T, I> {
 
         @Override
         public Mono<T> read(I blobIds) {
-            return Flux.fromIterable(blobIds.asMap().entrySet())
-                .publishOn(ReactorUtils.BLOCKING_CALL_WRAPPER)
-                .flatMap(entry -> readByteSource(bucketName, entry.getValue(), entry.getKey().getStoragePolicy())
-                    .map(result -> Pair.of(entry.getKey(), result)))
-                .collectMap(Map.Entry::getKey, Pair::getValue)
-                // Critical to correctly propagate errors.
-                // Replacing by `map` would cause the error not to be catch downstream. No idea why, failed to reproduce with a test.
-                // Impact: unacknowledged messages for RabbitMQ mailQueue that eventually piles up to interruption of service.
-                .flatMap(streams -> Mono.fromCallable(() -> decoder.decode(streams))
-                    .doOnError(e -> streams.forEach(Throwing.biConsumer((blobType, byteSource) -> byteSource.close())))
-                    .subscribeOn(ReactorUtils.BLOCKING_CALL_WRAPPER));
+            Preconditions.checkNotNull(blobIds);
+            return Mono.defer(() -> {
+                // Parts are backed by temporary files: they need to be closed unless handed over to the caller
+                // through the decoded value, whatever the outcome (error, partial failure, cancellation).
+                ReadParts readParts = new ReadParts();
+                return Flux.fromIterable(blobIds.asMap().entrySet())
+                    .publishOn(ReactorUtils.BLOCKING_CALL_WRAPPER)
+                    .flatMap(entry -> readByteSource(bucketName, entry.getValue(), entry.getKey().getStoragePolicy(), readParts)
+                        .map(result -> Pair.of(entry.getKey(), result)))
+                    .collectMap(Map.Entry::getKey, Pair::getValue)
+                    // A downstream onErrorContinue can silently drop a failed blob read
+                    .flatMap(streams -> ensureAllPartsRead(blobIds, streams))
+                    // Critical to correctly propagate errors.
+                    // Replacing by `map` would cause the error not to be catch downstream. No idea why, failed to reproduce with a test.
+                    // Impact: unacknowledged messages for RabbitMQ mailQueue that eventually piles up to interruption of service.
+                    .flatMap(streams -> Mono.fromCallable(() -> decoder.decode(streams))
+                        .subscribeOn(ReactorUtils.BLOCKING_CALL_WRAPPER))
+                    .filter(decoded -> readParts.handOver())
+                    .doFinally(signal -> readParts.release());
+            });
         }
 
-        private Mono<CloseableByteSource> readByteSource(BucketName bucketName, BlobId blobId, StoragePolicy storagePolicy) {
+        private Mono<Map<BlobType, CloseableByteSource>> ensureAllPartsRead(I blobIds, Map<BlobType, CloseableByteSource> streams) {
+            if (streams.keySet().containsAll(blobIds.asMap().keySet())) {
+                return Mono.just(streams);
+            }
+            return Mono.error(() -> new ObjectNotFoundException("Missing blob parts for " + blobIds.asMap()));
+        }
+
+        private Mono<CloseableByteSource> readByteSource(BucketName bucketName, BlobId blobId, StoragePolicy storagePolicy, ReadParts readParts) {
             return Mono.usingWhen(blobStore.readReactive(bucketName, blobId, storagePolicy),
                 Throwing.function(in -> {
                     FileBackedOutputStream out = new FileBackedOutputStream(FILE_THRESHOLD);
                     try {
                         long size = in.transferTo(out);
                         out.flush();
-                        return Mono.just(new DelegateCloseableByteSource(out.asByteSource(), () -> {
+                        return Mono.just(readParts.register(new DelegateCloseableByteSource(out.asByteSource(), () -> {
                             out.reset();
                             out.close();
-                        }, size));
+                        }, size)));
                     } catch (Throwable e) {
                         out.reset();
                         out.close();
@@ -136,6 +156,56 @@ public interface Store<T, I> {
                     }
                 }),
                 stream -> Mono.fromRunnable(Throwing.runnable(stream::close)));
+        }
+
+        /**
+         * Tracks the parts read for a given {@link #read(BlobPartsId)} until they are either handed over to the
+         * caller (decoding succeeded and the value is emitted) or released (closed).
+         */
+        private static class ReadParts {
+            private static final Logger LOGGER = LoggerFactory.getLogger(ReadParts.class);
+
+            private final List<CloseableByteSource> parts = new ArrayList<>();
+            private boolean done = false;
+
+            CloseableByteSource register(CloseableByteSource part) {
+                synchronized (this) {
+                    if (!done) {
+                        parts.add(part);
+                        return part;
+                    }
+                }
+                // Read completed after the read was cancelled or failed
+                close(part);
+                return part;
+            }
+
+            synchronized boolean handOver() {
+                if (done) {
+                    return false;
+                }
+                done = true;
+                parts.clear();
+                return true;
+            }
+
+            void release() {
+                List<CloseableByteSource> toClose;
+                synchronized (this) {
+                    done = true;
+                    toClose = new ArrayList<>(parts);
+                    parts.clear();
+                }
+                toClose.forEach(ReadParts::close);
+            }
+
+            private static void close(CloseableByteSource part) {
+                try {
+                    part.close();
+                } catch (IOException e) {
+                    LOGGER.warn("Failed to release a blob part", e);
+                }
+            }
         }
 
         @Override
