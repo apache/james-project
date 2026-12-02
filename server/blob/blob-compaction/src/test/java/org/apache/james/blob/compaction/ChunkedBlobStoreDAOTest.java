@@ -175,8 +175,25 @@ class ChunkedBlobStoreDAOTest implements BlobStoreDAOContract, MetadataAwareBlob
             BlobId shifted = new SlotAddress(first.chunk(), new SlotLocation(first.location().offset() + 1, first.location().length()))
                 .asBlobId(BLOB_ID_FACTORY);
 
+            storage.resetCounters();
+
             assertThatThrownBy(() -> Mono.from(testee.readBytes(TEST_BUCKET_NAME, shifted)).block())
-                .isInstanceOf(ChunkFormatException.class);
+                .isInstanceOf(ChunkFormatException.class)
+                .isNotInstanceOf(CorruptedSlotException.class)
+                .hasMessageContaining("does not match any slot");
+            assertThat(storage.wholeObjectReads()).isEqualTo(1);
+        }
+
+        @Test
+        void slotWithAWrongLengthShouldFailAsAFormatError() {
+            SlotAddress first = SlotAddress.parse(storeChunk(FIRST, SECOND).get(0), BLOB_ID_FACTORY).orElseThrow();
+            BlobId longer = new SlotAddress(first.chunk(), new SlotLocation(first.location().offset(), first.location().length() + 1))
+                .asBlobId(BLOB_ID_FACTORY);
+
+            assertThatThrownBy(() -> Mono.from(testee.readBytes(TEST_BUCKET_NAME, longer)).block())
+                .isInstanceOf(ChunkFormatException.class)
+                .isNotInstanceOf(CorruptedSlotException.class)
+                .hasMessageContaining("does not match any slot");
         }
 
         @Test

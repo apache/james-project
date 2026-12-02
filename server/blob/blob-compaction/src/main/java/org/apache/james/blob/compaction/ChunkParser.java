@@ -85,6 +85,17 @@ final class ChunkParser {
         return Arrays.copyOfRange(chunk, Math.toIntExact(location.offset()), Math.toIntExact(location.end()));
     }
 
+    /** Parses the footer of a whole chunk, checking the header, trailer and footer that frame its slots. */
+    static ChunkFooter parseFooterOf(byte[] chunk) {
+        if (chunk.length < HEADER_SIZE + FOOTER_PREFIX_SIZE + TRAILER_SIZE) {
+            throw new ChunkFormatException("Not a chunk: " + chunk.length + " bytes");
+        }
+        ChunkHeader header = parseHeader(Arrays.copyOfRange(chunk, 0, HEADER_SIZE));
+        ChunkTrailer trailer = parseTrailer(Arrays.copyOfRange(chunk, chunk.length - TRAILER_SIZE, chunk.length), chunk.length);
+        int footerOffset = Math.toIntExact(trailer.footerOffset());
+        return parseFooter(Arrays.copyOfRange(chunk, footerOffset, footerOffset + trailer.footerLength()), trailer, header);
+    }
+
     static ChunkHeader parseHeader(byte[] header) {
         if (header.length != HEADER_SIZE || !hasMagicAndVersion(header, 0)) {
             throw new ChunkFormatException("Not a chunk: invalid header");
