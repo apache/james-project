@@ -182,12 +182,13 @@ class Dequeuer {
                     Receiver::close)
                 .filter(getResponse -> getResponse.getBody() != null)
                 .flatMapSequential(response -> loadItem(response, loadedItems))
-                .concatMap(item -> {
+                // Taken upon subscription: until then a cancellation still releases the item through loadedItems
+                .concatMap(item -> Mono.defer(() -> {
                     if (loadedItems.take(item)) {
                         return filterIfDeleted(item);
                     }
                     return Mono.empty();
-                })
+                }))
                 // Safety net for items dropped by operators supporting discard (eg concatMap)
                 .doOnDiscard(RabbitMQMailQueueItem.class, RabbitMQMailQueueItem::discard)
                 .doFinally(signal -> loadedItems.release());
