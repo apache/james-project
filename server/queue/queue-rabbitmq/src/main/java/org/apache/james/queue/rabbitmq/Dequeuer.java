@@ -26,7 +26,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 import org.apache.james.backends.rabbitmq.ReceiverProvider;
@@ -60,10 +60,16 @@ class Dequeuer {
     private static final Duration TIMEOUT = Duration.ofMinutes(15);
 
     private static class RabbitMQMailQueueItem implements MailQueue.MailQueueItem {
+        private enum State {
+            LOADED,
+            CLAIMED,
+            RELEASED
+        }
 
         private final Consumer<CompletionStatus> ack;
         private final EnqueueId enqueueId;
         private final Mail mail;
+        private final AtomicReference<State> state = new AtomicReference<>(State.LOADED);
 
         private RabbitMQMailQueueItem(Consumer<CompletionStatus> ack, MailWithEnqueueId mailWithEnqueueId) {
             this.ack = ack;
@@ -85,6 +91,32 @@ class Dequeuer {
             ack.accept(success);
         }
 
+        /**
+         * Claims the item for emission or completion (done), in which case it is no longer released by the dequeuer.
+         *
+         * @return false if the item had already been released and must not be used anymore
+         */
+        boolean claim() {
+            return state.compareAndExchange(State.LOADED, State.CLAIMED) != State.RELEASED;
+        }
+
+        /**
+         * Disposes the mail unless the item had been claimed.
+         */
+        void release() {
+            if (state.compareAndSet(State.LOADED, State.RELEASED)) {
+                LifecycleUtil.dispose(mail);
+            }
+        }
+
+        /**
+         * Disposes the mail of an item dropped by an operator: claimed or not, it will never reach the consumer.
+         */
+        void discard() {
+            if (state.getAndSet(State.RELEASED) != State.RELEASED) {
+                LifecycleUtil.dispose(mail);
+            }
+        }
     }
 
     /**
@@ -102,7 +134,7 @@ class Dequeuer {
                 }
             }
             // Loaded after the dequeue flux was cancelled
-            LifecycleUtil.dispose(item.getMail());
+            item.release();
         }
 
         synchronized boolean take(RabbitMQMailQueueItem item) {
@@ -116,7 +148,7 @@ class Dequeuer {
                 toDispose = new ArrayList<>(items);
                 items.clear();
             }
-            toDispose.forEach(item -> LifecycleUtil.dispose(item.getMail()));
+            toDispose.forEach(RabbitMQMailQueueItem::release);
         }
     }
 
@@ -149,25 +181,27 @@ class Dequeuer {
                     receiver -> receiver.consumeManualAck(this.name.toWorkQueueName().asString(), new ConsumeOptions().qos(this.prefetchCount.asInt())),
                     Receiver::close)
                 .filter(getResponse -> getResponse.getBody() != null)
-                .flatMapSequential(response -> loadItem(response).doOnNext(loadedItems::register))
+                .flatMapSequential(response -> loadItem(response, loadedItems))
                 .concatMap(item -> {
                     if (loadedItems.take(item)) {
                         return filterIfDeleted(item);
                     }
                     return Mono.empty();
                 })
+                // Safety net for items dropped by operators supporting discard (eg concatMap)
+                .doOnDiscard(RabbitMQMailQueueItem.class, RabbitMQMailQueueItem::discard)
                 .doFinally(signal -> loadedItems.release());
         });
     }
 
     private Mono<RabbitMQMailQueueItem> filterIfDeleted(RabbitMQMailQueueItem item) {
-        AtomicBoolean emitted = new AtomicBoolean(false);
+        // A cancellation releases the item unless it was claimed for emission or completion (done disposes the mail)
         return mailQueueView.isPresent(item.getEnqueueId())
             .<RabbitMQMailQueueItem>handle((isPresent, sink) -> {
-                if (isPresent) {
-                    if (emitted.compareAndSet(false, true)) {
-                        sink.next(item);
-                    }
+                if (!item.claim()) {
+                    sink.complete();
+                } else if (isPresent) {
+                    sink.next(item);
                 } else {
                     item.done(MailQueue.MailQueueItem.CompletionStatus.SUCCESS);
                     sink.complete();
@@ -175,21 +209,20 @@ class Dequeuer {
             })
             .onErrorResume(e -> Mono.fromRunnable(() -> {
                 LOGGER.error("Failure to see if {} was deleted", item.enqueueId.asUUID(), e);
-                item.done(MailQueue.MailQueueItem.CompletionStatus.RETRY);
+                if (item.claim()) {
+                    item.done(MailQueue.MailQueueItem.CompletionStatus.RETRY);
+                }
             })
                 .subscribeOn(ReactorUtils.BLOCKING_CALL_WRAPPER)
                 .then(Mono.error(e)))
-            .doOnCancel(() -> {
-                // Cancelled while checking the view: the item will never be emitted
-                if (emitted.compareAndSet(false, true)) {
-                    LifecycleUtil.dispose(item.getMail());
-                }
-            });
+            .doOnCancel(item::release);
     }
 
-    private Mono<RabbitMQMailQueueItem> loadItem(AcknowledgableDelivery response) {
+    private Mono<RabbitMQMailQueueItem> loadItem(AcknowledgableDelivery response, LoadedItems loadedItems) {
         return loadMail(response)
             .map(mailWithEnqueueId -> new RabbitMQMailQueueItem(ack(response, mailWithEnqueueId), mailWithEnqueueId))
+            // Registered before timeout as it drops (without discarding) values emitted after a cancellation
+            .doOnNext(loadedItems::register)
             .onErrorResume(e -> {
                 LOGGER.error("Failed to load email, requeue corresponding message", e);
                 response.nack(REQUEUE);
