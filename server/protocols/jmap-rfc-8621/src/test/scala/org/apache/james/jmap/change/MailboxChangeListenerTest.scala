@@ -500,6 +500,39 @@ class MailboxChangeListenerTest {
     }
 
     @Test
+    def appendShouldNotPropagateEmailChangeToShareeWhenAnyoneIsDeniedRead(): Unit = {
+      val mailboxSession = MailboxSessionUtil.create(BOB)
+      val (mailboxId, messageManager) = shareWithAlice(new MailboxACL.Rfc4314Rights(MailboxACL.Right.Lookup, MailboxACL.Right.Read))
+      mailboxManager.applyRightsCommand(MailboxPath.forUser(BOB, "test"), MailboxACL.command().key(MailboxACL.ANYONE_NEGATIVE_KEY)
+        .rights(MailboxACL.Right.Read).asAddition(), mailboxSession)
+
+      messageManager.appendMessage(AppendCommand.builder().build("header: value\r\n\r\nbody"), mailboxSession)
+
+      SoftAssertions.assertSoftly(softly => {
+        softly.assertThat(aliceEmailChanges().getCreated).isEmpty()
+        softly.assertThat(mailboxChangeRepository.getSinceStateWithDelegation(ALICE_ACCOUNT_ID, State.INITIAL, None.toJava).block().getUpdated)
+          .contains(mailboxId)
+      })
+    }
+
+    @Test
+    def appendShouldNotPropagateAnyChangeToShareeWhenAnyoneIsDeniedLookupAndRead(): Unit = {
+      val mailboxSession = MailboxSessionUtil.create(BOB)
+      val (mailboxId, messageManager) = shareWithAlice(new MailboxACL.Rfc4314Rights(MailboxACL.Right.Lookup, MailboxACL.Right.Read))
+      mailboxManager.applyRightsCommand(MailboxPath.forUser(BOB, "test"), MailboxACL.command().key(MailboxACL.ANYONE_NEGATIVE_KEY)
+        .rights(MailboxACL.Right.Lookup, MailboxACL.Right.Read).asAddition(), mailboxSession)
+      val mailboxState = mailboxChangeRepository.getLatestStateWithDelegation(ALICE_ACCOUNT_ID).block()
+
+      messageManager.appendMessage(AppendCommand.builder().build("header: value\r\n\r\nbody"), mailboxSession)
+
+      SoftAssertions.assertSoftly(softly => {
+        softly.assertThat(aliceEmailChanges().getCreated).isEmpty()
+        softly.assertThat(mailboxChangeRepository.getSinceStateWithDelegation(ALICE_ACCOUNT_ID, mailboxState, None.toJava).block().getUpdated)
+          .isEmpty()
+      })
+    }
+
+    @Test
     def flagsUpdateShouldNotPropagateEmailChangeToLookupOnlySharee(): Unit = {
       val (_, messageManager) = shareWithAlice(new MailboxACL.Rfc4314Rights(MailboxACL.Right.Lookup))
       val mailboxSession = MailboxSessionUtil.create(BOB)
