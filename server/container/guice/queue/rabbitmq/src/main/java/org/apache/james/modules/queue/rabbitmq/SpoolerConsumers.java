@@ -33,8 +33,6 @@ import org.reactivestreams.Publisher;
 import com.google.common.collect.ImmutableList;
 import com.rabbitmq.client.Connection;
 
-import reactor.core.publisher.Mono;
-
 /**
  * The consumers of the spool mail queue, restarted with the spooler.
  *
@@ -42,14 +40,17 @@ import reactor.core.publisher.Mono;
  * outgoing queues) and restarting the spooler would not bring them back.
  */
 public class SpoolerConsumers implements MonitoredRabbitMQConsumers {
-    private static final String SPOOL_WORK_QUEUE = MailQueueName.fromString(MailQueueFactory.SPOOL.asString()).toWorkQueueName().asString();
+    private static final String SPOOL_WORK_QUEUE = MailQueueName.workQueueName(MailQueueFactory.SPOOL);
 
     private final JamesMailSpooler spooler;
+    private final SpoolerReconnectionHandler spoolerReconnectionHandler;
     private final SimpleConnectionPool connectionPool;
 
     @Inject
-    public SpoolerConsumers(JamesMailSpooler spooler, SimpleConnectionPool connectionPool) {
+    public SpoolerConsumers(JamesMailSpooler spooler, SpoolerReconnectionHandler spoolerReconnectionHandler,
+                            SimpleConnectionPool connectionPool) {
         this.spooler = spooler;
+        this.spoolerReconnectionHandler = spoolerReconnectionHandler;
         this.connectionPool = connectionPool;
     }
 
@@ -64,11 +65,12 @@ public class SpoolerConsumers implements MonitoredRabbitMQConsumers {
     }
 
     /**
-     * A deactivated spooler (no threads) does not consume the spool: nothing to monitor.
+     * A spooler not running (not initialized yet, deactivated or disposed) does not consume the spool: nothing to
+     * monitor.
      */
     @Override
     public List<String> queues() {
-        if (spooler.getThreadCount() > 0) {
+        if (spooler.isRunning()) {
             return ImmutableList.of(SPOOL_WORK_QUEUE);
         }
         return ImmutableList.of();
@@ -76,6 +78,6 @@ public class SpoolerConsumers implements MonitoredRabbitMQConsumers {
 
     @Override
     public Publisher<Void> restart(Connection connection) {
-        return Mono.fromRunnable(spooler::restart);
+        return spoolerReconnectionHandler.handleReconnection(connection);
     }
 }

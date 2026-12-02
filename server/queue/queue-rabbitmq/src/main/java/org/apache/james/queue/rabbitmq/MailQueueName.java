@@ -121,6 +121,13 @@ public final class MailQueueName {
         return new MailQueueName(name);
     }
 
+    /**
+     * Name of the RabbitMQ queue consumed when dequeuing the given mail queue.
+     */
+    public static String workQueueName(org.apache.james.queue.api.MailQueueName mailQueueName) {
+        return fromString(mailQueueName.asString()).toWorkQueueName().asString();
+    }
+
     static Optional<MailQueueName> fromRabbitWorkQueueName(String workQueueName) {
         return WorkQueueName.fromString(workQueueName)
             .map(WorkQueueName::toMailQueueName);

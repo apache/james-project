@@ -40,19 +40,19 @@ class SpoolerConsumersTest {
     @BeforeEach
     void setUp() {
         spooler = mock(JamesMailSpooler.class);
-        testee = new SpoolerConsumers(spooler, mock(SimpleConnectionPool.class));
+        testee = new SpoolerConsumers(spooler, new SpoolerReconnectionHandler(spooler), mock(SimpleConnectionPool.class));
     }
 
     @Test
-    void queuesShouldOnlyContainTheSpoolWorkQueue() {
-        when(spooler.getThreadCount()).thenReturn(4);
+    void queuesShouldOnlyContainTheSpoolWorkQueueWhenTheSpoolerIsRunning() {
+        when(spooler.isRunning()).thenReturn(true);
 
         assertThat(testee.queues()).containsExactly("JamesMailQueue-workqueue-spool");
     }
 
     @Test
-    void queuesShouldBeEmptyWhenTheSpoolerIsDeactivated() {
-        when(spooler.getThreadCount()).thenReturn(0);
+    void queuesShouldBeEmptyWhenTheSpoolerIsNotRunning() {
+        when(spooler.isRunning()).thenReturn(false);
 
         assertThat(testee.queues()).isEmpty();
     }
