@@ -30,6 +30,7 @@ import static org.mockito.Mockito.withSettings;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.james.backends.rabbitmq.ReceiverProvider;
 import org.apache.james.lifecycle.api.Disposable;
@@ -40,6 +41,8 @@ import org.apache.james.queue.rabbitmq.view.api.MailQueueView;
 import org.apache.mailet.Mail;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.reactivestreams.Subscriber;
+import org.reactivestreams.Subscription;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -103,6 +106,32 @@ class DequeuerTest {
         assertThat(items).extracting(MailQueue.MailQueueItem::getMail).containsExactly(mail1, mail2);
         verify((Disposable) mail1, never()).dispose();
         verify((Disposable) mail2, never()).dispose();
+    }
+
+    @Test
+    void mailsLoadedAfterCancellationShouldBeDisposed() throws Exception {
+        AtomicReference<Subscriber<? super MailWithEnqueueId>> lateLoad = new AtomicReference<>();
+        // A load ignoring cancellation, completing after it
+        deliver(Mono.fromDirect(subscriber -> {
+            subscriber.onSubscribe(new Subscription() {
+                @Override
+                public void request(long n) {
+                }
+
+                @Override
+                public void cancel() {
+                }
+            });
+            lateLoad.set(subscriber);
+        }));
+        when(mailQueueView.isPresent(any())).thenReturn(Mono.just(true));
+
+        testee.deQueue().subscribe().dispose();
+        Mail mail = disposableMail();
+        lateLoad.get().onNext(new MailWithEnqueueId(EnqueueId.generate(), mail, null));
+        lateLoad.get().onComplete();
+
+        verify((Disposable) mail).dispose();
     }
 
     @SafeVarargs

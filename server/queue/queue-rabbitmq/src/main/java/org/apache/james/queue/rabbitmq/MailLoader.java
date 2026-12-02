@@ -53,7 +53,9 @@ class MailLoader {
                 .map(mail -> new MailWithEnqueueId(
                     mailReference.getEnqueueId(),
                     mail,
-                    mailReference.getPartsId())));
+                    mailReference.getPartsId())))
+            // Safety net: release a read message dropped by an operator (eg Store read cancelled after decoding)
+            .doOnDiscard(MimeMessage.class, LifecycleUtil::dispose);
     }
 
     private Mono<Mail> buildMail(MailReference mailReference) {
