@@ -24,6 +24,7 @@ import static reactor.core.scheduler.Schedulers.DEFAULT_BOUNDED_ELASTIC_QUEUESIZ
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import jakarta.annotation.PostConstruct;
@@ -107,10 +108,23 @@ public class JamesMailSpooler implements Disposable, Configurable, MailSpoolerMB
 
         private reactor.core.Disposable run(MailQueue queue) {
             return Flux.from(queue.deQueue())
-                .flatMap(item -> handleOnQueueItem(item).subscribeOn(scheduler), configuration.getConcurrencyLevel())
+                .flatMap(this::handleOnQueueItemOnScheduler, configuration.getConcurrencyLevel())
                 .onErrorContinue((throwable, item) -> LOGGER.error("Exception processing mail while spooling {}", item, throwable))
                 .subscribeOn(queueScheduler)
                 .subscribe();
+        }
+
+        private Mono<Void> handleOnQueueItemOnScheduler(MailQueueItem queueItem) {
+            // The processing might never start (scheduler disposed, consumption cancelled while the task is queued):
+            // the mail then needs to be released here as processMail will not do it.
+            AtomicBoolean started = new AtomicBoolean(false);
+            return Mono.defer(() -> started.compareAndSet(false, true) ? handleOnQueueItem(queueItem) : Mono.<Void>empty())
+                .subscribeOn(scheduler)
+                .doFinally(signal -> {
+                    if (started.compareAndSet(false, true)) {
+                        LifecycleUtil.dispose(queueItem.getMail());
+                    }
+                });
         }
 
         private Mono<Void> handleOnQueueItem(MailQueueItem queueItem) {
