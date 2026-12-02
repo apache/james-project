@@ -177,9 +177,8 @@ public class MimeMessageStore {
 
         @Override
         public void dispose() {
-            try {
+            try (CloseableByteSource closeBodyFinally = body) {
                 headers.close();
-                body.close();
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }
