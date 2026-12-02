@@ -31,7 +31,11 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.apache.james.lifecycle.api.Disposable;
@@ -47,6 +51,8 @@ import org.apache.mailet.PerRecipientHeaders;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import com.google.common.util.concurrent.Uninterruptibles;
 
 import reactor.core.publisher.Flux;
 import reactor.core.scheduler.Scheduler;
@@ -113,24 +119,34 @@ class JamesMailSpoolerTest {
 
     @Test
     void disposeShouldReleaseMailsWhoseProcessingNeverStarted() throws Exception {
-        AtomicInteger createdSchedulers = new AtomicInteger();
-        Schedulers.setFactory(new Schedulers.Factory() {
-            @Override
-            public Scheduler newBoundedElastic(int threadCap, int queuedTaskCap, ThreadFactory threadFactory, int ttlSeconds) {
-                if (createdSchedulers.getAndIncrement() == 0) {
-                    // The processing scheduler never runs its tasks
-                    return Schedulers.fromExecutor(task -> { });
-                }
-                return Schedulers.immediate();
-            }
-        });
+        // The processing scheduler never runs its tasks
+        useProcessingScheduler(Schedulers.fromExecutor(task -> { }));
         Mail mail = disposableMail();
+        MailQueue.MailQueueItem item = queueItem(mail);
         MailProcessor mailProcessor = mock(MailProcessor.class);
-        JamesMailSpooler spooler = spooler(mailProcessor, mail);
+        JamesMailSpooler spooler = spooler(mailProcessor, item);
 
         spooler.dispose();
 
         verify(mailProcessor, never()).service(any());
+        verify(item, never()).done(any());
+        verify((Disposable) mail).dispose();
+    }
+
+    @Test
+    void mailsRejectedByTheProcessingSchedulerShouldBeRequeuedAndReleased() throws Exception {
+        useProcessingScheduler(Schedulers.fromExecutor(task -> {
+            throw new RejectedExecutionException("shutting down");
+        }));
+        Mail mail = disposableMail();
+        MailQueue.MailQueueItem item = queueItem(mail);
+        MailProcessor mailProcessor = mock(MailProcessor.class);
+        JamesMailSpooler spooler = spooler(mailProcessor, item);
+
+        spooler.dispose();
+
+        verify(mailProcessor, never()).service(any());
+        verify(item).done(MailQueue.MailQueueItem.CompletionStatus.RETRY);
         verify((Disposable) mail).dispose();
     }
 
@@ -138,12 +154,52 @@ class JamesMailSpoolerTest {
     void processedMailsShouldBeReleasedOnce() throws Exception {
         Mail mail = disposableMail();
         MailProcessor mailProcessor = mock(MailProcessor.class);
-        JamesMailSpooler spooler = spooler(mailProcessor, mail);
+        JamesMailSpooler spooler = spooler(mailProcessor, queueItem(mail));
 
+        await().untilAsserted(() -> verify(mailProcessor).service(mail));
         spooler.dispose();
 
-        verify(mailProcessor).service(mail);
         verify((Disposable) mail, times(1)).dispose();
+    }
+
+    @Test
+    void cancellationShouldNotReleaseAMailBeforeItsProcessingIsOver() throws Exception {
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            useProcessingScheduler(Schedulers.fromExecutor(executor::execute));
+            CountDownLatch processingStarted = new CountDownLatch(1);
+            CountDownLatch processingCanEnd = new CountDownLatch(1);
+            Mail mail = disposableMail();
+            JamesMailSpooler spooler = spooler(processedMail -> {
+                processingStarted.countDown();
+                Uninterruptibles.awaitUninterruptibly(processingCanEnd);
+            }, queueItem(mail));
+            assertThat(processingStarted.await(10, TimeUnit.SECONDS)).isTrue();
+
+            spooler.dispose();
+
+            verify((Disposable) mail, never()).dispose();
+            processingCanEnd.countDown();
+            await().untilAsserted(() -> verify((Disposable) mail, times(1)).dispose());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    /**
+     * Uses the given scheduler for the mail processing, identified by its thread names ("spooler"), the queue
+     * consumption keeps subscribing on the calling thread.
+     */
+    private void useProcessingScheduler(Scheduler processingScheduler) {
+        Schedulers.setFactory(new Schedulers.Factory() {
+            @Override
+            public Scheduler newBoundedElastic(int threadCap, int queuedTaskCap, ThreadFactory threadFactory, int ttlSeconds) {
+                if (threadFactory.newThread(() -> { }).getName().startsWith("spooler-")) {
+                    return processingScheduler;
+                }
+                return Schedulers.immediate();
+            }
+        });
     }
 
     private Mail disposableMail() {
@@ -152,9 +208,13 @@ class JamesMailSpoolerTest {
         return mail;
     }
 
-    private JamesMailSpooler spooler(MailProcessor mailProcessor, Mail mail) {
+    private MailQueue.MailQueueItem queueItem(Mail mail) {
         MailQueue.MailQueueItem item = mock(MailQueue.MailQueueItem.class);
         when(item.getMail()).thenReturn(mail);
+        return item;
+    }
+
+    private JamesMailSpooler spooler(MailProcessor mailProcessor, MailQueue.MailQueueItem item) {
         MailQueue queue = mock(MailQueue.class);
         when(queue.deQueue()).thenReturn(Flux.just(item).concatWith(Flux.never()));
         MailQueueFactory<MailQueue> queueFactory = mock(MailQueueFactory.class);
