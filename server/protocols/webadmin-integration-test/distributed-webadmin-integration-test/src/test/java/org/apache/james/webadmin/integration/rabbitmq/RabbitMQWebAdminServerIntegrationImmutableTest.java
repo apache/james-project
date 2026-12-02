@@ -189,7 +189,7 @@ class RabbitMQWebAdminServerIntegrationImmutableTest extends WebAdminServerInteg
     @Test
     void everyRabbitMQConsumerShouldBeMonitored(GuiceJamesServer server) {
         assertThat(server.getProbe(MonitoredRabbitMQProbe.class).consumerNames())
-            .containsExactlyInAnyOrder("mailboxEvent event bus", "jmapEvent event bus", "contentDeletionEvent event bus", "task manager", "mail queues");
+            .containsExactlyInAnyOrder("mailboxEvent event bus", "jmapEvent event bus", "contentDeletionEvent event bus", "task manager", "mail spooler");
     }
 
     @ParameterizedTest

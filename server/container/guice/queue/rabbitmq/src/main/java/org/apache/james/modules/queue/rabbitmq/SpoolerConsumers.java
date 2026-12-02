@@ -17,41 +17,45 @@
  * under the License.                                           *
  ****************************************************************/
 
-package org.apache.james.queue.rabbitmq;
+package org.apache.james.modules.queue.rabbitmq;
 
 import java.util.List;
-import java.util.Set;
 
 import jakarta.inject.Inject;
 
 import org.apache.james.backends.rabbitmq.MonitoredRabbitMQConsumers;
 import org.apache.james.backends.rabbitmq.SimpleConnectionPool;
+import org.apache.james.mailetcontainer.impl.JamesMailSpooler;
+import org.apache.james.queue.api.MailQueueFactory;
+import org.apache.james.queue.rabbitmq.MailQueueName;
 import org.reactivestreams.Publisher;
 
 import com.google.common.collect.ImmutableList;
 import com.rabbitmq.client.Connection;
 
-import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 /**
- * The consumers of the mail queues. Restarting them runs every {@link SimpleConnectionPool.ReconnectionHandler}.
+ * The consumers of the spool mail queue, restarted with the spooler.
+ *
+ * Other mail queues are not monitored: their consumers, if any, are not owned by the spooler (eg RemoteDelivery
+ * outgoing queues) and restarting the spooler would not bring them back.
  */
-public class RabbitMQMailQueueConsumers implements MonitoredRabbitMQConsumers {
-    private final RabbitMQMailQueueFactory queueFactory;
-    private final Set<SimpleConnectionPool.ReconnectionHandler> reconnectionHandlers;
+public class SpoolerConsumers implements MonitoredRabbitMQConsumers {
+    private static final String SPOOL_WORK_QUEUE = MailQueueName.fromString(MailQueueFactory.SPOOL.asString()).toWorkQueueName().asString();
+
+    private final JamesMailSpooler spooler;
     private final SimpleConnectionPool connectionPool;
 
     @Inject
-    public RabbitMQMailQueueConsumers(RabbitMQMailQueueFactory queueFactory, Set<SimpleConnectionPool.ReconnectionHandler> reconnectionHandlers,
-                                      SimpleConnectionPool connectionPool) {
-        this.queueFactory = queueFactory;
-        this.reconnectionHandlers = reconnectionHandlers;
+    public SpoolerConsumers(JamesMailSpooler spooler, SimpleConnectionPool connectionPool) {
+        this.spooler = spooler;
         this.connectionPool = connectionPool;
     }
 
     @Override
     public String name() {
-        return "mail queues";
+        return "mail spooler";
     }
 
     @Override
@@ -59,20 +63,19 @@ public class RabbitMQMailQueueConsumers implements MonitoredRabbitMQConsumers {
         return connectionPool;
     }
 
+    /**
+     * A deactivated spooler (no threads) does not consume the spool: nothing to monitor.
+     */
     @Override
     public List<String> queues() {
-        return queueFactory.listCreatedMailQueues()
-            .stream()
-            .map(org.apache.james.queue.api.MailQueueName::asString)
-            .map(MailQueueName::fromString)
-            .map(mailQueueName -> mailQueueName.toWorkQueueName().asString())
-            .collect(ImmutableList.toImmutableList());
+        if (spooler.getThreadCount() > 0) {
+            return ImmutableList.of(SPOOL_WORK_QUEUE);
+        }
+        return ImmutableList.of();
     }
 
     @Override
     public Publisher<Void> restart(Connection connection) {
-        return Flux.fromIterable(reconnectionHandlers)
-            .concatMap(reconnectionHandler -> reconnectionHandler.handleReconnection(connection))
-            .then();
+        return Mono.fromRunnable(spooler::restart);
     }
 }
