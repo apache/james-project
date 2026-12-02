@@ -63,6 +63,7 @@ import com.google.common.collect.ImmutableList;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.SignalType;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
@@ -114,32 +115,50 @@ public class JamesMailSpooler implements Disposable, Configurable, MailSpoolerMB
         }
 
         private Mono<Void> handleOnQueueItemOnScheduler(MailQueueItem queueItem) {
-            // The processing might never start (scheduler disposed, consumption cancelled while the task is queued):
-            // the mail then needs to be released here as processMail will not do it.
-            AtomicBoolean started = new AtomicBoolean(false);
-            return Mono.defer(() -> started.compareAndSet(false, true) ? handleOnQueueItem(queueItem) : Mono.<Void>empty())
+            // The first to claim the item owns its mail: either the processing, that disposes it once over, or this
+            // cleanup when the processing never started (task rejected by the scheduler, or cancelled while queued).
+            AtomicBoolean claimed = new AtomicBoolean(false);
+            return handleOnQueueItem(queueItem, claimed)
                 .subscribeOn(scheduler)
                 .doFinally(signal -> {
-                    if (started.compareAndSet(false, true)) {
-                        LifecycleUtil.dispose(queueItem.getMail());
+                    if (claimed.compareAndSet(false, true)) {
+                        releaseUnprocessed(queueItem, signal);
                     }
                 });
         }
 
-        private Mono<Void> handleOnQueueItem(MailQueueItem queueItem) {
+        private void releaseUnprocessed(MailQueueItem queueItem, SignalType signal) {
+            if (signal == SignalType.ON_ERROR) {
+                // Not a cancellation (eg scheduler rejecting the task while shutting down): hand the mail back to the queue
+                try {
+                    queueItem.done(MailQueueItem.CompletionStatus.RETRY);
+                } catch (Exception e) {
+                    LOGGER.error("Failed to requeue {} which could not be processed", queueItem.getMail().getName(), e);
+                }
+            }
+            LifecycleUtil.dispose(queueItem.getMail());
+        }
+
+        private Mono<Void> handleOnQueueItem(MailQueueItem queueItem, AtomicBoolean claimed) {
             TimeMetric timeMetric = metricFactory.timer(SPOOL_PROCESSING);
             return Mono.fromCallable(processingActive::incrementAndGet)
-                .flatMap(ignore -> processMail(queueItem))
+                .flatMap(ignore -> processMail(queueItem, claimed))
                 .doOnSuccess(any -> timeMetric.stopAndPublish())
                 .doOnTerminate(processingActive::decrementAndGet);
         }
 
-        private Mono<Void> processMail(MailQueueItem queueItem) {
-            return Mono
-                .using(
-                    queueItem::getMail,
-                    mail -> Mono.fromRunnable(() -> performProcessMail(queueItem, mail)),
-                    LifecycleUtil::dispose);
+        private Mono<Void> processMail(MailQueueItem queueItem, AtomicBoolean claimed) {
+            return Mono.fromRunnable(() -> {
+                if (claimed.compareAndSet(false, true)) {
+                    Mail mail = queueItem.getMail();
+                    try {
+                        performProcessMail(queueItem, mail);
+                    } finally {
+                        // Only once the processing is over: a cancellation does not stop the running processing
+                        LifecycleUtil.dispose(mail);
+                    }
+                }
+            });
         }
 
         private void performProcessMail(MailQueueItem queueItem, Mail mail) {
