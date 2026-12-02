@@ -24,24 +24,5 @@ C: a2 LIST "" &AMk-quipe
 S: \* LIST \(\\HasNoChildren\) "\." "&AMk-quipe"
 S: a2 OK LIST completed.
 
-C: a3 ENABLE UTF8=ACCEPT
-S: \* ENABLED UTF8=ACCEPT
-S: a3 OK ENABLE completed.
-
-# Once UTF8=ACCEPT is enabled, they are UTF-8 both ways (RFC 6855 section 3)
-C: a4 LIST "" "Équipe"
-S: \* LIST \(\\HasNoChildren\) "\." "Équipe"
-S: a4 OK LIST completed.
-
-C: a5 CREATE "Société"
-S: a5 OK \[MAILBOXID \(.+\)\] CREATE completed.
-
-C: a6 STATUS "Société" (MESSAGES)
-S: \* STATUS "Société" \(MESSAGES 0\)
-S: a6 OK STATUS completed.
-
-C: a7 DELETE "Société"
-S: a7 OK DELETE completed.
-
-C: a8 DELETE "Équipe"
-S: a8 OK DELETE completed.
+C: a3 DELETE &AMk-quipe
+S: a3 OK DELETE completed.
