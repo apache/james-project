@@ -50,6 +50,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
 import java.util.Set;
@@ -58,6 +59,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
+import java.util.zip.Deflater;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
@@ -136,8 +138,10 @@ import com.google.common.collect.ImmutableSet;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelOption;
+import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.codec.compression.JdkZlibDecoder;
 import io.netty.handler.codec.compression.JdkZlibEncoder;
 import io.netty.handler.codec.compression.ZlibWrapper;
@@ -872,6 +876,34 @@ class IMAPServerTest {
                 assertThat(in.readLine()).startsWith("i0 OK");
             }
         }
+
+        @Test
+        void compressDeflateShouldInflateLargeReadsInBoundedChunks() {
+            // As NettyImapSession#startCompression builds it
+            EmbeddedChannel channel = new EmbeddedChannel(new JdkZlibDecoder(ZlibWrapper.NONE));
+            byte[] plain = new byte[1024 * 1024];
+            Arrays.fill(plain, (byte) ' ');
+            Deflater deflater = new Deflater(Deflater.BEST_COMPRESSION, true);
+            deflater.setInput(plain);
+            byte[] compressed = new byte[8192];
+            int length = deflater.deflate(compressed, 0, compressed.length, Deflater.SYNC_FLUSH);
+            deflater.end();
+
+            channel.writeInbound(Unpooled.wrappedBuffer(compressed, 0, length));
+
+            long total = 0;
+            ByteBuf chunk;
+            while ((chunk = channel.readInbound()) != null) {
+                try {
+                    assertThat(chunk.readableBytes()).isLessThanOrEqualTo(64 * 1024);
+                    total += chunk.readableBytes();
+                } finally {
+                    chunk.release();
+                }
+            }
+            assertThat(total).isEqualTo(plain.length);
+            channel.finishAndReleaseAll();
+        }
     }
 
     @Nested
@@ -1031,7 +1063,6 @@ class IMAPServerTest {
                 .then()
                 .subscribe();
         }
-
 
         @Test
         void startTLSPipelinedAfterALiteralShouldNotLeadToCommandInjection() throws Exception {
