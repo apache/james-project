@@ -23,20 +23,16 @@ import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.util.Optional;
 
-import org.apache.james.protocols.netty.ProtocolMDCContextFactory;
 import org.apache.james.util.MDCBuilder;
 
 import io.netty.channel.ChannelHandlerContext;
 
 public class IMAPMDCContext {
     public static MDCBuilder boundMDC(ChannelHandlerContext ctx) {
+        // Only the remote IP: resolving its name would block the event loop
         MDCBuilder mdc = MDCBuilder.create()
             .addToContext(MDCBuilder.PROTOCOL, "IMAP");
         setIpAndProxyInformation(ctx, mdc);
-
-        if (ProtocolMDCContextFactory.ADD_HOST_TO_MDC) {
-            return mdc.addToContext(MDCBuilder.HOST, retrieveHost(ctx));
-        }
         return mdc;
     }
 
@@ -57,15 +53,6 @@ public class IMAPMDCContext {
         if (remoteAddress instanceof InetSocketAddress) {
             InetSocketAddress address = (InetSocketAddress) remoteAddress;
             return address.getAddress().getHostAddress();
-        }
-        return remoteAddress.toString();
-    }
-
-    private static String retrieveHost(ChannelHandlerContext ctx) {
-        SocketAddress remoteAddress = ctx.channel().remoteAddress();
-        if (remoteAddress instanceof InetSocketAddress) {
-            InetSocketAddress address = (InetSocketAddress) remoteAddress;
-            return address.getHostName();
         }
         return remoteAddress.toString();
     }
