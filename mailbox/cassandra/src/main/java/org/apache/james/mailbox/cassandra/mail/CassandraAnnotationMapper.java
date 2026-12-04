@@ -143,7 +143,8 @@ public class CassandraAnnotationMapper extends NonTransactionalMapper implements
     @Override
     public Flux<MailboxAnnotation> getAnnotationsByKeysWithOneDepthReactive(MailboxId mailboxId, Set<MailboxAnnotationKey> keys) {
         return Flux.fromIterable(keys)
-            .flatMap(annotation -> getAnnotationsByKeyWithOneDepth((CassandraId) mailboxId, annotation));
+            .flatMap(annotation -> getAnnotationsByKeyWithOneDepth((CassandraId) mailboxId, annotation))
+            .distinct(MailboxAnnotation::getKey);
     }
 
     @Override
@@ -155,7 +156,8 @@ public class CassandraAnnotationMapper extends NonTransactionalMapper implements
     @Override
     public Flux<MailboxAnnotation> getAnnotationsByKeysWithAllDepthReactive(MailboxId mailboxId, Set<MailboxAnnotationKey> keys) {
         return Flux.fromIterable(keys)
-            .flatMap(annotation -> getAnnotationsByKeyWithAllDepth((CassandraId) mailboxId, annotation));
+            .flatMap(annotation -> getAnnotationsByKeyWithAllDepth((CassandraId) mailboxId, annotation))
+            .distinct(MailboxAnnotation::getKey);
     }
 
     @Override

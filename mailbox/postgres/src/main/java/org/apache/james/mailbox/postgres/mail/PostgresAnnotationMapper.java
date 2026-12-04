@@ -77,7 +77,8 @@ public class PostgresAnnotationMapper implements AnnotationMapper {
     public Flux<MailboxAnnotation> getAnnotationsByKeysWithOneDepthReactive(MailboxId mailboxId, Set<MailboxAnnotationKey> keys) {
         return Flux.fromIterable(keys).flatMap(mailboxAnnotationKey ->
             annotationDAO.getAnnotationsByKeyLike((PostgresMailboxId) mailboxId, mailboxAnnotationKey)
-                .filter(annotation -> mailboxAnnotationKey.isParentOrIsEqual(annotation.getKey())));
+                .filter(annotation -> mailboxAnnotationKey.isParentOrIsEqual(annotation.getKey())))
+            .distinct(MailboxAnnotation::getKey);
     }
 
     @Override
@@ -91,7 +92,8 @@ public class PostgresAnnotationMapper implements AnnotationMapper {
     public Flux<MailboxAnnotation> getAnnotationsByKeysWithAllDepthReactive(MailboxId mailboxId, Set<MailboxAnnotationKey> keys) {
         return Flux.fromIterable(keys).flatMap(mailboxAnnotationKey ->
             annotationDAO.getAnnotationsByKeyLike((PostgresMailboxId) mailboxId, mailboxAnnotationKey)
-                .filter(annotation -> mailboxAnnotationKey.isAncestorOrIsEqual(annotation.getKey())));
+                .filter(annotation -> mailboxAnnotationKey.isAncestorOrIsEqual(annotation.getKey())))
+            .distinct(MailboxAnnotation::getKey);
     }
 
     @Override
