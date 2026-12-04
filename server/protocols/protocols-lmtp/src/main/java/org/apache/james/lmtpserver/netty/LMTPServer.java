@@ -35,6 +35,7 @@ import org.apache.james.protocols.smtp.SMTPErrorMessages;
 import org.apache.james.protocols.smtp.SMTPProtocol;
 import org.apache.james.smtpserver.ExtendedSMTPSession;
 import org.apache.james.smtpserver.netty.SMTPChannelInboundHandler;
+import org.apache.james.util.Size;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -81,9 +82,7 @@ public class LMTPServer extends AbstractProtocolAsyncServer implements LMTPServe
         super.doConfigure(configuration);
         if (isEnabled()) {
 
-            // get the message size limit from the conf file and multiply
-            // by 1024, to put it in bytes
-            maxMessageSize = configuration.getLong("maxmessagesize", maxMessageSize) * 1024;
+            maxMessageSize = parseMaxMessageSize(configuration);
             if (maxMessageSize > 0) {
                 LOGGER.info("The maximum allowed message size is {} bytes.", maxMessageSize);
             } else {
@@ -96,6 +95,13 @@ public class LMTPServer extends AbstractProtocolAsyncServer implements LMTPServe
             lmtpGreeting = configuration.getString("lmtpGreeting", null);
 
         }
+    }
+
+    /**
+     * In kibibytes unless a unit is given, eg 50M.
+     */
+    static long parseMaxMessageSize(HierarchicalConfiguration<ImmutableNode> configuration) {
+        return Size.parse(configuration.getString("maxmessagesize", "0"), Size.Unit.K).asBytes();
     }
 
     /**
