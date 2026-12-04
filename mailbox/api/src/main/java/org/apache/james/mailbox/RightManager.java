@@ -161,6 +161,16 @@ public interface RightManager {
     void applyRightsCommand(MailboxId mailboxId, MailboxACL.ACLCommand mailboxACLCommand, MailboxSession session) throws MailboxException;
 
     /**
+     * Gives entries of the Mailbox ACL back the rights they held before an update that failed.
+     *
+     * Unlike {@link #applyRightsCommand(MailboxId, MailboxACL.ACLCommand, MailboxSession)}, the rules on new grants
+     * (eg no cross-domain sharing) are not checked: the ACL already held these rights.
+     */
+    default void restoreRights(MailboxId mailboxId, MailboxACL.ACLCommand mailboxACLCommand, MailboxSession session) throws MailboxException {
+        applyRightsCommand(mailboxId, mailboxACLCommand, session);
+    }
+
+    /**
      * Reset the Mailbox ACL of the designated mailbox.
      *
      * @param mailboxPath Path of the mailbox you want to set the rights.

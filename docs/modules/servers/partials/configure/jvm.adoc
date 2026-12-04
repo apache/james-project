@@ -205,6 +205,8 @@ Typically, preventing users to obtain rights for shares of another domain is a u
 However, in multi-tenancy deployments, this can be useful (for example, students might be given access to a shared mailbox
 residing under the @university.edu domain with their @student.university.edu address).
 
+As `anyone` and `authenticated` span every domain, they can only be granted the `p` (Post) right when this is false.
+
 Optional. Boolean. Defaults to false.
 
 Ex in `jvm.properties`

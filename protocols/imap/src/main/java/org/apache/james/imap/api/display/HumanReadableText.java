@@ -129,6 +129,10 @@ public class HumanReadableText {
 
     public static final HumanReadableText USER_DOES_NOT_EXIST = new HumanReadableText("org.apache.james.imap.GENERIC_FAILURE_DURING_PROCESSING", "User does not exist");
 
+    public static final HumanReadableText ONLY_POST_RIGHT_FOR_ANYONE = new HumanReadableText("org.apache.james.imap.ONLY_POST_RIGHT_FOR_ANYONE", "failed. Only the Post right can be granted to anyone or authenticated.");
+
+    public static final HumanReadableText NO_CROSS_DOMAIN_RIGHTS = new HumanReadableText("org.apache.james.imap.NO_CROSS_DOMAIN_RIGHTS", "failed. Rights can not be granted across domains.");
+
     public static final HumanReadableText DELEGATION_FORBIDDEN = new HumanReadableText("org.apache.james.imap.GENERIC_FAILURE_DURING_PROCESSING", "Delegation is forbidden.");
 
     public static final HumanReadableText GENERIC_FAILURE_DURING_PROCESSING = new HumanReadableText("org.apache.james.imap.GENERIC_FAILURE_DURING_PROCESSING", "processing failed.");

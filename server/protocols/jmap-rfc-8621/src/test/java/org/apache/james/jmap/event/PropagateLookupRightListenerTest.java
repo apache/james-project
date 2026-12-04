@@ -21,6 +21,7 @@ package org.apache.james.jmap.event;
 
 import static org.apache.james.mailbox.MessageManager.MailboxMetaData.RecentMode.IGNORE;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import org.apache.james.core.Username;
 import org.apache.james.events.EventListener;
@@ -40,8 +41,11 @@ import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.mailbox.store.MailboxSessionMapperFactory;
 import org.apache.james.mailbox.store.StoreMailboxManager;
 import org.apache.james.mailbox.store.StoreRightManager;
+import org.apache.james.mailbox.store.event.EventFactory;
 import org.junit.Before;
 import org.junit.Test;
+
+import reactor.core.publisher.Mono;
 
 public class PropagateLookupRightListenerTest {
     private static final Username OWNER_USER = Username.of("user");
@@ -279,6 +283,48 @@ public class PropagateLookupRightListenerTest {
 
         assertThat(actualACL.getEntries())
             .contains(lookupEntry);
+    }
+
+    @Test
+    public void renameShouldNotFailOnAStoredCrossDomainEntry() throws Exception {
+        EntryKey otherDomainKey = EntryKey.createUserEntryKey(Username.of("bob@other.org"));
+        Mailbox childMailbox = mailboxMapper.getMailboxMapper(mailboxSession).findMailboxById(childMailboxId).block();
+        mailboxMapper.getMailboxMapper(mailboxSession).setACL(childMailbox, new MailboxACL(
+            new Entry(otherDomainKey, new Rfc4314Rights(Right.Read, Right.Lookup)))).block();
+        MailboxPath newPath = MailboxPath.forUser(OWNER_USER, "shared1.sub1New");
+        storeMailboxManager.renameMailbox(CHILD_MAILBOX, newPath, mailboxSession);
+
+        assertThatCode(() -> Mono.from(testee.reactiveEvent(EventFactory.mailboxRenamed()
+                .randomEventId()
+                .mailboxSession(mailboxSession)
+                .mailboxId(childMailboxId)
+                .oldPath(CHILD_MAILBOX)
+                .newPath(newPath)
+                .build())).block())
+            .doesNotThrowAnyException();
+    }
+
+    @Test
+    public void renameShouldNotPropagateAStoredAnyoneLookupRight() throws Exception {
+        Mailbox childMailbox = mailboxMapper.getMailboxMapper(mailboxSession).findMailboxById(childMailboxId).block();
+        mailboxMapper.getMailboxMapper(mailboxSession).setACL(childMailbox, new MailboxACL(
+            new Entry(MailboxACL.ANYONE_KEY, new Rfc4314Rights(Right.Read, Right.Lookup)))).block();
+        MailboxPath newPath = MailboxPath.forUser(OWNER_USER, "shared1.sub1New");
+        storeMailboxManager.renameMailbox(CHILD_MAILBOX, newPath, mailboxSession);
+
+        assertThatCode(() -> Mono.from(testee.reactiveEvent(EventFactory.mailboxRenamed()
+                .randomEventId()
+                .mailboxSession(mailboxSession)
+                .mailboxId(childMailboxId)
+                .oldPath(CHILD_MAILBOX)
+                .newPath(newPath)
+                .build())).block())
+            .doesNotThrowAnyException();
+        MailboxACL actualACL = storeMailboxManager.getMailbox(parentMailboxId1, mailboxSession)
+            .getMetaData(IGNORE, mailboxSession, MessageManager.MailboxMetaData.FetchGroup.NO_COUNT)
+            .getACL();
+        assertThat(actualACL.getEntries())
+            .doesNotContainKeys(MailboxACL.ANYONE_KEY);
     }
 
     @Test

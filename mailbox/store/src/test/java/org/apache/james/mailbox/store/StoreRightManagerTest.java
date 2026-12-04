@@ -60,6 +60,8 @@ import org.apache.james.mailbox.model.UidValidity;
 import org.apache.james.mailbox.store.mail.MailboxMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import reactor.core.publisher.Mono;
 
@@ -301,8 +303,11 @@ class StoreRightManagerTest {
     }
 
     @Test
-    void applyRightsCommandShouldThrowWhenDomainsAreDifferent() {
+    void applyRightsCommandShouldThrowWhenDomainsAreDifferent() throws Exception {
         MailboxPath mailboxPath = MailboxPath.forUser(Username.of("user@domain.org"), "mailbox");
+        Mailbox mailbox = new Mailbox(mailboxPath, UID_VALIDITY, MAILBOX_ID);
+        mailbox.setACL(new MailboxACL(new MailboxACL.Entry(MailboxFixture.ALICE.asString(), Right.Administer)));
+        when(mockedMailboxMapper.findMailboxByPath(mailboxPath)).thenReturn(Mono.just(mailbox));
         ACLCommand aclCommand = MailboxACL.command()
             .forUser(Username.of("otherUser@otherdomain.org"))
             .rights(MailboxACL.FULL_RIGHTS)
@@ -336,6 +341,109 @@ class StoreRightManagerTest {
         } finally {
             StoreRightManager.IS_CROSS_DOMAIN_ACCESS_ALLOWED = false;
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"anyone", "authenticated"})
+    void applyRightsCommandShouldAcceptPostForAnyoneAndAuthenticated(String specialName) throws Exception {
+        MailboxPath mailboxPath = aliceMailboxAcceptingAclUpdates();
+
+        assertThatCode(() -> storeRightManager.applyRightsCommand(mailboxPath, MailboxACL.command()
+                .key(specialKey(specialName, false))
+                .rights(Right.Post)
+                .asAddition(), aliceSession))
+            .doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"anyone", "authenticated"})
+    void applyRightsCommandShouldThrowWhenGrantingOtherRightsThanPostToAnyoneAndAuthenticated(String specialName) throws Exception {
+        MailboxPath mailboxPath = aliceMailboxAcceptingAclUpdates();
+
+        assertThatThrownBy(() -> storeRightManager.applyRightsCommand(mailboxPath, MailboxACL.command()
+                .key(specialKey(specialName, false))
+                .rights(Right.Lookup, Right.Read)
+                .asAddition(), aliceSession))
+            .isInstanceOf(DifferentDomainException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"anyone", "authenticated"})
+    void setRightsShouldThrowWhenGrantingOtherRightsThanPostToAnyoneAndAuthenticated(String specialName) throws Exception {
+        MailboxPath mailboxPath = aliceMailboxAcceptingAclUpdates();
+
+        assertThatThrownBy(() -> storeRightManager.setRights(mailboxPath,
+                new MailboxACL(new MailboxACL.Entry(specialKey(specialName, false), new MailboxACL.Rfc4314Rights(Right.Post, Right.Insert))),
+                aliceSession))
+            .isInstanceOf(DifferentDomainException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"anyone", "authenticated"})
+    void applyRightsCommandShouldAcceptAnyRightsForAnyoneAndAuthenticatedWhenCrossDomainEnabled(String specialName) throws Exception {
+        try {
+            StoreRightManager.IS_CROSS_DOMAIN_ACCESS_ALLOWED = true;
+            MailboxPath mailboxPath = aliceMailboxAcceptingAclUpdates();
+
+            assertThatCode(() -> storeRightManager.applyRightsCommand(mailboxPath, MailboxACL.command()
+                    .key(specialKey(specialName, false))
+                    .rights(Right.Lookup, Right.Read)
+                    .asAddition(), aliceSession))
+                .doesNotThrowAnyException();
+        } finally {
+            StoreRightManager.IS_CROSS_DOMAIN_ACCESS_ALLOWED = false;
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"anyone", "authenticated"})
+    void applyRightsCommandShouldAcceptRemovingRightsFromAnyoneAndAuthenticated(String specialName) throws Exception {
+        MailboxPath mailboxPath = aliceMailboxAcceptingAclUpdates();
+
+        assertThatCode(() -> storeRightManager.applyRightsCommand(mailboxPath, MailboxACL.command()
+                .key(specialKey(specialName, false))
+                .rights(Right.Lookup, Right.Read)
+                .asRemoval(), aliceSession))
+            .doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"anyone", "authenticated"})
+    void applyRightsCommandShouldAcceptNegativeAnyoneAndAuthenticatedEntries(String specialName) throws Exception {
+        MailboxPath mailboxPath = aliceMailboxAcceptingAclUpdates();
+
+        assertThatCode(() -> storeRightManager.applyRightsCommand(mailboxPath, MailboxACL.command()
+                .key(specialKey(specialName, true))
+                .rights(Right.Lookup, Right.Read)
+                .asAddition(), aliceSession))
+            .doesNotThrowAnyException();
+    }
+
+    @Test
+    void applyRightsCommandShouldAcceptAnyRightsForOwner() throws Exception {
+        MailboxPath mailboxPath = aliceMailboxAcceptingAclUpdates();
+
+        assertThatCode(() -> storeRightManager.applyRightsCommand(mailboxPath, MailboxACL.command()
+                .forOwner()
+                .rights(Right.Lookup, Right.Read)
+                .asAddition(), aliceSession))
+            .doesNotThrowAnyException();
+    }
+
+    private EntryKey specialKey(String specialName, boolean negative) {
+        return new EntryKey(specialName, MailboxACL.NameType.special, negative);
+    }
+
+    private MailboxPath aliceMailboxAcceptingAclUpdates() {
+        MailboxPath mailboxPath = MailboxPath.forUser(ALICE, "mailbox");
+        Mailbox mailbox = new Mailbox(mailboxPath, UID_VALIDITY, MAILBOX_ID);
+        when(mockedMailboxMapper.findMailboxByPath(mailboxPath)).thenReturn(Mono.just(mailbox));
+        when(mockedMailboxMapper.updateACL(any(Mailbox.class), any(ACLCommand.class)))
+            .thenReturn(Mono.just(ACLDiff.computeDiff(MailboxACL.EMPTY, MailboxACL.EMPTY)));
+        when(mockedMailboxMapper.setACL(any(Mailbox.class), any(MailboxACL.class)))
+            .thenReturn(Mono.just(ACLDiff.computeDiff(MailboxACL.EMPTY, MailboxACL.EMPTY)));
+        when(eventBus.dispatch(any(Event.class), any(MailboxIdRegistrationKey.class))).thenReturn(Mono.empty());
+        return mailboxPath;
     }
 
     @Test

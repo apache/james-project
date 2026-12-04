@@ -35,6 +35,7 @@ import org.apache.james.mailbox.RightManager;
 import org.apache.james.mailbox.acl.ACLDiff;
 import org.apache.james.mailbox.events.MailboxEvents.MailboxACLUpdated;
 import org.apache.james.mailbox.events.MailboxEvents.MailboxRenamed;
+import org.apache.james.mailbox.exception.DifferentDomainException;
 import org.apache.james.mailbox.exception.MailboxNotFoundException;
 import org.apache.james.mailbox.model.MailboxACL;
 import org.apache.james.mailbox.model.MailboxACL.Entry;
@@ -135,7 +136,8 @@ public class PropagateLookupRightListener implements EventListener.ReactiveGroup
     }
 
     private Mono<Void> applyLookupRight(MailboxSession session, MailboxPath mailboxPath, MailboxACL.EntryKey entryKey) {
-        if (entryKey.equals(MailboxACL.OWNER_KEY)) {
+        if (entryKey.getNameType() == MailboxACL.NameType.special) {
+            // The owner has every right, and anyone or authenticated may only be granted Post, which needs no lookup
             return Mono.empty();
         }
 
@@ -146,6 +148,11 @@ public class PropagateLookupRightListener implements EventListener.ReactiveGroup
                 .key(entryKey)
                 .asAddition()))
             .flatMap(aclCommand -> Mono.from(rightManager.applyRightsCommandReactive(mailboxPath, aclCommand, session)))
+            .onErrorResume(DifferentDomainException.class, e -> {
+                // An entry stored before cross-domain sharing was disallowed: it is not extended to other mailboxes
+                LOGGER.info("Skip lookup right update of {} for {}: cross-domain sharing is disallowed", mailboxPath, entryKey.serialize());
+                return Mono.empty();
+            })
             .onErrorResume(MailboxNotFoundException.class, e -> {
                 LOGGER.info("Mailbox {} not found, skip lookup right update", mailboxPath);
                 return Mono.empty();

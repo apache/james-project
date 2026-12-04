@@ -1041,7 +1041,7 @@ trait MailboxGetMethodContract {
     server.getProbe(classOf[ACLProbeImpl])
       .replaceRights(andreMailboxPath, toUser1, new MailboxACL.Rfc4314Rights(Right.Lookup))
     server.getProbe(classOf[ACLProbeImpl])
-      .replaceRights(andreMailboxPath, "anyone", new MailboxACL.Rfc4314Rights(Right.Write))
+      .replaceRights(andreMailboxPath, "anyone", new MailboxACL.Rfc4314Rights(Right.Post))
 
     `given`
       .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
