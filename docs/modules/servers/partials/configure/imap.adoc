@@ -38,7 +38,7 @@ Defaults to 10MB. Must be a positive integer, optionally with a unit: B, K, M, G
 
 | literalSizeLimit
 | Optional. Maximum size of a literal (IMAP APPEND).
-Defaults to 0 (unlimited). Must be a positive integer, optionally with a unit: B, K, M, G.
+Defaults to 100M (100 mebibytes), 0 means unlimited. Must be a positive integer, optionally with a unit: B, K, M, G.
 
 | plainAuthDisallowed
 |  Deprecated. Should use `auth.plainAuthEnabled`, `auth.requireSSL` instead.
