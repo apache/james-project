@@ -46,8 +46,10 @@ import org.apache.james.mailbox.MailboxManager;
 import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.MailboxSessionUtil;
 import org.apache.james.mailbox.exception.AnnotationException;
+import org.apache.james.mailbox.exception.AnnotationTooBigException;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.exception.MailboxNotFoundException;
+import org.apache.james.mailbox.exception.TooManyAnnotationsException;
 import org.apache.james.mailbox.model.MailboxAnnotation;
 import org.apache.james.mailbox.model.MailboxAnnotationKey;
 import org.apache.james.mailbox.model.MailboxPath;
@@ -163,6 +165,28 @@ class SetMetadataProcessorTest {
         verify(mockStatusResponseFactory, times(1)).taggedNo(any(Tag.class), any(ImapCommand.class), humanTextCaptor.capture());
 
         assertThat(humanTextCaptor.getAllValues().get(FIRST_ELEMENT_INDEX).getKey()).isEqualTo(HumanReadableText.MAILBOX_ANNOTATION_KEY);
+    }
+
+    @Test
+    void processShouldResponseNoWithMaxsizeResponseCodeWhenAnnotationIsTooBig() {
+        when(mockMailboxManager.updateAnnotationsReactive(eq(inbox), eq(mockMailboxSession), eq(mailboxAnnotations)))
+            .thenReturn(Mono.error(new AnnotationTooBigException(1024)));
+
+        processor.process(request, mockResponder, imapSession);
+
+        verify(mockStatusResponseFactory, times(1)).taggedNo(any(Tag.class), any(ImapCommand.class), any(HumanReadableText.class),
+            eq(StatusResponse.ResponseCode.metadataMaxsize(1024)));
+    }
+
+    @Test
+    void processShouldResponseNoWithTooManyResponseCodeWhenThereAreTooManyAnnotations() {
+        when(mockMailboxManager.updateAnnotationsReactive(eq(inbox), eq(mockMailboxSession), eq(mailboxAnnotations)))
+            .thenReturn(Mono.error(new TooManyAnnotationsException()));
+
+        processor.process(request, mockResponder, imapSession);
+
+        verify(mockStatusResponseFactory, times(1)).taggedNo(any(Tag.class), any(ImapCommand.class), any(HumanReadableText.class),
+            eq(StatusResponse.ResponseCode.metadataTooMany()));
     }
 
     @Test

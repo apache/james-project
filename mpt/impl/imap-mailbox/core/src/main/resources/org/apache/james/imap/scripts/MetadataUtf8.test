@@ -60,7 +60,7 @@ S: a9 OK \[METADATA LONGENTRIES 1024\] GETMETADATA completed.
 C: a10 SETMETADATA INBOX (/shared/other {1026}
 S: \+ Ok
 C: 中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中)
-S: a10 NO SETMETADATA annotation too big.
+S: a10 NO \[METADATA MAXSIZE 1024\] SETMETADATA annotation too big.
 
 C: a11 SETMETADATA INBOX (/shared/comment NIL)
 S: a11 OK SETMETADATA completed.
