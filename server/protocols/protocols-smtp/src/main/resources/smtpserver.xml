@@ -35,7 +35,7 @@
     <authorizedAddresses>127.0.0.0/8</authorizedAddresses>
     <authRequired>true</authRequired>
     <verifyIdentity>true</verifyIdentity>
-    <maxmessagesize>0</maxmessagesize>
+    <maxmessagesize>50M</maxmessagesize>
     <addressBracketsEnforcement>true</addressBracketsEnforcement>
     <handlerchain enableJmx="true">
       <handler class="org.apache.james.smtpserver.fastfail.ValidRcptHandler"/>
