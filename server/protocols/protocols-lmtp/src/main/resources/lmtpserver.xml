@@ -28,7 +28,7 @@
         <connectiontimeout>1200</connectiontimeout>
         <connectionLimit>0</connectionLimit>
         <connectionLimitPerIP>0</connectionLimitPerIP>
-        <maxmessagesize>0</maxmessagesize>
+        <maxmessagesize>50M</maxmessagesize>
         <handlerchain enableJmx="true">
             <handler class="org.apache.james.lmtpserver.CoreCmdHandlerLoader"/>
         </handlerchain>
