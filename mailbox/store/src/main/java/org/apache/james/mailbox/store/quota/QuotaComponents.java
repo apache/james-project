@@ -19,9 +19,12 @@
 
 package org.apache.james.mailbox.store.quota;
 
+import java.util.Optional;
+
 import jakarta.inject.Inject;
 
 import org.apache.james.mailbox.SessionProvider;
+import org.apache.james.mailbox.quota.CurrentQuotaManager;
 import org.apache.james.mailbox.quota.MaxQuotaManager;
 import org.apache.james.mailbox.quota.QuotaManager;
 import org.apache.james.mailbox.quota.QuotaRootResolver;
@@ -38,12 +41,27 @@ public class QuotaComponents {
     private final MaxQuotaManager maxQuotaManager;
     private final QuotaManager quotaManager;
     private final QuotaRootResolver quotaRootResolver;
+    private final Optional<CurrentQuotaManager> currentQuotaManager;
 
     @Inject
+    public QuotaComponents(MaxQuotaManager maxQuotaManager, QuotaManager quotaManager, QuotaRootResolver quotaRootResolver,
+                           CurrentQuotaManager currentQuotaManager) {
+        this(maxQuotaManager, quotaManager, quotaRootResolver, Optional.of(currentQuotaManager));
+    }
+
+    /**
+     * Without a {@link CurrentQuotaManager}, the usage of a mailbox renamed into another quota root is not moved along.
+     */
     public QuotaComponents(MaxQuotaManager maxQuotaManager, QuotaManager quotaManager, QuotaRootResolver quotaRootResolver) {
+        this(maxQuotaManager, quotaManager, quotaRootResolver, Optional.empty());
+    }
+
+    private QuotaComponents(MaxQuotaManager maxQuotaManager, QuotaManager quotaManager, QuotaRootResolver quotaRootResolver,
+                            Optional<CurrentQuotaManager> currentQuotaManager) {
         this.maxQuotaManager = maxQuotaManager;
         this.quotaManager = quotaManager;
         this.quotaRootResolver = quotaRootResolver;
+        this.currentQuotaManager = currentQuotaManager;
     }
 
     public MaxQuotaManager getMaxQuotaManager() {
@@ -56,5 +74,9 @@ public class QuotaComponents {
 
     public QuotaRootResolver getQuotaRootResolver() {
         return quotaRootResolver;
+    }
+
+    public Optional<CurrentQuotaManager> getCurrentQuotaManager() {
+        return currentQuotaManager;
     }
 }
