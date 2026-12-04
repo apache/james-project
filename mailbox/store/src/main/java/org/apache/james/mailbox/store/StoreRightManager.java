@@ -56,6 +56,7 @@ import org.apache.james.mailbox.store.mail.MailboxMapper;
 
 import com.github.fge.lambdas.Throwing;
 import com.google.common.annotations.VisibleForTesting;
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 
 import reactor.core.publisher.Mono;
@@ -188,9 +189,9 @@ public class StoreRightManager implements RightManager {
     @Override
     public Mono<Void> applyRightsCommandReactive(MailboxPath mailboxPath, ACLCommand mailboxACLCommand, MailboxSession session) {
         return Mono.just(mailboxSessionMapperFactory.getMailboxMapper(session))
-            .doOnNext(Throwing.consumer(mapper -> assertUserHasAccessToShareeDomains(mailboxPath.getUser(), mailboxACLCommand)))
             .flatMap(mapper -> mapper.findMailboxByPath(mailboxPath)
-                .doOnNext(Throwing.consumer(mailbox -> assertHaveAccessTo(mailbox, session)))
+                .doOnNext(Throwing.<Mailbox>consumer(mailbox -> assertHaveAccessTo(mailbox, session)).sneakyThrow())
+                .doOnNext(Throwing.<Mailbox>consumer(mailbox -> assertUserHasAccessToShareeDomains(mailboxPath.getUser(), mailboxACLCommand, mailbox.getACL())).sneakyThrow())
                 .flatMap(mailbox -> mapper.updateACL(mailbox, mailboxACLCommand)
                     .flatMap(aclDiff -> dispatchACLUpdateEvent(session, mailbox, aclDiff))));
     }
@@ -214,8 +215,23 @@ public class StoreRightManager implements RightManager {
         applyRightsCommand(mailbox.generateAssociatedPath(), mailboxACLCommand, session);
     }
 
-    private void assertUserHasAccessToShareeDomains(Username user, ACLCommand mailboxACLCommand) throws DifferentDomainException {
-        assertUserHasAccessToShareeDomains(user, ImmutableMap.of(mailboxACLCommand.getEntryKey(), mailboxACLCommand.getRights()));
+    private void assertUserHasAccessToShareeDomains(Username user, ACLCommand mailboxACLCommand, MailboxACL storedAcl) throws DifferentDomainException {
+        if (mailboxACLCommand.getEditMode() == MailboxACL.EditMode.REMOVE) {
+            // Removing rights never extends access
+            return;
+        }
+        assertUserHasAccessToShareeDomains(user, ImmutableMap.of(mailboxACLCommand.getEntryKey(), mailboxACLCommand.getRights()), storedAcl);
+    }
+
+    @Override
+    public void restoreRights(MailboxId mailboxId, ACLCommand mailboxACLCommand, MailboxSession session) throws MailboxException {
+        // The ACL held these rights before: the rules on new grants do not apply
+        MailboxMapper mapper = mailboxSessionMapperFactory.getMailboxMapper(session);
+        block(mapper.findMailboxById(mailboxId)
+            .switchIfEmpty(Mono.error(() -> new MailboxNotFoundException(mailboxId)))
+            .doOnNext(Throwing.consumer(mailbox -> assertHaveAccessTo(mailbox, session)))
+            .flatMap(mailbox -> mapper.updateACL(mailbox, mailboxACLCommand)
+                .flatMap(aclDiff -> dispatchACLUpdateEvent(session, mailbox, aclDiff))));
     }
 
     public boolean isReadWrite(MailboxSession session, Mailbox mailbox, Flags sharedPermanentFlags) {
@@ -266,12 +282,11 @@ public class StoreRightManager implements RightManager {
 
     @Override
     public void setRights(MailboxPath mailboxPath, MailboxACL mailboxACL, MailboxSession session) throws MailboxException {
-        assertUserHasAccessToShareeDomains(mailboxPath.getUser(), mailboxACL.getEntries());
-
         MailboxMapper mapper = mailboxSessionMapperFactory.getMailboxMapper(session);
         block(mapper.findMailboxByPath(mailboxPath)
             .flatMap(Throwing.<Mailbox, Mono<Void>>function(mailbox -> {
                 assertHaveAccessTo(mailbox, session);
+                assertUserHasAccessToShareeDomains(mailboxPath.getUser(), mailboxACL.getEntries(), mailbox.getACL());
                 return setRights(mailboxACL, mapper, mailbox, session);
             }).sneakyThrow()));
     }
@@ -291,18 +306,52 @@ public class StoreRightManager implements RightManager {
 
     @VisibleForTesting
     void assertUserHasAccessToShareeDomains(Username user, Map<EntryKey, Rfc4314Rights> entries) throws DifferentDomainException {
+        assertUserHasAccessToShareeDomains(user, entries, MailboxACL.EMPTY);
+    }
+
+    /**
+     * The rules apply to new grants only: an entry may be written again with the rights the stored ACL already gives it,
+     * or fewer (eg a client sending back a whole ACL, or narrowing an entry written before these rules).
+     */
+    private void assertUserHasAccessToShareeDomains(Username user, Map<EntryKey, Rfc4314Rights> entries, MailboxACL storedAcl) throws DifferentDomainException {
         if (IS_CROSS_DOMAIN_ACCESS_ALLOWED) {
             // In this case, we impose no limitations.
             return;
         }
 
+        // The rights each entry gains over the stored ACL
+        Map<EntryKey, Rfc4314Rights> grants = entries.entrySet().stream()
+            .map(entry -> Map.entry(entry.getKey(), newRights(entry.getValue(), storedAcl.getEntries().get(entry.getKey()))))
+            .filter(entry -> !entry.getValue().isEmpty())
+            .collect(ImmutableMap.toImmutableMap(Map.Entry::getKey, Map.Entry::getValue));
+
         // If cross-domain sharing is disabled, a user may only access their own domain.
-        if (entries.keySet().stream()
+        if (grants.keySet().stream()
             .filter(entry -> !entry.getNameType().equals(NameType.special))
             .map(EntryKey::getName)
             .anyMatch(name -> areDomainsDifferent(name, user))) {
             throw new DifferentDomainException();
         }
+
+        // anyone and authenticated span every domain: they may only be granted Post
+        if (grants.entrySet().stream()
+            .filter(entry -> isAnyoneOrAuthenticated(entry.getKey()))
+            .flatMap(entry -> entry.getValue().list().stream())
+            .anyMatch(right -> right != Right.Post)) {
+            throw new DifferentDomainException();
+        }
+    }
+
+    private Rfc4314Rights newRights(Rfc4314Rights rights, Rfc4314Rights storedRights) {
+        return new Rfc4314Rights(rights.list().stream()
+            .filter(right -> storedRights == null || !storedRights.contains(right))
+            .collect(ImmutableList.toImmutableList()));
+    }
+
+    private boolean isAnyoneOrAuthenticated(EntryKey entryKey) {
+        return !entryKey.isNegative()
+            && entryKey.getNameType().equals(NameType.special)
+            && !entryKey.getName().equals(MailboxACL.SpecialName.owner.name());
     }
 
     @VisibleForTesting
@@ -353,13 +402,10 @@ public class StoreRightManager implements RightManager {
 
     /** Sets an ACL for a mailbox *WITHOUT* checking if the user of current session is allowed to do so.
      * We need this when creating a mailbox, to copy the ACL of the parent mailbox for all users.
+     *
+     * The rules on new grants (eg no cross-domain sharing) do not apply either: this ACL is one the store already holds.
      */
     public Mono<Void> setRightsReactiveWithoutAccessControl(MailboxPath mailboxPath, MailboxACL mailboxACL, MailboxSession session) {
-        try {
-            assertUserHasAccessToShareeDomains(mailboxPath.getUser(), mailboxACL.getEntries());
-        } catch (DifferentDomainException e) {
-            return Mono.error(e);
-        }
         MailboxMapper mapper = mailboxSessionMapperFactory.getMailboxMapper(session);
         return mapper.findMailboxByPath(mailboxPath)
             .flatMap(Throwing.<Mailbox, Mono<Void>>function(mailbox -> setRights(mailboxACL, mapper, mailbox, session)).sneakyThrow());

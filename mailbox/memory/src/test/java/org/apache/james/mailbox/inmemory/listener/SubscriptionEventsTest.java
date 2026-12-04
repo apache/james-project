@@ -28,7 +28,9 @@ import org.apache.james.mailbox.events.MailboxEvents.MailboxSubscribedEvent;
 import org.apache.james.mailbox.inmemory.manager.InMemoryIntegrationResources;
 import org.apache.james.mailbox.model.MailboxACL;
 import org.apache.james.mailbox.model.MailboxPath;
+import org.apache.james.mailbox.store.MailboxSessionMapperFactory;
 import org.apache.james.mailbox.store.StoreSubscriptionManager;
+import org.apache.james.mailbox.store.mail.MailboxMapper;
 import org.apache.james.mailbox.util.EventCollector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,6 +41,7 @@ class SubscriptionEventsTest {
     private static final MailboxPath ALICE_SHARED = MailboxPath.forUser(ALICE, "shared");
 
     private MailboxManager mailboxManager;
+    private MailboxSessionMapperFactory mapperFactory;
     private StoreSubscriptionManager subscriptionManager;
     private EventCollector listener;
     private MailboxSession aliceSession;
@@ -48,6 +51,7 @@ class SubscriptionEventsTest {
     void setUp() throws Exception {
         InMemoryIntegrationResources resources = InMemoryIntegrationResources.defaultResources();
         mailboxManager = resources.getMailboxManager();
+        mapperFactory = resources.getMailboxManager().getMapperFactory();
         subscriptionManager = new StoreSubscriptionManager(resources.getMailboxManager().getMapperFactory(), resources.getMailboxManager().getMapperFactory(),
             resources.getEventBus());
         listener = new EventCollector();
@@ -76,8 +80,13 @@ class SubscriptionEventsTest {
 
     @Test
     void subscribeShouldDispatchAnEventForAMailboxAnyoneCanLookUp() throws Exception {
-        mailboxManager.applyRightsCommand(ALICE_SHARED, MailboxACL.command().key(MailboxACL.ANYONE_KEY)
-            .rights(MailboxACL.Right.Lookup, MailboxACL.Right.Read).asAddition(), aliceSession);
+        // Written straight to the mapper: such an anyone grant is refused when cross-domain sharing is disallowed
+        MailboxMapper mailboxMapper = mapperFactory.getMailboxMapper(aliceSession);
+        MailboxACL.ACLCommand anyoneCanRead = MailboxACL.command().key(MailboxACL.ANYONE_KEY)
+            .rights(MailboxACL.Right.Lookup, MailboxACL.Right.Read).asAddition();
+        mailboxMapper.findMailboxByPath(ALICE_SHARED)
+            .flatMap(mailbox -> mailboxMapper.updateACL(mailbox, anyoneCanRead))
+            .block();
 
         subscriptionManager.subscribe(bobSession, ALICE_SHARED);
 
