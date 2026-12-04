@@ -26,8 +26,11 @@ import org.apache.james.mailbox.exception.AnnotationException;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.model.MailboxAnnotation;
 import org.apache.james.mailbox.model.MailboxAnnotationKey;
+import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.reactivestreams.Publisher;
+
+import reactor.core.publisher.Mono;
 
 /**
  * <p>
@@ -108,4 +111,16 @@ public interface MailboxAnnotationManager {
     void updateAnnotations(MailboxPath mailboxPath, MailboxSession session, List<MailboxAnnotation> mailboxAnnotations) throws MailboxException, AnnotationException;
 
     Publisher<Void> updateAnnotationsReactive(MailboxPath mailboxPath, MailboxSession session, List<MailboxAnnotation> mailboxAnnotations);
+
+    /**
+     * Moves the read-only annotations of a mailbox, which the server manages (see {@link ReadOnlyAnnotationPredicate}),
+     * to another mailbox. Renaming INBOX relies on it so that they stay on INBOX.
+     *
+     * @param from          the mailbox holding the annotations
+     * @param to            the mailbox to move them to, subscribed only when there are some
+     * @param session       the session of the owner of the mailboxes
+     */
+    default Publisher<Void> moveReadOnlyAnnotations(MailboxId from, Publisher<MailboxId> to, MailboxSession session) {
+        return Mono.empty();
+    }
 }

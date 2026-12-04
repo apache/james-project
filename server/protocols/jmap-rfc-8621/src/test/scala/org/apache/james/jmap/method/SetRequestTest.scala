@@ -33,7 +33,7 @@ class SetRequestTest extends AnyWordSpec with Matchers {
     "reject more items than maxObjectsInSet even when maxObjectsInGet is higher" in {
       val configuration = JmapRfc8621Configuration("http://127.0.0.1", "ws://127.0.0.1",
         maxObjectsInSet = MaxObjectsInSet(UnsignedInt.liftOrThrow(2)))
-      val request = DelegateSetRequest(AccountId(id("account")), None,
+      val request = DelegateSetRequest(AccountId(id("account")), None, None,
         Some(Seq(UnparsedDelegateId(id("1")), UnparsedDelegateId(id("2")), UnparsedDelegateId(id("3")))))
 
       request.validate(configuration).left.toOption.get shouldBe a[RequestTooLargeException]
@@ -42,7 +42,7 @@ class SetRequestTest extends AnyWordSpec with Matchers {
     "accept up to maxObjectsInSet items" in {
       val configuration = JmapRfc8621Configuration("http://127.0.0.1", "ws://127.0.0.1",
         maxObjectsInSet = MaxObjectsInSet(UnsignedInt.liftOrThrow(2)))
-      val request = DelegateSetRequest(AccountId(id("account")), None,
+      val request = DelegateSetRequest(AccountId(id("account")), None, None,
         Some(Seq(UnparsedDelegateId(id("1")), UnparsedDelegateId(id("2")))))
 
       request.validate(configuration).isRight shouldBe true

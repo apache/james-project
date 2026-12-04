@@ -45,6 +45,7 @@ import org.apache.james.mailbox.model.MailboxConstants;
 import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.mailbox.store.mail.AnnotationMapper;
+import org.reactivestreams.Publisher;
 
 import com.google.common.collect.ImmutableMap;
 
@@ -187,6 +188,11 @@ public class StoreMailboxAnnotationManager implements MailboxAnnotationManager {
                 int countChange = countChanges.stream().mapToInt(Integer::intValue).sum();
                 return Mono.from(annotationMapper.countAnnotationsReactive(mailboxId))
                     .filter(count -> count + countChange > limitOfAnnotations)
+                    // Read-only annotations are managed by the server: the user, who cannot remove them, is not charged
+                    .flatMap(count -> Flux.from(annotationMapper.getAllAnnotationsReactive(mailboxId))
+                        .filter(stored -> !readOnlyPredicate.isReadOnly(stored.getKey()))
+                        .count())
+                    .filter(count -> count + countChange > limitOfAnnotations)
                     .flatMap(limited -> Mono.<Void>error(new TooManyAnnotationsException()));
             });
     }
@@ -196,6 +202,21 @@ public class StoreMailboxAnnotationManager implements MailboxAnnotationManager {
             return exists ? -1 : 0;
         }
         return exists ? 0 : 1;
+    }
+
+    @Override
+    public Mono<Void> moveReadOnlyAnnotations(MailboxId from, Publisher<MailboxId> to, MailboxSession session) {
+        AnnotationMapper annotationMapper = mailboxSessionMapperFactory.getAnnotationMapper(session);
+
+        return Flux.from(annotationMapper.getAllAnnotationsReactive(from))
+            .filter(annotation -> readOnlyPredicate.isReadOnly(annotation.getKey()))
+            .collectList()
+            .filter(annotations -> !annotations.isEmpty())
+            .flatMap(annotations -> Mono.from(to)
+                .flatMap(toId -> Flux.fromIterable(annotations)
+                    .concatMap(annotation -> Mono.from(annotationMapper.insertAnnotationReactive(toId, annotation))
+                        .then(Mono.from(annotationMapper.deleteAnnotationReactive(from, annotation.getKey()))))
+                    .then()));
     }
 
     @Override

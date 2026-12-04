@@ -164,7 +164,8 @@ trait DelegateGetMethodContract {
            |                "list": [
            |                    {
            |                        "id": "${DelegationId.from(bobUsername, andreUsername).serialize}",
-           |                        "username": "${andreUsername.asString()}"
+           |                        "username": "${andreUsername.asString()}",
+           |                        "sendAs": true
            |                    }
            |                ]
            |            },
@@ -302,11 +303,13 @@ trait DelegateGetMethodContract {
          |      "list": [
          |        {
          |          "id": "$delegatedId",
-         |          "username": "${andreUsername.asString()}"
+         |          "username": "${andreUsername.asString()}",
+         |          "sendAs": true
          |        },
          |        {
          |          "id": "$delegatedId2",
-         |          "username": "${cedricUsername.asString()}"
+         |          "username": "${cedricUsername.asString()}",
+         |          "sendAs": true
          |        }
          |      ],
          |      "notFound": [ "notFound1" ]

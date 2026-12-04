@@ -36,7 +36,7 @@ import org.apache.james.jmap.method.EmailSubmissionSetMethod.LOGGER
 import org.apache.james.jmap.routes.{ProcessingContext, SessionSupplier}
 import org.apache.james.lifecycle.api.{LifecycleUtil, Startable}
 import org.apache.james.mailbox.model.{FetchGroup, MessageResult}
-import org.apache.james.mailbox.{MailboxSession, MessageIdManager}
+import org.apache.james.mailbox.{DelegatedSendAs, MailboxSession, MessageIdManager}
 import org.apache.james.mdn.fields.{ExtensionField, FinalRecipient, OriginalRecipient, Text}
 import org.apache.james.mdn.{MDN, MDNReport}
 import org.apache.james.metrics.api.MetricFactory
@@ -48,6 +48,7 @@ import org.apache.james.mime4j.stream.MimeConfig
 import org.apache.james.queue.api.MailQueueFactory.SPOOL
 import org.apache.james.queue.api.{MailQueue, MailQueueFactory}
 import org.apache.james.server.core.MailImpl
+import org.apache.james.user.api.UsersRepository
 import org.apache.mailet.{Attribute, AttributeValue, Mail}
 import play.api.libs.json.{JsError, JsObject, JsSuccess}
 import reactor.core.scala.publisher.{SFlux, SMono}
@@ -59,6 +60,8 @@ import scala.util.Try
 class MDNSendMethod @Inject()(serializer: MDNSerializer,
                               mailQueueFactory: MailQueueFactory[_ <: MailQueue],
                               messageIdManager: MessageIdManager,
+                              delegatedSendAs: DelegatedSendAs,
+                              usersRepository: UsersRepository,
                               emailSetMethod: EmailSetMethod,
                               val configuration: JmapRfc8621Configuration,
                               val identityResolver: IdentityResolver,
@@ -161,6 +164,8 @@ class MDNSendMethod @Inject()(serializer: MDNSerializer,
       messageRelated = parseAsMessage(mdnRelatedMessageResultAlready)
       mailAndResponseAndId <- buildMailAndResponse(identity, session.getUser.asString(), requestEntry, messageRelated, session)
         .fold(e => SMono.error(e), result => SMono.just(result))
+      // The server builds the MDN: a restricted delegatee is disclosed as for any other submission
+      _ <- EmailSubmissionSetMethod.discloseDelegatee(delegatedSendAs, usersRepository, session)(mailAndResponseAndId._1.getMessage)
       _ <- enqueue(mailAndResponseAndId._1).`then`(SMono.just(mailAndResponseAndId._1))
     } yield {
       MDNSendCreateSuccess(

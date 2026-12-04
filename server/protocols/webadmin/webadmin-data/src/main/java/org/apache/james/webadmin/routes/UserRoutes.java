@@ -33,6 +33,8 @@ import org.apache.commons.lang3.NotImplementedException;
 import org.apache.james.core.Domain;
 import org.apache.james.core.MailAddress;
 import org.apache.james.core.Username;
+import org.apache.james.mailbox.CrossDomainAccess;
+import org.apache.james.mailbox.DelegatedSendAs;
 import org.apache.james.rrt.api.CanSendFrom;
 import org.apache.james.rrt.api.RecipientRewriteTable;
 import org.apache.james.rrt.api.RecipientRewriteTableException;
@@ -45,6 +47,7 @@ import org.apache.james.webadmin.Constants;
 import org.apache.james.webadmin.Routes;
 import org.apache.james.webadmin.UserCondition;
 import org.apache.james.webadmin.dto.AddUserRequest;
+import org.apache.james.webadmin.dto.AuthorizedUserResponse;
 import org.apache.james.webadmin.dto.UserResponse;
 import org.apache.james.webadmin.dto.VerifyUserRequest;
 import org.apache.james.webadmin.service.UserService;
@@ -89,15 +92,27 @@ public class UserRoutes implements Routes {
     private final JsonExtractor<AddUserRequest> jsonExtractor;
     private final DelegationStore delegationStore;
     private final Map<String, UserCondition> userConditionMap;
+    // Absent from servers without mailboxes: no delegatee is restricted there
+    private final Optional<DelegatedSendAs> delegatedSendAs;
 
     private Service service;
+
+    public UserRoutes(UserService userService,
+                      CanSendFrom canSendFrom,
+                      JsonTransformer jsonTransformer,
+                      DelegationStore delegationStore,
+                      Map<String, UserCondition> userConditionMap) {
+        this(userService, canSendFrom, jsonTransformer, delegationStore, userConditionMap, Optional.empty());
+    }
 
     @Inject
     public UserRoutes(UserService userService,
                       CanSendFrom canSendFrom,
                       JsonTransformer jsonTransformer,
                       DelegationStore delegationStore,
-                      Map<String, UserCondition> userConditionMap) {
+                      Map<String, UserCondition> userConditionMap,
+                      Optional<DelegatedSendAs> delegatedSendAs) {
+        this.delegatedSendAs = delegatedSendAs;
         this.userService = userService;
         this.jsonTransformer = jsonTransformer;
         this.canSendFrom = canSendFrom;
@@ -134,6 +149,8 @@ public class UserRoutes implements Routes {
 
         addDelegatedUser();
 
+        getDelegatedUser();
+
         removeDelegatedUser();
     }
 
@@ -147,6 +164,10 @@ public class UserRoutes implements Routes {
 
     public void addDelegatedUser() {
         service.put(USERS + SEPARATOR + USER_NAME + SEPARATOR + AUTHORIZED_USERS + SEPARATOR + DELEGATED_USER_NAME, this::addAuthorizedUser);
+    }
+
+    public void getDelegatedUser() {
+        service.get(USERS + SEPARATOR + USER_NAME + SEPARATOR + AUTHORIZED_USERS + SEPARATOR + DELEGATED_USER_NAME, this::getAuthorizedUser, jsonTransformer);
     }
 
     public void removeDelegatedUser() {
@@ -304,11 +325,19 @@ public class UserRoutes implements Routes {
         }
     }
 
-    private List<String> getAuthorizedUsers(Request request, Response response) throws UsersRepositoryException {
+    private List<?> getAuthorizedUsers(Request request, Response response) throws UsersRepositoryException {
         try {
             Username baseUser = extractUsername(request);
+            boolean withDetails = extractDetails(request);
 
             if (userService.userExists(baseUser)) {
+                if (withDetails) {
+                    return Flux.from(delegationStore.authorizedUsers(baseUser))
+                        .concatMap(delegatee -> canSendAs(baseUser, delegatee)
+                            .map(sendAs -> new AuthorizedUserResponse(delegatee.asString(), sendAs)))
+                        .collectList()
+                        .block();
+                }
                 return Flux.from(delegationStore.authorizedUsers(baseUser))
                     .map(Username::asString)
                     .collectList()
@@ -331,6 +360,12 @@ public class UserRoutes implements Routes {
             Username baseUser = extractUsername(request);
 
             if (userService.userExists(baseUser)) {
+                // A delegatee given access again sends as the base user unless told otherwise. Lifted first: a
+                // failure leaves the delegations, which can be removed again
+                Flux.from(delegationStore.authorizedUsers(baseUser))
+                    .concatMap(delegatee -> liftRestriction(baseUser, delegatee))
+                    .then()
+                    .block();
                 Mono.from(delegationStore.clear(baseUser)).block();
                 return Constants.EMPTY_BODY;
             } else {
@@ -350,10 +385,40 @@ public class UserRoutes implements Routes {
         try {
             Username baseUser = extractUsername(request);
             Username delegatedUser = extractDelegatedUsername(request);
+            Optional<Boolean> sendAs = extractSendAs(request);
 
             if (!userService.userExists(baseUser)) {
                 throw ErrorResponder.notFound("User '%s' does not exist", baseUser.asString());
             } else {
+                if (sendAs.equals(Optional.of(false)) && delegatedSendAs.isEmpty()) {
+                    throw ErrorResponder.builder()
+                        .statusCode(HttpStatus.BAD_REQUEST_400)
+                        .type(ErrorType.INVALID_ARGUMENT)
+                        .message("This server cannot restrict a delegated user to sending on behalf of the base user")
+                        .haltError();
+                }
+                boolean isDelegated = isAuthorizedUser(baseUser, delegatedUser);
+                // Delegations to a user of another domain predating the cross-domain check can still be updated
+                if (!isDelegated && !CrossDomainAccess.isAllowed(baseUser, delegatedUser)) {
+                    throw ErrorResponder.builder()
+                        .statusCode(HttpStatus.BAD_REQUEST_400)
+                        .type(ErrorType.INVALID_ARGUMENT)
+                        .message("Cannot delegate '%s' to '%s': cross-domain access is disabled (JVM property %s)",
+                            baseUser.asString(), delegatedUser.asString(), CrossDomainAccess.PROPERTY)
+                        .haltError();
+                }
+                // Nothing is written for a user who does not exist
+                if (sendAs.equals(Optional.of(false)) && !userService.userExists(delegatedUser)) {
+                    throw ErrorResponder.builder()
+                        .statusCode(HttpStatus.BAD_REQUEST_400)
+                        .type(ErrorType.INVALID_ARGUMENT)
+                        .message("User '%s' does not exist", delegatedUser.asString())
+                        .haltError();
+                }
+                // Absent: a new delegatee sends as the base user, an existing one keeps what was set
+                Optional<Boolean> wanted = sendAs.or(() -> isDelegated ? Optional.empty() : Optional.of(true));
+                // Before the access: a failure never grants more than asked
+                wanted.ifPresent(value -> setSendAs(baseUser, delegatedUser, value).block());
                 Mono.from(delegationStore
                     .addAuthorizedUser(delegatedUser)
                     .forUser(baseUser))
@@ -378,6 +443,9 @@ public class UserRoutes implements Routes {
             if (!userService.userExists(baseUser)) {
                 throw ErrorResponder.notFound("User '%s' does not exist", baseUser.asString());
             } else {
+                // Given access again, the delegatee sends as the base user unless told otherwise. Lifted first: a
+                // failure leaves the delegation, which can be removed again
+                liftRestriction(baseUser, delegatedUser).block();
                 Mono.from(delegationStore.removeAuthorizedUser(delegatedUser)
                     .forUser(baseUser))
                     .block();
@@ -391,6 +459,73 @@ public class UserRoutes implements Routes {
                 .cause(e)
                 .haltError();
         }
+    }
+
+    private AuthorizedUserResponse getAuthorizedUser(Request request, Response response) throws UsersRepositoryException {
+        try {
+            Username baseUser = extractUsername(request);
+            Username delegatedUser = extractDelegatedUsername(request);
+
+            if (!userService.userExists(baseUser)) {
+                throw ErrorResponder.notFound("User '%s' does not exist", baseUser.asString());
+            }
+            if (!isAuthorizedUser(baseUser, delegatedUser)) {
+                throw ErrorResponder.notFound("User '%s' is not a delegated user of '%s'", delegatedUser.asString(), baseUser.asString());
+            }
+            return new AuthorizedUserResponse(delegatedUser.asString(), canSendAs(baseUser, delegatedUser).block());
+        } catch (NotImplementedException e) {
+            throw ErrorResponder.builder()
+                .statusCode(HttpStatus.METHOD_NOT_ALLOWED_405)
+                .type(ErrorType.INVALID_ARGUMENT)
+                .message("This version of James does not support delegation.")
+                .cause(e)
+                .haltError();
+        }
+    }
+
+    private boolean isAuthorizedUser(Username baseUser, Username delegatedUser) {
+        return Boolean.TRUE.equals(Flux.from(delegationStore.authorizedUsers(baseUser))
+            .any(delegatedUser::equals)
+            .block());
+    }
+
+    private Mono<Boolean> canSendAs(Username baseUser, Username delegatedUser) {
+        return delegatedSendAs.map(strategy -> Mono.from(strategy.canSendAs(baseUser, delegatedUser)))
+            .orElse(Mono.just(true));
+    }
+
+    private Mono<Void> setSendAs(Username baseUser, Username delegatedUser, boolean sendAs) {
+        return delegatedSendAs.map(strategy -> strategy.setSendAs(baseUser, delegatedUser, sendAs))
+            .orElse(Mono.empty());
+    }
+
+    private Mono<Void> liftRestriction(Username baseUser, Username delegatedUser) {
+        return setSendAs(baseUser, delegatedUser, true);
+    }
+
+    private Optional<Boolean> extractSendAs(Request request) {
+        return Optional.ofNullable(request.queryParams("sendAs"))
+            .map(value -> parseBoolean("sendAs", value));
+    }
+
+    private boolean extractDetails(Request request) {
+        return Optional.ofNullable(request.queryParams("details"))
+            .map(value -> parseBoolean("details", value))
+            .orElse(false);
+    }
+
+    private boolean parseBoolean(String parameter, String value) {
+        if (value.equalsIgnoreCase("true")) {
+            return true;
+        }
+        if (value.equalsIgnoreCase("false")) {
+            return false;
+        }
+        throw ErrorResponder.builder()
+            .statusCode(HttpStatus.BAD_REQUEST_400)
+            .type(ErrorType.INVALID_ARGUMENT)
+            .message("'%s' must be true or false", parameter)
+            .haltError();
     }
 
     private List<String> allowedFromHeaders(Request request, Response response) {

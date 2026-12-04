@@ -39,10 +39,12 @@ import org.apache.james.mailbox.ReadOnlyAnnotationPredicate;
 import org.apache.james.mailbox.exception.AnnotationException;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.exception.PrivateAnnotationException;
+import org.apache.james.mailbox.exception.TooManyAnnotationsException;
 import org.apache.james.mailbox.model.Mailbox;
 import org.apache.james.mailbox.model.MailboxACL;
 import org.apache.james.mailbox.model.MailboxAnnotation;
 import org.apache.james.mailbox.model.MailboxAnnotationKey;
+import org.apache.james.mailbox.model.MailboxConstants;
 import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.mailbox.store.mail.AnnotationMapper;
@@ -213,6 +215,34 @@ class StoreMailboxManagerAnnotationTest {
             .isInstanceOf(AnnotationException.class);
 
         verify(annotationMapper, never()).insertAnnotationReactive(any(), any());
+    }
+
+    @Test
+        void readOnlyAnnotationsShouldNotCountTowardsTheLimit() throws MailboxException {
+        StoreMailboxAnnotationManager manager = new StoreMailboxAnnotationManager(mailboxSessionMapperFactory, storeRightManager,
+            1, MailboxConstants.DEFAULT_LIMIT_ANNOTATION_SIZE, key -> key.equals(SERVER_KEY));
+        when(annotationMapper.existReactive(eq(mailboxId), any())).thenReturn(Mono.just(false));
+        when(annotationMapper.countAnnotationsReactive(eq(mailboxId))).thenReturn(Mono.just(1));
+        when(annotationMapper.getAllAnnotationsReactive(eq(mailboxId)))
+            .thenReturn(Flux.just(MailboxAnnotation.newInstance(SERVER_KEY, "42")));
+        when(annotationMapper.insertAnnotationReactive(eq(mailboxId), any())).thenReturn(Mono.empty());
+
+        manager.updateAnnotations(mailboxPath, session, ImmutableList.of(PRIVATE_ANNOTATION));
+
+        verify(annotationMapper, times(1)).insertAnnotationReactive(eq(mailboxId), eq(PRIVATE_ANNOTATION));
+    }
+
+    @Test
+    void writableAnnotationsShouldCountTowardsTheLimit() {
+        StoreMailboxAnnotationManager manager = new StoreMailboxAnnotationManager(mailboxSessionMapperFactory, storeRightManager,
+            1, MailboxConstants.DEFAULT_LIMIT_ANNOTATION_SIZE, key -> key.equals(SERVER_KEY));
+        when(annotationMapper.existReactive(eq(mailboxId), any())).thenReturn(Mono.just(false));
+        when(annotationMapper.countAnnotationsReactive(eq(mailboxId))).thenReturn(Mono.just(2));
+        when(annotationMapper.getAllAnnotationsReactive(eq(mailboxId)))
+            .thenReturn(Flux.just(MailboxAnnotation.newInstance(SERVER_KEY, "42"), SHARED_ANNOTATION));
+
+        assertThatThrownBy(() -> manager.updateAnnotations(mailboxPath, session, ImmutableList.of(PRIVATE_ANNOTATION)))
+            .isInstanceOf(TooManyAnnotationsException.class);
     }
 
     @Test

@@ -36,6 +36,7 @@ import org.apache.james.mailbox.AttachmentManager;
 import org.apache.james.mailbox.Authenticator;
 import org.apache.james.mailbox.Authorizator;
 import org.apache.james.mailbox.MessageIdManager;
+import org.apache.james.mailbox.ReadOnlyAnnotationPredicate;
 import org.apache.james.mailbox.SessionProvider;
 import org.apache.james.mailbox.acl.UnionMailboxACLResolver;
 import org.apache.james.mailbox.extension.PreDeletionHook;
@@ -184,6 +185,8 @@ public class InMemoryIntegrationResources implements IntegrationResources<StoreM
 
             FinalStage currentQuotaManagerDecorator(UnaryOperator<InMemoryCurrentQuotaManager> decorator);
 
+            FinalStage readOnlyAnnotations(ReadOnlyAnnotationPredicate readOnlyAnnotationPredicate);
+
             InMemoryIntegrationResources build();
         }
     }
@@ -219,6 +222,7 @@ public class InMemoryIntegrationResources implements IntegrationResources<StoreM
         private Optional<UpdatableTickingClock> updatableTickingClock;
         private BatchSizes batchSizes;
         private UnaryOperator<InMemoryCurrentQuotaManager> currentQuotaManagerDecorator;
+        private ReadOnlyAnnotationPredicate readOnlyAnnotationPredicate;
         private Optional<Function<MailboxManagerSearchIndexStage, MessageSearchIndex>> searchIndexFactory;
         private ImmutableSet.Builder<Function<MailboxManagerPreInstanciationStage, PreDeletionHook>> preDeletionHooksFactories;
         private ImmutableList.Builder<EventListener.GroupEventListener> listenersToBeRegistered;
@@ -235,6 +239,7 @@ public class InMemoryIntegrationResources implements IntegrationResources<StoreM
             this.updatableTickingClock = Optional.empty();
             this.batchSizes = BatchSizes.defaultValues();
             this.currentQuotaManagerDecorator = UnaryOperator.identity();
+            this.readOnlyAnnotationPredicate = ReadOnlyAnnotationPredicate.ALLOW_ALL;
             this.preDeletionHooksFactories = ImmutableSet.builder();
             this.listenersToBeRegistered = ImmutableList.builder();
         }
@@ -266,6 +271,12 @@ public class InMemoryIntegrationResources implements IntegrationResources<StoreM
         @Override
         public Builder eventBus(EventBus eventBus) {
             this.eventBus = Optional.of(eventBus);
+            return this;
+        }
+
+        @Override
+        public Builder readOnlyAnnotations(ReadOnlyAnnotationPredicate readOnlyAnnotationPredicate) {
+            this.readOnlyAnnotationPredicate = readOnlyAnnotationPredicate;
             return this;
         }
 
@@ -334,7 +345,7 @@ public class InMemoryIntegrationResources implements IntegrationResources<StoreM
             StoreRightManager storeRightManager = new StoreRightManager(mailboxSessionMapperFactory, new UnionMailboxACLResolver(), eventBus);
 
             StoreMailboxAnnotationManager annotationManager = new StoreMailboxAnnotationManager(mailboxSessionMapperFactory,
-                storeRightManager, limitAnnotationCount.get(), limitAnnotationSize.get());
+                storeRightManager, limitAnnotationCount.get(), limitAnnotationSize.get(), readOnlyAnnotationPredicate);
 
             SessionProviderImpl sessionProvider = new SessionProviderImpl(authenticator.get(), authorizator.get());
 

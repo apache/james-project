@@ -21,6 +21,7 @@ package org.apache.james.modules.mailbox;
 
 import org.apache.james.mailbox.ReadOnlyAnnotationPredicate;
 import org.apache.james.mailbox.store.AggregatedReadOnlyAnnotationPredicate;
+import org.apache.james.mailbox.store.DelegatedSendAsImpl;
 
 import com.google.inject.AbstractModule;
 import com.google.inject.Scopes;
@@ -41,7 +42,8 @@ public class AnnotationModule extends AbstractModule {
 
     @Override
     protected void configure() {
-        Multibinder.newSetBinder(binder(), ReadOnlyAnnotationPredicate.class);
+        Multibinder.newSetBinder(binder(), ReadOnlyAnnotationPredicate.class)
+            .addBinding().toInstance(DelegatedSendAsImpl.READ_ONLY_ANNOTATIONS);
         bind(AggregatedReadOnlyAnnotationPredicate.class).in(Scopes.SINGLETON);
         bind(ReadOnlyAnnotationPredicate.class).to(AggregatedReadOnlyAnnotationPredicate.class);
     }

@@ -24,7 +24,7 @@ import eu.timepit.refined.refineV
 import org.apache.james.core.Username
 import org.apache.james.jmap.core.Id.IdConstraint
 import org.apache.james.jmap.core.{Properties, SetError, UuidState}
-import org.apache.james.jmap.delegation.{Delegate, DelegateCreationId, DelegateCreationRequest, DelegateCreationResponse, DelegateGet, DelegateGetRequest, DelegateGetResponse, DelegateIds, DelegateNotFound, DelegateSetRequest, DelegateSetResponse, DelegatedAccountGet, DelegatedAccountGetRequest, DelegatedAccountGetResponse, DelegatedAccountNotFound, DelegatedAccountSetRequest, DelegatedAccountSetResponse, DelegationId, UnparsedDelegateId}
+import org.apache.james.jmap.delegation.{Delegate, DelegateCreationId, DelegateCreationRequest, DelegateCreationResponse, DelegateGet, DelegateGetRequest, DelegateGetResponse, DelegateIds, DelegateNotFound, DelegateSetRequest, DelegateSetResponse, DelegateUpdateRequest, DelegatedAccountGet, DelegatedAccountGetRequest, DelegatedAccountGetResponse, DelegatedAccountNotFound, DelegatedAccountSetRequest, DelegatedAccountSetResponse, DelegationId, UnparsedDelegateId}
 import play.api.libs.json.{Format, JsArray, JsError, JsObject, JsResult, JsString, JsSuccess, JsValue, Json, OWrites, Reads, Writes, __}
 
 object DelegationSerializer {
@@ -42,6 +42,8 @@ object DelegationSerializer {
     mapWrites[DelegateCreationId, SetError](_.serialize, setErrorWrites)
   private implicit val delegationMapSetErrorWrites: Writes[Map[UnparsedDelegateId, SetError]] =
     mapWrites[UnparsedDelegateId, SetError](_.id.value, setErrorWrites)
+  private implicit val delegateSetMapUpdateResponseWrites: Writes[Map[UnparsedDelegateId, JsObject]] =
+    mapWrites[UnparsedDelegateId, JsObject](_.id.value, o => o)
   private implicit val delegateSetResponseWrites: OWrites[DelegateSetResponse] = Json.writes[DelegateSetResponse]
   private implicit val delegatedAccountSetResponseWrites: OWrites[DelegatedAccountSetResponse] = Json.writes[DelegatedAccountSetResponse]
 
@@ -57,6 +59,12 @@ object DelegationSerializer {
         id => JsSuccess(UnparsedDelegateId(id)))
     case _ => JsError("delegate id needs to be represented by a JsString")
   }
+  private implicit val mapUpdateRequestByDelegateId: Reads[Map[UnparsedDelegateId, JsObject]] =
+    Reads.mapReads[UnparsedDelegateId, JsObject] {string => refineV[IdConstraint](string)
+      .fold(e => JsError(s"delegate id needs to match id constraints: $e"),
+        id => JsSuccess(UnparsedDelegateId(id)))
+    }
+  private implicit val delegateUpdateRequestReads: Reads[DelegateUpdateRequest] = Json.reads[DelegateUpdateRequest]
   private implicit val delegateSetRequestReads: Reads[DelegateSetRequest] = Json.reads[DelegateSetRequest]
   private implicit val delegateIdsReads: Reads[DelegateIds] = valueReads[DelegateIds]
   private implicit val delegateGetRequestReads: Reads[DelegateGetRequest] = Json.reads[DelegateGetRequest]
@@ -75,6 +83,8 @@ object DelegationSerializer {
   def serializeDelegatedAccountSetResponse(response: DelegatedAccountSetResponse): JsObject = Json.toJsObject(response)
   def deserializeDelegateSetRequest(input: JsValue): JsResult[DelegateSetRequest] = Json.fromJson[DelegateSetRequest](input)
   def deserializeDelegateCreationRequest(input: JsValue): JsResult[DelegateCreationRequest] = Json.fromJson[DelegateCreationRequest](input)
+  def deserializeDelegateUpdateRequest(input: JsValue): JsResult[DelegateUpdateRequest] = Json.fromJson[DelegateUpdateRequest](input)
+
   def deserializeDelegateGetRequest(input: JsValue): JsResult[DelegateGetRequest] = Json.fromJson[DelegateGetRequest](input)
   def deserializeDelegatedAccountGetRequest(input: JsValue): JsResult[DelegatedAccountGetRequest] = Json.fromJson[DelegatedAccountGetRequest](input)
   def deserializeDelegatedAccountSetRequest(input: JsValue): JsResult[DelegatedAccountSetRequest] = Json.fromJson[DelegatedAccountSetRequest](input)

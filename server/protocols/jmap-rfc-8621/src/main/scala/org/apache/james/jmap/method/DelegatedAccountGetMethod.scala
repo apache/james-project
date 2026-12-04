@@ -28,7 +28,7 @@ import org.apache.james.jmap.core.{ErrorCode, Invocation, JmapRfc8621Configurati
 import org.apache.james.jmap.delegation.{Delegate, DelegatedAccountGet, DelegatedAccountGetRequest, DelegatedAccountGetResult, DelegationId, ForbiddenAccountManagementException}
 import org.apache.james.jmap.json.DelegationSerializer
 import org.apache.james.jmap.routes.SessionSupplier
-import org.apache.james.mailbox.MailboxSession
+import org.apache.james.mailbox.{DelegatedSendAs, MailboxSession}
 import org.apache.james.metrics.api.MetricFactory
 import org.apache.james.user.api.DelegationStore
 import org.reactivestreams.Publisher
@@ -41,7 +41,8 @@ class DelegatedAccountGetMethod @Inject()(val metricFactory: MetricFactory,
                                           val configuration: JmapRfc8621Configuration,
                                           val sessionSupplier: SessionSupplier,
                                           val sessionTranslator: SessionTranslator,
-                                          val delegationStore: DelegationStore) extends MethodRequiringAccountId[DelegatedAccountGetRequest] {
+                                          val delegationStore: DelegationStore,
+                                          val delegatedSendAs: DelegatedSendAs) extends MethodRequiringAccountId[DelegatedAccountGetRequest] {
 
   override val methodName: MethodName = MethodName("DelegatedAccount/get")
   override val requiredCapabilities: Set[CapabilityIdentifier] = Set(JMAP_CORE, JAMES_DELEGATION)
@@ -74,7 +75,8 @@ class DelegatedAccountGetMethod @Inject()(val metricFactory: MetricFactory,
 
   private def getDelegatedUser(baseUser: Username, request: DelegatedAccountGetRequest): SMono[DelegatedAccountGetResult] =
     SFlux(delegationStore.delegatedUsers(baseUser))
-      .map(delegatedUser => Delegate(DelegationId.from(delegatedUser, baseUser), delegatedUser))
+      .concatMap(delegatedUser => SMono(delegatedSendAs.canSendAs(delegatedUser, baseUser))
+        .map(sendAs => Delegate(DelegationId.from(delegatedUser, baseUser), delegatedUser, Boolean.unbox(sendAs))))
       .collectSeq()
       .map(delegates => DelegatedAccountGetResult.from(delegates, request.ids.map(_.value.map(_.id).toSet)))
 

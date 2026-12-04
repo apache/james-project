@@ -16,6 +16,16 @@ The URN `urn:apache:james:params:jmap:delegation` represents support for the Del
 
 Servers supporting this specification MUST add this property to the capabilities object.
 
+The capability object has the following property:
+
+- **sendAsSupported**: `Boolean`
+  Whether the delegator can restrict a delegatee to sending on behalf of it (see the `sendAs` property below). James
+  sets it to `true`.
+
+    "urn:apache:james:params:jmap:delegation": {
+      "sendAsSupported": true
+    }
+
 ## Addition to the Session object
 Servers supporting this specification MUST add the delegated accounts to the `accounts` property of the Session object.
 
@@ -32,6 +42,10 @@ The delegation object MUST have the following properties:
   The id of the Delegation.
 - **username**: `String` (immutable)
   The email address of the user that either delegates or is delegated to this user account.
+- **sendAs**: `Boolean` (default: `true`)
+  Whether the delegatee can send emails *as* the delegator. When `false`, the delegatee can only send *on behalf of*
+  the delegator: emails it sends from the delegator account disclose it in the `Sender` header field (see
+  [Sending on behalf](#sending-on-behalf)). Only the delegator can change it.
   
 The **Delegate** object follows the structure of **Delegation** and represents delegations accessing this account (allowing the listed user to connect as the current account owner).
 
@@ -41,6 +55,9 @@ A user can delegate his account to multiple users as well as be allowed to acces
 
 A user can manage his delegations to other users to access his account by creating, deleting and retrieving **Delegate** objects.
 Meanwhile, a user can only retrieve and delete **DelegatedAccount** objects.
+
+A server MAY refuse delegating an account to a user of another domain. James refuses it unless cross-domain access is
+enabled (JVM property `james.rights.crossdomain.allow`, `false` by default).
 
 A server MUST not allow a delegated user to access and manage the owner user's delegation setting to avoid privilege escalation.
 
@@ -54,11 +71,25 @@ This is a standard "/get" method as described in [@!RFC8620], Section 5.1. The *
 A server MUST return the *SetError* type `forbidden` when a delegated user accesses the owner user's delegation setting.
 
 ### Delegate/set
-This method allows the user to manage (create and delete) his **Delegate** objects.
+This method allows the user to manage (create, update and delete) his **Delegate** objects.
 
-This is a standard "/set" method as described in [@!RFC8620], Section 5.3, except the update part because of its limited usage.
+This is a standard "/set" method as described in [@!RFC8620], Section 5.3.
 
 A server MUST return the *SetError* type `forbidden` when a delegated user accesses the owner user's delegation setting.
+
+**create**:
+
+- Without `sendAs`, a new delegatee sends as the delegator, while creating again an existing delegation keeps its
+  `sendAs` value.
+- Delegating to the owner itself, to a user that does not exist, or to a user of another domain while cross-domain
+  access is disabled, is rejected with the *SetError* type `invalidArguments`. Delegations to another domain created
+  before that check can still be created again.
+
+**update**: only `sendAs` can be updated. Updating a delegation that does not exist is rejected with the *SetError*
+type `notFound`; updating a delegation to a user of another domain while cross-domain access is disabled is rejected
+with the *SetError* type `invalidArguments`.
+
+**destroy**: destroying a delegation also lifts its `sendAs` restriction, so that delegating again starts afresh.
 
 ### DelegatedAccount/get
 This method returns **DelegatedAccount** objects of the user.
@@ -66,6 +97,24 @@ This method returns **DelegatedAccount** objects of the user.
 This is a standard "/get" method as described in [@!RFC8620], Section 5.1. The *ids* argument may be `null` to fetch all at once.
 
 A server MUST return the *SetError* type `forbidden` when a delegated user accesses the owner user's delegation setting.
+
+### Sending on behalf
+When the delegatee connected user sends an email from a delegator account whose delegation has `sendAs: false`,
+`EmailSubmission/set` (and the SMTP `DelegatedSenderHook` of James) enforces the following on the submitted message:
+
+- A missing or blank `Sender` header field is added, naming the delegatee.
+- A `Sender` header field naming anyone else than the delegatee is rejected with the *SetError* type `forbiddenFrom`
+  and `properties: ["sender"]`.
+- Several `Sender` header fields are rejected with the *SetError* type `forbiddenFrom` and `properties: ["sender"]`.
+- An unparseable `Sender` header field is rejected with the *SetError* type `invalidArguments`.
+
+`MDN/send` builds the read receipt itself: it adds the `Sender` header field naming the delegatee.
+
+The `From` header field still names the delegator. Recipients thus see the email as sent by the delegatee on behalf
+of the delegator.
+
+James stores the restriction as a server-managed, read-only annotation of the delegator INBOX: it cannot be lifted over
+IMAP `SETMETADATA`, and renaming INBOX moves it to the new INBOX.
 
 ### DelegatedAccount/set
 This method allows the user to delete his **DelegatedAccount** objects.
@@ -90,10 +139,12 @@ Response:
           "accountId": "u33084183",
           "list": [{
               "id": "e50b2c1d-9553-41a3-b0a7-a7d26b599ee1",
-              "username": "bob@test.org"
+              "username": "bob@test.org",
+              "sendAs": true
           }, {
               "id": "f2d0aab5-e976-4e8b-ad4b-b380a5b987e4",
-               "username": "alice@test.org"
+              "username": "alice@test.org",
+              "sendAs": false
           }],
           "notFound": []
         }, "0" ]]
@@ -105,7 +156,8 @@ Request creating a delegate account of the account:
          "accountId": "u33084183",
          "create": {
            "4f29": {
-             "username": "bob@test.org"
+             "username": "bob@test.org",
+             "sendAs": false
            }
         }
       }, "0" ]]
@@ -117,6 +169,26 @@ Response:
            "4f29": {
              "id": "abdfe762l"
            }
+         }
+       }, "0" ]]
+
+### Restrict a delegate account to sending on behalf
+Request restricting an existing delegate account:
+
+    [[ "Delegate/set", {
+         "accountId": "u33084183",
+         "update": {
+           "e50b2c1d-9553-41a3-b0a7-a7d26b599ee1": {
+             "sendAs": false
+           }
+         }
+       }, "0" ]]
+
+Response:
+
+    [[ "Delegate/set", {
+         "updated": {
+           "e50b2c1d-9553-41a3-b0a7-a7d26b599ee1": {}
          }
        }, "0" ]]
 
@@ -148,7 +220,8 @@ Response:
           "accountId": "u33084183",
           "list": [{
               "id": "e50b2c1d-9553-41a3-b0a7-a7d26b599ee1",
-              "username": "andre@test.org"
+              "username": "andre@test.org",
+              "sendAs": false
           }],
           "notFound": []
        }, "0" ]]

@@ -55,6 +55,43 @@ Connections from a non-whitelisted IP are not affected by this hook and follow t
 Unauthenticated connections from a whitelisted IP that present a sender address not covered by any
 `<allowedSender>` entry receive a permanent `550` rejection.
 
+== DelegatedSenderHook
+
+Optional. Upon delegation (SASL authorization identity), a delegatee sends mails as the delegator by default:
+nothing in the mail tells the delegatee apart from the delegator.
+
+The delegator can restrict a delegatee to sending *on behalf* of the delegator, with the `sendAs` property of the
+JMAP `Delegate/set` method, or the `sendAs` parameter of the WebAdmin `authorizedUsers` routes. The delegatee then
+has to disclose itself in the `Sender` header field (RFC 5322 section 3.6.2): mails are sent with
+`From: delegator` and `Sender: delegatee`. Existing delegations are not restricted.
+
+The restriction is recorded as a private annotation of the delegator `INBOX`, under
+`/private/vendor/apache/james/delegation/onbehalf`. These annotations are read-only for clients: neither the
+delegatee, who acts as the delegator, nor the delegator can change them with IMAP `SETMETADATA`.
+
+This hook enforces the restriction over SMTP:
+
+* a missing or blank `Sender` field is added, naming the delegatee.
+* a `Sender` field naming someone else, or several `Sender` fields, are rejected with `550 5.7.1`.
+
+JMAP `EmailSubmission/set` does the same: a missing `Sender` is added, another `Sender` is rejected with
+`forbiddenFrom`.
+
+Note that the `Sender` field is added to the mail being sent: the copy the client stores, for instance in its `Sent`
+mailbox, lacks it unless the client sets it.
+
+The sample configurations of the servers with mailboxes enable it on the authenticated SMTP servers.
+
+Example configuration:
+
+[source,xml]
+....
+<handlerchain>
+    <!-- ... -->
+    <handler class="org.apache.james.smtpserver.DelegatedSenderHook"/>
+</handlerchain>
+....
+
 == DNSRBLHandler
 
 This command handler check against https://www.wikiwand.com/en/Domain_Name_System-based_Blackhole_List[RBL-Lists]

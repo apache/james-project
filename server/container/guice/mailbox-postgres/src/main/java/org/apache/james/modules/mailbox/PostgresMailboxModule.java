@@ -23,6 +23,7 @@ import static org.apache.james.modules.Names.MAILBOXMANAGER_NAME;
 import jakarta.inject.Singleton;
 
 import org.apache.james.adapter.mailbox.ACLUsernameChangeTaskStep;
+import org.apache.james.adapter.mailbox.DelegatedSendAsUsernameChangeTaskStep;
 import org.apache.james.adapter.mailbox.DelegationStoreAuthorizator;
 import org.apache.james.adapter.mailbox.MailboxUserDeletionTaskStep;
 import org.apache.james.adapter.mailbox.MailboxUsernameChangeTaskStep;
@@ -40,6 +41,7 @@ import org.apache.james.mailbox.AttachmentIdFactory;
 import org.apache.james.mailbox.AttachmentManager;
 import org.apache.james.mailbox.Authenticator;
 import org.apache.james.mailbox.Authorizator;
+import org.apache.james.mailbox.DelegatedSendAs;
 import org.apache.james.mailbox.MailboxCounterCorrector;
 import org.apache.james.mailbox.MailboxManager;
 import org.apache.james.mailbox.MailboxPathLocker;
@@ -65,6 +67,7 @@ import org.apache.james.mailbox.postgres.mail.PostgresAttachmentBlobReferenceSou
 import org.apache.james.mailbox.postgres.mail.PostgresMessageBlobReferenceSource;
 import org.apache.james.mailbox.postgres.mail.dao.PostgresMessageDAO;
 import org.apache.james.mailbox.postgres.mail.eventsourcing.acl.ACLModule;
+import org.apache.james.mailbox.store.DelegatedSendAsImpl;
 import org.apache.james.mailbox.store.MailboxManagerConfiguration;
 import org.apache.james.mailbox.store.MailboxSessionMapperFactory;
 import org.apache.james.mailbox.store.NoMailboxPathLocker;
@@ -138,6 +141,7 @@ public class PostgresMailboxModule extends AbstractModule {
         bind(MailboxManager.class).to(PostgresMailboxManager.class);
         bind(StoreMailboxManager.class).to(PostgresMailboxManager.class);
         bind(SessionProvider.class).to(SessionProviderImpl.class);
+        bind(DelegatedSendAs.class).to(DelegatedSendAsImpl.class);
         bind(Authorizator.class).to(DelegationStoreAuthorizator.class);
         bind(MailboxId.Factory.class).to(PostgresMailboxId.Factory.class);
         bind(MailboxACLResolver.class).to(UnionMailboxACLResolver.class);
@@ -175,6 +179,7 @@ public class PostgresMailboxModule extends AbstractModule {
         Multibinder<UsernameChangeTaskStep> usernameChangeTaskStepMultibinder = Multibinder.newSetBinder(binder(), UsernameChangeTaskStep.class);
         usernameChangeTaskStepMultibinder.addBinding().to(MailboxUsernameChangeTaskStep.class);
         usernameChangeTaskStepMultibinder.addBinding().to(ACLUsernameChangeTaskStep.class);
+        usernameChangeTaskStepMultibinder.addBinding().to(DelegatedSendAsUsernameChangeTaskStep.class);
         usernameChangeTaskStepMultibinder.addBinding().to(QuotaUsernameChangeTaskStep.class);
 
         Multibinder<DeleteUserDataTaskStep> deleteUserDataTaskStepMultibinder = Multibinder.newSetBinder(binder(), DeleteUserDataTaskStep.class);
