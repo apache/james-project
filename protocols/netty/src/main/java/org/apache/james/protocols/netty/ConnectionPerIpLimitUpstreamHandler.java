@@ -22,8 +22,8 @@ import java.net.InetSocketAddress;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.atomic.AtomicInteger;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
 
 import io.netty.channel.ChannelHandler;
@@ -46,7 +46,8 @@ public class ConnectionPerIpLimitUpstreamHandler extends ChannelInboundHandlerAd
         return Optional.empty();
     }
 
-    private final ConcurrentMap<String, AtomicInteger> connections = new ConcurrentHashMap<>();
+    // Only the IPs having open connections: an IP is removed with its last connection
+    private final ConcurrentMap<String, Integer> connections = new ConcurrentHashMap<>();
     private final int maxConnectionsPerIp;
     
     private ConnectionPerIpLimitUpstreamHandler(int maxConnectionsPerIp) {
@@ -59,8 +60,7 @@ public class ConnectionPerIpLimitUpstreamHandler extends ChannelInboundHandlerAd
         InetSocketAddress remoteAddress = (InetSocketAddress) ctx.channel().remoteAddress();
         String remoteIp = remoteAddress.getAddress().getHostAddress();
 
-        int count = connections.computeIfAbsent(remoteIp, ip -> new AtomicInteger())
-            .incrementAndGet();
+        int count = connections.merge(remoteIp, 1, Integer::sum);
         if (count > maxConnectionsPerIp) {
             ctx.channel().close();
         }
@@ -74,12 +74,13 @@ public class ConnectionPerIpLimitUpstreamHandler extends ChannelInboundHandlerAd
             InetSocketAddress remoteAddress = (InetSocketAddress) ctx.channel().remoteAddress();
             String remoteIp = remoteAddress.getAddress().getHostAddress();
             
-            AtomicInteger atomicCount = connections.get(remoteIp);
-            if (atomicCount != null) {
-                atomicCount.decrementAndGet();
-            }              
-            
+            connections.computeIfPresent(remoteIp, (ip, count) -> count > 1 ? count - 1 : null);
         }
         super.channelInactive(ctx);
+    }
+
+    @VisibleForTesting
+    int trackedIpCount() {
+        return connections.size();
     }
 }
