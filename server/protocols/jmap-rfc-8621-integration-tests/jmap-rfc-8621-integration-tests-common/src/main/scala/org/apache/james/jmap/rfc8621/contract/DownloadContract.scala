@@ -41,6 +41,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers
 import org.hamcrest.Matchers.{containsString, equalTo}
 import org.junit.jupiter.api.{BeforeEach, Test}
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 object DownloadContract {
   val accountId = "29883977c13473ae7cb7678ef767cbfbaffc8a44a6e463d971d23a65c1dc4af6"
@@ -383,6 +385,50 @@ trait DownloadContract {
       .header("Content-Disposition", "attachment")
       .header("X-Content-Type-Options", "nosniff")
       .header("Content-Security-Policy", "sandbox")
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = Array(",text/html", "text/plain,text/html", "text/plain, text/html;charset=utf-8", "application/rss+xml"))
+  def downloadShouldNotRenderInlineTypesNotKnownToBePassive(contentType: String, server: GuiceJamesServer): Unit = {
+    val path = MailboxPath.inbox(BOB)
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(path)
+    val messageId: MessageId = server.getProbe(classOf[MailboxProbeImpl])
+      .appendMessage(BOB.asString, path, AppendCommand.from(
+        ClassLoaderUtils.getSystemResourceAsSharedStream("eml/multipart_simple.eml")))
+      .getMessageId
+
+    `given`
+      .basePath("")
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .queryParam("type", contentType)
+    .when
+      .get(s"/download/$ACCOUNT_ID/${messageId.serialize()}_3")
+    .`then`
+      .statusCode(SC_OK)
+      .header("Content-Disposition", "attachment")
+  }
+
+  @Test
+  def downloadShouldRenderInlinePassiveTypesWithACommaInAQuotedParameter(server: GuiceJamesServer): Unit = {
+    val path = MailboxPath.inbox(BOB)
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(path)
+    val messageId: MessageId = server.getProbe(classOf[MailboxProbeImpl])
+      .appendMessage(BOB.asString, path, AppendCommand.from(
+        ClassLoaderUtils.getSystemResourceAsSharedStream("eml/multipart_simple.eml")))
+      .getMessageId
+
+    val contentDisposition = `given`
+      .basePath("")
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .queryParam("type", "application/pdf; name=\"Scan 1,2.pdf\"")
+    .when
+      .get(s"/download/$ACCOUNT_ID/${messageId.serialize()}_3")
+    .`then`
+      .statusCode(SC_OK)
+      .extract()
+      .header("Content-Disposition")
+
+    assertThat(contentDisposition).isNullOrEmpty()
   }
 
   @Test

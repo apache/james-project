@@ -66,6 +66,7 @@ import reactor.core.scala.publisher.{SFlux, SMono}
 import reactor.core.scheduler.Schedulers
 import reactor.netty.http.server.{HttpServerRequest, HttpServerResponse}
 
+import scala.annotation.tailrec
 import scala.jdk.CollectionConverters._
 import scala.util.{Failure, Success, Try}
 
@@ -74,19 +75,65 @@ object DownloadRoutes {
 
   val BUFFER_SIZE: Int = 16 * 1024
 
-  // Media types a browser renders as an active document able to run scripts
-  private val ACTIVE_MIME_TYPES: Set[String] = Set(
-    "text/html",
-    "application/xhtml+xml",
-    "image/svg+xml",
-    "text/xml",
-    "application/xml",
-    "text/xsl")
+  // Media types a browser renders passively: neither as a document able to run scripts, nor as an XML document
+  private val PASSIVE_MIME_TYPES: Set[String] = Set(
+    "text/plain",
+    "text/csv",
+    "text/calendar",
+    "text/vcard",
+    "text/markdown",
+    "message/rfc822",
+    "application/pdf",
+    "application/json",
+    "application/octet-stream",
+    "image/png",
+    "image/jpeg",
+    "image/jpg",
+    "image/pjpeg",
+    "image/tiff",
+    "image/heic",
+    "image/heif",
+    "image/gif",
+    "image/webp",
+    "image/bmp",
+    "image/avif",
+    "image/apng",
+    "image/x-icon",
+    "image/vnd.microsoft.icon")
+  private val PASSIVE_TOP_LEVEL_TYPES: Set[String] = Set("audio", "video")
+  private val TOKEN: String = "[!#$%&'*+.^_`|~0-9a-z-]+"
+  private val MIME_TYPE_ESSENCE = s"($TOKEN)/($TOKEN)".r
 
+  // Browsers split a Content-Type on commas and use the last media type that parses (WHATWG Fetch "extract a MIME type"):
+  // only a single well formed media type known to be rendered passively can be served inline
   def isActiveContent(contentType: String): Boolean =
-    contentType.split(';').headOption
+    containsSeveralMediaTypes(contentType) || !contentType.split(';').headOption
       .map(_.trim.toLowerCase(Locale.US))
-      .exists(ACTIVE_MIME_TYPES.contains)
+      .exists(isPassiveMimeType)
+
+  // A comma outside of a quoted-string separates media types, as when browsers split the header value
+  private def containsSeveralMediaTypes(contentType: String): Boolean = {
+    @tailrec
+    def loop(index: Int, quoted: Boolean): Boolean =
+      if (index >= contentType.length) {
+        false
+      } else {
+        contentType.charAt(index) match {
+          case '\\' if quoted => loop(index + 2, quoted)
+          case '"' => loop(index + 1, !quoted)
+          case ',' if !quoted => true
+          case _ => loop(index + 1, quoted)
+        }
+      }
+
+    loop(0, quoted = false)
+  }
+
+  private def isPassiveMimeType(essence: String): Boolean = essence match {
+    case MIME_TYPE_ESSENCE(topLevelType, subType) =>
+      PASSIVE_MIME_TYPES.contains(essence) || (PASSIVE_TOP_LEVEL_TYPES.contains(topLevelType) && !subType.endsWith("+xml"))
+    case _ => false
+  }
 }
 
 sealed trait BlobResolutionResult {
