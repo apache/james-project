@@ -476,6 +476,15 @@ public abstract class AbstractMailboxProcessor<R extends ImapRequest> extends Ab
         return getSelectedMailboxReactive(session, Mono.error(() -> new MailboxException("Session not in SELECTED state")));
     }
 
+    /**
+     * A delegated session acts on behalf of another user (SASL authorization identity).
+     */
+    protected static boolean isDelegated(MailboxSession mailboxSession) {
+        return mailboxSession.getLoggedInUser()
+            .map(loggedInUser -> !loggedInUser.equals(mailboxSession.getUser()))
+            .orElse(false);
+    }
+
     protected static Optional<MailboxId> selectedMailboxId(ImapSession session) {
         return Optional.ofNullable(session.getSelected())
             .map(SelectedMailbox::getMailboxId);
