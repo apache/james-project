@@ -32,8 +32,6 @@ import io.netty.channel.ChannelHandlerContext;
 
 
 public interface ProtocolMDCContextFactory {
-    boolean ADD_HOST_TO_MDC = Boolean.parseBoolean(System.getProperty("james.protocols.mdc.hostname", "true"));
-
     class Standard implements ProtocolMDCContextFactory {
         @Override
         public MDCBuilder onBound(Protocol protocol, ChannelHandlerContext ctx) {
@@ -51,14 +49,10 @@ public interface ProtocolMDCContextFactory {
     MDCBuilder withContext(ProtocolSession protocolSession);
 
     static MDCBuilder mdcContext(Protocol protocol, ChannelHandlerContext ctx) {
-        MDCBuilder mdc = MDCBuilder.create()
+        // Only the remote IP: resolving its name would block the connection handling
+        return MDCBuilder.create()
             .addToContext(MDCBuilder.PROTOCOL, protocol.getName())
             .addToContext(MDCBuilder.IP, retrieveIp(ctx));
-
-        if (ADD_HOST_TO_MDC) {
-            return mdc.addToContext(MDCBuilder.HOST, retrieveHost(ctx));
-        }
-        return mdc;
     }
 
     private static String retrieveIp(ChannelHandlerContext ctx) {
@@ -66,18 +60,6 @@ public interface ProtocolMDCContextFactory {
         if (remoteAddress instanceof InetSocketAddress) {
             InetSocketAddress address = (InetSocketAddress) remoteAddress;
             return address.getAddress().getHostAddress();
-        }
-        if (remoteAddress == null) {
-            return "null";
-        }
-        return remoteAddress.toString();
-    }
-
-    private static String retrieveHost(ChannelHandlerContext ctx) {
-        SocketAddress remoteAddress = ctx.channel().remoteAddress();
-        if (remoteAddress instanceof InetSocketAddress) {
-            InetSocketAddress address = (InetSocketAddress) remoteAddress;
-            return address.getHostName();
         }
         if (remoteAddress == null) {
             return "null";

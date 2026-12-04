@@ -33,13 +33,6 @@ view.email.query.enabled=true
 
 === IMAP / SMTP
 
-We recommend against resolving client connection DNS names. This behaviour can be disabled via a system property within
-`jvm.properties`:
-
-....
-james.protocols.mdc.hostname=false
-....
-
 Concurrent IMAP request count is the critical setting. In `imapServer.xml`:
 
 ....
