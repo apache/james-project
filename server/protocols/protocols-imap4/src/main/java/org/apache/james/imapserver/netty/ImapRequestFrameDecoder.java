@@ -50,6 +50,7 @@ import org.apache.james.imap.api.process.ImapSession;
 import org.apache.james.imap.decode.DecodingException;
 import org.apache.james.imap.decode.ImapDecoder;
 import org.apache.james.imap.decode.ImapRequestLineReader;
+import org.apache.james.imap.message.request.CompressRequest;
 import org.apache.james.imap.message.request.StartTLSRequest;
 import org.apache.james.lifecycle.api.Disposable.LeakAware;
 import org.apache.james.protocols.netty.AllButStartTlsLineBasedChannelHandler;
@@ -61,6 +62,7 @@ import com.google.common.annotations.VisibleForTesting;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
@@ -86,6 +88,7 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
     // Bytes of the command received before it was spooled to a file (eg its earlier literals), see uploadToAFile
     private static final String SPOOLED_FROM_PENDING = "SPOOLED_FROM_PENDING";
     private static final String SUBSCRIPTION = "SUBSCRIPTION";
+    private static final String DEFLATE = "DEFLATE";
     public static final int UNAUTHENTICATE_LITERAL_MAX_SIZE = Optional.ofNullable(System.getProperty("james.imap.unauthenticated.literal.max.size"))
         .map(Integer::parseInt)
         .orElse(8192);
@@ -198,6 +201,10 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
             return;
         }
 
+        if (isCompressInFlight(ctx.channel()) && in.isReadable()) {
+            rejectDataPipelinedAfterCompress(in);
+        }
+
         ChannelInboundHandlerAdapter override = behaviourOverrides.peekFirst();
         if (override != null) {
             // The FRAMER hands a too long line over: see rejectTooLongLine
@@ -248,6 +255,10 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
         Optional<ImapMessage> message = parseImapMessage(ctx, in, attachment, attempt, readerIndex);
         if (message.filter(StartTLSRequest.class::isInstance).isPresent()) {
             checkNoCommandInjection(ctx, in);
+        }
+        Optional<CompressRequest> compress = message.filter(CompressRequest.class::isInstance).map(CompressRequest.class::cast);
+        if (compress.isPresent()) {
+            checkNothingPipelinedAfterCompress(ctx, in, compress.get());
         }
         if (message.isPresent() && in.readableBytes() == readableBytes) {
             // The command ended within `pending`, before reaching `in`. Netty forbids decoding a
@@ -349,6 +360,51 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
             }
             AllButStartTlsLineBasedChannelHandler.markStartTlsInFlight(ctx.channel());
         }
+    }
+
+    /**
+     * RFC 4978 section 3: the bytes following COMPRESS DEFLATE are compressed, the inflater is only installed once the
+     * command is answered. Thus nothing is read until then: the connection is closed when data follows COMPRESS
+     * before its answer, in its segment (whether framed or not) or later.
+     */
+    private void checkNothingPipelinedAfterCompress(ChannelHandlerContext ctx, ByteBuf in, CompressRequest compress) {
+        ImapSession session = ctx.channel().attr(IMAP_SESSION_ATTRIBUTE_KEY).get();
+        if (!compressionCanStart(session, compress)) {
+            // Answered NO or BAD: the session goes on uncompressed
+            return;
+        }
+        if (in.isReadable() || !pending.isEmpty() || framerHoldsData(ctx)) {
+            rejectDataPipelinedAfterCompress(in);
+        }
+        ctx.channel().attr(COMPRESS_IN_FLIGHT_ATTRIBUTE_KEY).set(true);
+    }
+
+    private static boolean compressionCanStart(ImapSession session, CompressRequest compress) {
+        return session != null
+            && session.isCompressionSupported()
+            && !session.isCompressionActive()
+            && (session.getState() == ImapSessionState.AUTHENTICATED || session.getState() == ImapSessionState.SELECTED)
+            && compress.getAlgorithm().equalsIgnoreCase(DEFLATE);
+    }
+
+    private boolean framerHoldsData(ChannelHandlerContext ctx) {
+        return ctx.pipeline().get(FRAMER) instanceof SwitchableLineBasedFrameDecoder framer
+            && framer.holdsData();
+    }
+
+    private void rejectDataPipelinedAfterCompress(ByteBuf in) {
+        commandInjectionDetected = true;
+        pending.clear();
+        in.skipBytes(in.readableBytes());
+        throw new CommandInjectionDetectedException("COMPRESS followed by pipelined data");
+    }
+
+    static boolean isCompressInFlight(Channel channel) {
+        return Boolean.TRUE.equals(channel.attr(COMPRESS_IN_FLIGHT_ATTRIBUTE_KEY).get());
+    }
+
+    static void endCompressInFlight(Channel channel) {
+        channel.attr(COMPRESS_IN_FLIGHT_ATTRIBUTE_KEY).set(false);
     }
 
     /**

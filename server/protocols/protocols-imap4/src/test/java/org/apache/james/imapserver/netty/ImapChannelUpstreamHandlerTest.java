@@ -29,8 +29,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.commons.configuration2.BaseHierarchicalConfiguration;
 import org.apache.james.imap.api.ImapConfiguration;
 import org.apache.james.imap.api.ImapMessage;
+import org.apache.james.imap.api.Tag;
 import org.apache.james.imap.api.process.ImapProcessor;
 import org.apache.james.imap.api.process.ImapSession;
+import org.apache.james.imap.message.request.CompressRequest;
 import org.apache.james.metrics.api.NoopGaugeRegistry;
 import org.apache.james.metrics.tests.RecordingMetricFactory;
 import org.junit.jupiter.api.Test;
@@ -115,5 +117,60 @@ class ImapChannelUpstreamHandlerTest {
         assertThat(channel.pipeline().get(NettyConstants.HEARTBEAT_HANDLER))
             .as("the long command has its heartbeat")
             .isNotNull();
+    }
+
+    @Test
+    void compressRejectedByTheThrottlerShouldNotBlockTheNextCommands() throws Exception {
+        ImapProcessor processor = new ImapProcessor() {
+            @Override
+            public Mono<Void> processReactive(ImapMessage message, Responder responder, ImapSession session) {
+                return Mono.never();
+            }
+
+            @Override
+            public void configure(ImapConfiguration imapConfiguration) {
+            }
+        };
+        ImapChannelUpstreamHandler handler = ImapChannelUpstreamHandler.builder()
+            .hello("* OK test")
+            .processor(processor)
+            .encoder((message, composer) -> { })
+            .compress(true)
+            .authenticationConfiguration(IMAPServer.AuthenticationConfiguration.parse(new BaseHierarchicalConfiguration()))
+            .imapMetrics(new ImapMetrics(new RecordingMetricFactory()))
+            .ignoreIDLEUponProcessing(true)
+            .heartbeatInterval(Duration.ZERO)
+            .reactiveThrottler(new ReactiveThrottler(new NoopGaugeRegistry(), 1, 0))
+            .connectionChecks(ImmutableSet.of())
+            .proxyRequired(false)
+            .imapChannelGroup(new DefaultChannelGroup(GlobalEventExecutor.INSTANCE))
+            .build();
+        EmbeddedChannel busyChannel = channelWith(handler);
+        EmbeddedChannel compressChannel = channelWith(handler);
+        // The only request slot of the server is taken
+        busyChannel.pipeline().fireChannelRead(LONG_COMMAND);
+        busyChannel.runPendingTasks();
+
+        compressChannel.attr(NettyConstants.COMPRESS_IN_FLIGHT_ATTRIBUTE_KEY).set(true);
+        compressChannel.pipeline().fireChannelRead(new CompressRequest(new Tag("c"), "DEFLATE"));
+        compressChannel.runPendingTasks();
+
+        assertThat(ImapRequestFrameDecoder.isCompressInFlight(compressChannel)).isFalse();
+    }
+
+    private static EmbeddedChannel channelWith(ImapChannelUpstreamHandler handler) {
+        EmbeddedChannel channel = new EmbeddedChannel(new ChannelInitializer<Channel>() {
+            @Override
+            protected void initChannel(Channel ch) {
+                ch.pipeline().addLast(NettyConstants.CORE_HANDLER, handler);
+            }
+        }) {
+            @Override
+            protected SocketAddress remoteAddress0() {
+                return new InetSocketAddress("10.1.2.3", 40000);
+            }
+        };
+        channel.runPendingTasks();
+        return channel;
     }
 }

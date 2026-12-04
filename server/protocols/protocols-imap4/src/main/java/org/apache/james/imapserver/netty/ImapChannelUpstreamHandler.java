@@ -52,6 +52,7 @@ import org.apache.james.imap.encode.ImapEncoder;
 import org.apache.james.imap.encode.base.ImapResponseComposerImpl;
 import org.apache.james.imap.main.ResponseEncoder;
 import org.apache.james.imap.message.request.AbstractImapRequest;
+import org.apache.james.imap.message.request.CompressRequest;
 import org.apache.james.imap.message.request.StartTLSRequest;
 import org.apache.james.imap.message.response.ImmutableStatusResponse;
 import org.apache.james.metrics.api.Metric;
@@ -569,6 +570,7 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
                         // its heartbeat and its in-flight handle must not be removed by this cleanup
                         if (signal.isOnComplete() || signal.isOnError()) {
                             afterIDLEUponProcessing(ctx);
+                            endRefusedCompress(ctx, session, message);
                         }
                         disposableAttribute.set(null);
                         waitingMessage = linearalizer.poll();
@@ -597,8 +599,10 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
                 .contextWrite(ReactorUtils.context("imap", mdc(session))), message,
                 runnable -> ctx.channel().eventLoop().execute(runnable))
             // Manage throttling errors
+            .doOnError(e -> endRefusedCompress(ctx, session, message))
             .doOnError(ctx::fireExceptionCaught)
             .doFinally(Throwing.consumer(any -> {
+                endRefusedCompress(ctx, session, message);
                 if (message instanceof Closeable) {
                     ((Closeable) message).close();
                 }
@@ -612,6 +616,24 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
         // the commands following the refused STARTTLS must be processed.
         if (message instanceof StartTLSRequest && !session.supportStartTLS()) {
             AllButStartTlsLineBasedChannelHandler.clearStartTlsInFlight(ctx.channel());
+        }
+    }
+
+    /**
+     * A COMPRESS that ended without starting compression (refused, rejected by the throttler, failed or cancelled):
+     * the session goes on uncompressed. Done before its answer is flushed, so that the next command of the client is
+     * read. When compression starts, the installation of the inflater ends the COMPRESS in flight instead.
+     */
+    private void endRefusedCompress(ChannelHandlerContext ctx, ImapSession session, ImapMessage message) {
+        if (!(message instanceof CompressRequest)
+            || (session instanceof NettyImapSession nettyImapSession && nettyImapSession.isCompressionStarting())) {
+            return;
+        }
+        Channel channel = ctx.channel();
+        if (channel.eventLoop().inEventLoop()) {
+            ImapRequestFrameDecoder.endCompressInFlight(channel);
+        } else {
+            channel.eventLoop().execute(() -> ImapRequestFrameDecoder.endCompressInFlight(channel));
         }
     }
 

@@ -74,6 +74,7 @@ public class NettyImapSession implements ImapSession, NettyConstants {
     private final AtomicReference<SelectedMailbox> selectedMailbox = new AtomicReference<>();
     private volatile boolean needsCommandInjectionDetection;
     private volatile MailboxSession mailboxSession = null;
+    private volatile boolean compressionStarting = false;
 
     public NettyImapSession(Channel channel, Encryption secure, boolean compress, boolean requiredSSL, boolean plainAuthEnabled, SessionId sessionId,
                             Optional<OidcSASLConfiguration> oidcSASLConfiguration) {
@@ -303,6 +304,7 @@ public class NettyImapSession implements ImapSession, NettyConstants {
             return false;
         }
 
+        compressionStarting = true;
         executeSafely(() -> {
             runnable.run();
             ZlibDecoder decoder = new JZlibDecoder(ZlibWrapper.NONE);
@@ -319,6 +321,7 @@ public class NettyImapSession implements ImapSession, NettyConstants {
                 channel.pipeline().addAfter(SSL_HANDLER, ZLIB_DECODER, decoder);
                 channel.pipeline().addAfter(SSL_HANDLER, ZLIB_ENCODER, encoder);
             }
+            ImapRequestFrameDecoder.endCompressInFlight(channel);
         });
 
         return true;
@@ -374,6 +377,13 @@ public class NettyImapSession implements ImapSession, NettyConstants {
             .map(SslHandler.class::cast)
             .map(SslHandler::engine)
             .map(SSLEngine::getSession);
+    }
+
+    /**
+     * Compression was accepted: it is active, or about to be once the inflater is installed.
+     */
+    boolean isCompressionStarting() {
+        return compressionStarting;
     }
 
     @Override

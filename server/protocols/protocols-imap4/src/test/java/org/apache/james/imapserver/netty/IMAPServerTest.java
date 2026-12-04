@@ -36,9 +36,12 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.spy;
 
+import java.io.BufferedReader;
 import java.io.EOFException;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.ByteBuffer;
@@ -46,6 +49,7 @@ import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
 import java.util.Set;
@@ -791,6 +795,82 @@ class IMAPServerTest {
                 .sendCommand("COMPRESS BAD");
 
             assertThat(reply).contains("AAAB BAD COMPRESS failed. Illegal arguments.");
+        }
+
+        @Test
+        void commandsPipelinedAfterCompressShouldNotBeRunAsPlainText() throws Exception {
+            try (Socket socket = new Socket("127.0.0.1", port)) {
+                socket.setSoTimeout(10000);
+                BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+                OutputStream out = socket.getOutputStream();
+                in.readLine();
+                out.write(("a LOGIN " + USER.asString() + " " + USER_PASS + "\r\n").getBytes(StandardCharsets.US_ASCII));
+                out.flush();
+                assertThat(in.readLine()).startsWith("a OK");
+
+                out.write("c0 COMPRESS DEFLATE\r\ni0 NOOP\r\ni1 CAPABILITY\r\n".getBytes(StandardCharsets.US_ASCII));
+                out.flush();
+
+                List<String> lines = new ArrayList<>();
+                String line;
+                while ((line = in.readLine()) != null) {
+                    lines.add(line);
+                }
+                assertThat(lines).noneMatch(l -> l.startsWith("i0 ") || l.startsWith("i1 ") || l.startsWith("* CAPABILITY"));
+            }
+        }
+
+        @Test
+        void loginPipelinedAfterACompressBeforeAuthenticationShouldBeProcessed() throws Exception {
+            try (Socket socket = new Socket("127.0.0.1", port)) {
+                socket.setSoTimeout(10000);
+                BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+                OutputStream out = socket.getOutputStream();
+                in.readLine();
+
+                out.write(("a COMPRESS DEFLATE\r\nb LOGIN " + USER.asString() + " " + USER_PASS + "\r\n").getBytes(StandardCharsets.US_ASCII));
+                out.flush();
+
+                assertThat(in.readLine()).startsWith("a NO");
+                assertThat(in.readLine()).startsWith("b OK");
+            }
+        }
+
+        @Test
+        void commandsPipelinedAfterACompressWithAnUnknownAlgorithmShouldBeProcessed() throws Exception {
+            try (Socket socket = new Socket("127.0.0.1", port)) {
+                socket.setSoTimeout(10000);
+                BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+                OutputStream out = socket.getOutputStream();
+                in.readLine();
+                out.write(("a LOGIN " + USER.asString() + " " + USER_PASS + "\r\n").getBytes(StandardCharsets.US_ASCII));
+                out.flush();
+                assertThat(in.readLine()).startsWith("a OK");
+
+                out.write("c0 COMPRESS FOO\r\ni0 NOOP\r\n".getBytes(StandardCharsets.US_ASCII));
+                out.flush();
+
+                assertThat(in.readLine()).startsWith("c0 BAD");
+                assertThat(in.readLine()).startsWith("i0 OK");
+            }
+        }
+
+        @Test
+        void commandsFollowingARefusedCompressShouldBeProcessed() throws Exception {
+            try (Socket socket = new Socket("127.0.0.1", port)) {
+                socket.setSoTimeout(10000);
+                BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+                OutputStream out = socket.getOutputStream();
+                in.readLine();
+
+                out.write("c0 COMPRESS DEFLATE\r\n".getBytes(StandardCharsets.US_ASCII));
+                out.flush();
+                assertThat(in.readLine()).startsWith("c0 NO");
+
+                out.write("i0 NOOP\r\n".getBytes(StandardCharsets.US_ASCII));
+                out.flush();
+                assertThat(in.readLine()).startsWith("i0 OK");
+            }
         }
     }
 
