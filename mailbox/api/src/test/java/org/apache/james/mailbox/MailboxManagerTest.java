@@ -1003,6 +1003,62 @@ public abstract class MailboxManagerTest<T extends MailboxManager> {
             assertThatThrownBy(() -> mailboxManager.updateAnnotations(inbox, session, builder.build()))
                 .isInstanceOf(MailboxException.class);
         }
+
+        @Test
+        void updateAnnotationsShouldNotStoreAnyEntryWhenOneIsTooBig() throws Exception {
+            assumeTrue(mailboxManager.hasCapability(MailboxCapabilities.Annotation));
+            session = mailboxManager.createSystemSession(USER_2);
+            MailboxPath inbox = MailboxPath.inbox(session);
+            mailboxManager.createMailbox(inbox, session);
+
+            assertThatThrownBy(() -> mailboxManager.updateAnnotations(inbox, session, ImmutableList.of(
+                    MailboxAnnotation.newInstance(new MailboxAnnotationKey("/private/comment1"), "AnyValue"),
+                    MailboxAnnotation.newInstance(new MailboxAnnotationKey("/private/comment2"), "The limitation of data is less than 30"))))
+                .isInstanceOf(AnnotationException.class);
+
+            assertThat(mailboxManager.getAllAnnotations(inbox, session)).isEmpty();
+        }
+
+        @Test
+        void updateAnnotationsShouldNotStoreAnyEntryWhenTheyAreTooMany() throws Exception {
+            assumeTrue(mailboxManager.hasCapability(MailboxCapabilities.Annotation));
+            session = mailboxManager.createSystemSession(USER_2);
+            MailboxPath inbox = MailboxPath.inbox(session);
+            mailboxManager.createMailbox(inbox, session);
+            mailboxManager.updateAnnotations(inbox, session, ImmutableList.of(
+                MailboxAnnotation.newInstance(new MailboxAnnotationKey("/private/comment1"), "AnyValue")));
+
+            assertThatThrownBy(() -> mailboxManager.updateAnnotations(inbox, session, ImmutableList.of(
+                    MailboxAnnotation.newInstance(new MailboxAnnotationKey("/private/comment1"), "UpdatedValue"),
+                    MailboxAnnotation.newInstance(new MailboxAnnotationKey("/private/comment2"), "AnyValue"),
+                    MailboxAnnotation.newInstance(new MailboxAnnotationKey("/private/comment3"), "AnyValue"),
+                    MailboxAnnotation.newInstance(new MailboxAnnotationKey("/private/comment4"), "AnyValue"))))
+                .isInstanceOf(AnnotationException.class);
+
+            assertThat(mailboxManager.getAllAnnotations(inbox, session))
+                .containsOnly(MailboxAnnotation.newInstance(new MailboxAnnotationKey("/private/comment1"), "AnyValue"));
+        }
+
+        @Test
+        void updateAnnotationsShouldCountTheEntriesOnceTheWholeCommandIsApplied() throws Exception {
+            assumeTrue(mailboxManager.hasCapability(MailboxCapabilities.Annotation));
+            session = mailboxManager.createSystemSession(USER_2);
+            MailboxPath inbox = MailboxPath.inbox(session);
+            mailboxManager.createMailbox(inbox, session);
+            mailboxManager.updateAnnotations(inbox, session, ImmutableList.of(
+                MailboxAnnotation.newInstance(new MailboxAnnotationKey("/private/comment1"), "AnyValue"),
+                MailboxAnnotation.newInstance(new MailboxAnnotationKey("/private/comment2"), "AnyValue"),
+                MailboxAnnotation.newInstance(new MailboxAnnotationKey("/private/comment3"), "AnyValue")));
+
+            mailboxManager.updateAnnotations(inbox, session, ImmutableList.of(
+                MailboxAnnotation.newInstance(new MailboxAnnotationKey("/private/comment4"), "AnyValue"),
+                MailboxAnnotation.nil(new MailboxAnnotationKey("/private/comment1"))));
+
+            assertThat(mailboxManager.getAllAnnotations(inbox, session))
+                .extracting(MailboxAnnotation::getKey)
+                .containsOnly(new MailboxAnnotationKey("/private/comment2"), new MailboxAnnotationKey("/private/comment3"),
+                    new MailboxAnnotationKey("/private/comment4"));
+        }
     }
 
     @Nested
