@@ -30,7 +30,7 @@ import org.apache.james.jmap.mail.{InvalidPatchException, InvalidPropertyExcepti
 import org.apache.james.jmap.method.MailboxSetUpdatePerformer.{MailboxUpdateFailure, MailboxUpdateResult, MailboxUpdateResults, MailboxUpdateSuccess}
 import org.apache.james.mailbox.MailboxManager.{MailboxSearchFetchType, RenameOption}
 import org.apache.james.mailbox.MailboxSession.isPrimaryAccount
-import org.apache.james.mailbox.exception.{DifferentDomainException, InsufficientRightsException, MailboxExistsException, MailboxNameException, MailboxNotFoundException}
+import org.apache.james.mailbox.exception.{DifferentDomainException, InsufficientRightsException, MailboxExistsException, MailboxNameException, MailboxNotFoundException, OverQuotaException}
 import org.apache.james.mailbox.model.search.{MailboxQuery, PrefixedWildcard}
 import org.apache.james.mailbox.model.{MailboxACL, MailboxId, MailboxPath}
 import org.apache.james.mailbox.{MailboxManager, MailboxSession, MessageManager, Role, SubscriptionManager}
@@ -64,6 +64,9 @@ object MailboxSetUpdatePerformer {
       case e: MailboxNotFoundException =>
         LOGGER.info("Can't update mailbox: Mailbox not found: {}", e.getMessage)
         SetError.notFound(SetErrorDescription(e.getMessage))
+      case e: OverQuotaException =>
+        LOGGER.info("Mailbox/set update failed because of the destination quota: {}", e.getMessage)
+        SetError.overQuota(SetErrorDescription(e.getMessage))
       case e: MailboxNameException =>
         LOGGER.info("Invalid mailbox name: {}", e.getMessage)
         SetError.invalidArguments(SetErrorDescription(e.getMessage), filter(Properties("name", "parentId")))

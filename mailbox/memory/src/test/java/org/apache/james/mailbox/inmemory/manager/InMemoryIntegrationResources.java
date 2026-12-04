@@ -23,6 +23,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 import org.apache.james.events.EventBus;
 import org.apache.james.events.EventBusTestFixture;
@@ -177,6 +178,8 @@ public class InMemoryIntegrationResources implements IntegrationResources<StoreM
         interface FinalStage {
             FinalStage updatableClock(UpdatableTickingClock updatableTickingClock);
 
+            FinalStage currentQuotaManagerDecorator(UnaryOperator<InMemoryCurrentQuotaManager> decorator);
+
             InMemoryIntegrationResources build();
         }
     }
@@ -210,6 +213,7 @@ public class InMemoryIntegrationResources implements IntegrationResources<StoreM
         private Optional<Integer> limitAnnotationSize;
         private Optional<MessageParserImpl> messageParser;
         private Optional<UpdatableTickingClock> updatableTickingClock;
+        private UnaryOperator<InMemoryCurrentQuotaManager> currentQuotaManagerDecorator;
         private Optional<Function<MailboxManagerSearchIndexStage, MessageSearchIndex>> searchIndexFactory;
         private ImmutableSet.Builder<Function<MailboxManagerPreInstanciationStage, PreDeletionHook>> preDeletionHooksFactories;
         private ImmutableList.Builder<EventListener.GroupEventListener> listenersToBeRegistered;
@@ -224,6 +228,7 @@ public class InMemoryIntegrationResources implements IntegrationResources<StoreM
             this.messageParser = Optional.empty();
             this.quotaManager = Optional.empty();
             this.updatableTickingClock = Optional.empty();
+            this.currentQuotaManagerDecorator = UnaryOperator.identity();
             this.preDeletionHooksFactories = ImmutableSet.builder();
             this.listenersToBeRegistered = ImmutableList.builder();
         }
@@ -294,6 +299,12 @@ public class InMemoryIntegrationResources implements IntegrationResources<StoreM
         }
 
         @Override
+        public Stages.FinalStage currentQuotaManagerDecorator(UnaryOperator<InMemoryCurrentQuotaManager> decorator) {
+            this.currentQuotaManagerDecorator = decorator;
+            return this;
+        }
+
+        @Override
         public InMemoryIntegrationResources build() {
             Preconditions.checkState(authenticator.isPresent());
             Preconditions.checkState(authorizator.isPresent());
@@ -318,10 +329,10 @@ public class InMemoryIntegrationResources implements IntegrationResources<StoreM
             InMemoryPerUserMaxQuotaManager maxQuotaManager = new InMemoryPerUserMaxQuotaManager();
             DefaultUserQuotaRootResolver quotaRootResolver = new DefaultUserQuotaRootResolver(sessionProvider, mailboxSessionMapperFactory);
             CurrentQuotaCalculator currentQuotaCalculator = new CurrentQuotaCalculator(mailboxSessionMapperFactory, quotaRootResolver);
-            InMemoryCurrentQuotaManager currentQuotaManager = new InMemoryCurrentQuotaManager(currentQuotaCalculator, sessionProvider);
+            InMemoryCurrentQuotaManager currentQuotaManager = currentQuotaManagerDecorator.apply(new InMemoryCurrentQuotaManager(currentQuotaCalculator, sessionProvider));
             QuotaManager quotaManager = this.quotaManager.get().apply(new BaseQuotaComponentsStage(maxQuotaManager, currentQuotaManager));
             ListeningCurrentQuotaUpdater listeningCurrentQuotaUpdater = new ListeningCurrentQuotaUpdater(currentQuotaManager, quotaRootResolver, eventBus, quotaManager);
-            QuotaComponents quotaComponents = new QuotaComponents(maxQuotaManager, quotaManager, quotaRootResolver);
+            QuotaComponents quotaComponents = new QuotaComponents(maxQuotaManager, quotaManager, quotaRootResolver, currentQuotaManager);
 
             InMemoryMessageId.Factory messageIdFactory = new InMemoryMessageId.Factory();
             ThreadIdGuessingAlgorithm threadIdGuessingAlgorithm = new NaiveThreadIdGuessingAlgorithm();
