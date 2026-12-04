@@ -222,3 +222,7 @@ S: m17 NO \[METADATA NOPRIVATE\] SETMETADATA failed. Server annotations are not 
 
 C: m18 SETMETADATA "" (/shared/comment "server")
 S: m18 NO SETMETADATA failed. Server annotations are not supported.
+
+# RFC 5464 section 5: no METADATA response when MAXSIZE omits every entry
+C: m19 GETMETADATA "mailboxTest" (MAXSIZE 1) (/private/comment)
+S: m19 OK \[METADATA LONGENTRIES 12\] GETMETADATA completed.
