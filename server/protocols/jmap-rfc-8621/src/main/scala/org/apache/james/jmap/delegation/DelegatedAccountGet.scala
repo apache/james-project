@@ -25,7 +25,7 @@ import org.apache.james.jmap.core.{AccountId, Properties}
 import org.apache.james.jmap.method.{GetRequest, WithAccountId}
 
 object DelegatedAccountGet {
-  val allProperties: Properties = Properties("id", "username")
+  val allProperties: Properties = Properties("id", "username", "sendAs")
   val idProperty: Properties = Properties("id")
 
   def propertiesFiltered(requestedProperties: Properties): Properties = idProperty ++ requestedProperties

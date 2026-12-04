@@ -26,7 +26,7 @@ import org.apache.james.jmap.core.SetError
 import org.apache.james.jmap.core.SetError.SetErrorDescription
 import org.apache.james.jmap.delegation.{DelegateSetRequest, DelegationId, UnparsedDelegateId}
 import org.apache.james.jmap.method.DelegateSetDeletePerformer.{DelegateDeletionFailure, DelegateDeletionResult, DelegateDeletionResults, DelegateDeletionSuccess}
-import org.apache.james.mailbox.MailboxSession
+import org.apache.james.mailbox.{DelegatedSendAs, MailboxSession}
 import org.apache.james.user.api.DelegationStore
 import org.apache.james.util.{AuditTrail, ReactorUtils}
 import org.slf4j.LoggerFactory
@@ -64,7 +64,7 @@ object DelegateSetDeletePerformer {
   }
 }
 
-class DelegateSetDeletePerformer @Inject()(delegationStore: DelegationStore) {
+class DelegateSetDeletePerformer @Inject()(delegationStore: DelegationStore, delegatedSendAs: DelegatedSendAs) {
   def delete(request: DelegateSetRequest, mailboxSession: MailboxSession): SMono[DelegateDeletionResults] =
     SFlux.fromIterable(request.destroy.getOrElse(Seq()).toSet)
       .flatMap(unparsedId => delete(unparsedId, mailboxSession.getUser)
@@ -79,7 +79,9 @@ class DelegateSetDeletePerformer @Inject()(delegationStore: DelegationStore) {
         id => SFlux(delegationStore.authorizedUsers(baseUser))
           .filter(authorizedUser => DelegationId.from(baseUser, authorizedUser).equals(id))
           .next()
-          .flatMap(authorizedUser => SMono(delegationStore.removeAuthorizedUser(baseUser, authorizedUser))
+          // The restriction is lifted first: a failure leaves the delegation, which can be destroyed again
+          .flatMap(authorizedUser => SMono(delegatedSendAs.setSendAs(baseUser, authorizedUser, true))
+            .`then`(SMono(delegationStore.removeAuthorizedUser(baseUser, authorizedUser)))
             .`then`(SMono(ReactorUtils.logAsMono(() => AuditTrail.entry
               .username(() => baseUser.asString())
               .protocol("JMAP")

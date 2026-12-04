@@ -40,6 +40,8 @@
         <smtpGreeting>${env:JAMES_SMTP_MESSAGE}</smtpGreeting>
         <handlerchain>
             <handler class="org.apache.james.smtpserver.fastfail.ValidRcptHandler"/>
+            <!-- Discloses a delegatee restricted to sending on behalf of the delegator in the Sender header field -->
+            <handler class="org.apache.james.smtpserver.DelegatedSenderHook"/>
             <handler class="org.apache.james.smtpserver.CoreCmdHandlerLoader"/>
         </handlerchain>
     </smtpserver>
@@ -63,6 +65,8 @@
         <smtpGreeting>${env:JAMES_SMTP_MESSAGE}</smtpGreeting>
         <handlerchain>
             <handler class="org.apache.james.smtpserver.fastfail.ValidRcptHandler"/>
+            <!-- Discloses a delegatee restricted to sending on behalf of the delegator in the Sender header field -->
+            <handler class="org.apache.james.smtpserver.DelegatedSenderHook"/>
             <handler class="org.apache.james.smtpserver.CoreCmdHandlerLoader"/>
         </handlerchain>
     </smtpserver>
@@ -86,6 +90,8 @@
         <smtpGreeting>${env:JAMES_SMTP_MESSAGE}</smtpGreeting>
         <handlerchain>
             <handler class="org.apache.james.smtpserver.fastfail.ValidRcptHandler"/>
+            <!-- Discloses a delegatee restricted to sending on behalf of the delegator in the Sender header field -->
+            <handler class="org.apache.james.smtpserver.DelegatedSenderHook"/>
             <handler class="org.apache.james.smtpserver.CoreCmdHandlerLoader"/>
         </handlerchain>
     </smtpserver>

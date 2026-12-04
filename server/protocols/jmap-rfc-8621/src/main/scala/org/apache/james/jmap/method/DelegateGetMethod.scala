@@ -28,7 +28,7 @@ import org.apache.james.jmap.core.{ErrorCode, Invocation, JmapRfc8621Configurati
 import org.apache.james.jmap.delegation.{Delegate, DelegateGet, DelegateGetRequest, DelegateGetResult, DelegationId, ForbiddenAccountManagementException}
 import org.apache.james.jmap.json.DelegationSerializer
 import org.apache.james.jmap.routes.SessionSupplier
-import org.apache.james.mailbox.MailboxSession
+import org.apache.james.mailbox.{DelegatedSendAs, MailboxSession}
 import org.apache.james.metrics.api.MetricFactory
 import org.apache.james.user.api.DelegationStore
 import org.reactivestreams.Publisher
@@ -42,7 +42,8 @@ class DelegateGetMethod @Inject()(val metricFactory: MetricFactory,
                                   val configuration: JmapRfc8621Configuration,
                                   val sessionSupplier: SessionSupplier,
                                   val sessionTranslator: SessionTranslator,
-                                  val delegationStore: DelegationStore) extends MethodRequiringAccountId[DelegateGetRequest] {
+                                  val delegationStore: DelegationStore,
+                                  val delegatedSendAs: DelegatedSendAs) extends MethodRequiringAccountId[DelegateGetRequest] {
 
   override val methodName: MethodName = MethodName("Delegate/get")
   override val requiredCapabilities: Set[CapabilityIdentifier] = Set(JMAP_CORE, JAMES_DELEGATION)
@@ -74,7 +75,8 @@ class DelegateGetMethod @Inject()(val metricFactory: MetricFactory,
 
   private def getAuthorizedUser(baseUser: Username, request: DelegateGetRequest): SMono[DelegateGetResult] =
     SFlux(delegationStore.authorizedUsers(baseUser))
-      .map(authorizedUser => Delegate(DelegationId.from(baseUser, authorizedUser), authorizedUser))
+      .concatMap(authorizedUser => SMono(delegatedSendAs.canSendAs(baseUser, authorizedUser))
+        .map(sendAs => Delegate(DelegationId.from(baseUser, authorizedUser), authorizedUser, Boolean.unbox(sendAs))))
       .collectSeq()
       .map(delegates => DelegateGetResult.from(delegates, request.ids.map(_.value.map(_.id).toSet)))
 

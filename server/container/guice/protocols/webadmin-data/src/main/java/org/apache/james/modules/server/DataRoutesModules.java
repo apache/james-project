@@ -19,6 +19,7 @@
 
 package org.apache.james.modules.server;
 
+import org.apache.james.mailbox.DelegatedSendAs;
 import org.apache.james.server.task.json.dto.AdditionalInformationDTO;
 import org.apache.james.server.task.json.dto.AdditionalInformationDTOModule;
 import org.apache.james.server.task.json.dto.TaskDTO;
@@ -56,6 +57,7 @@ import org.apache.james.webadmin.utils.JsonTransformerModule;
 import com.google.inject.AbstractModule;
 import com.google.inject.multibindings.MapBinder;
 import com.google.inject.multibindings.Multibinder;
+import com.google.inject.multibindings.OptionalBinder;
 import com.google.inject.multibindings.ProvidesIntoSet;
 import com.google.inject.name.Named;
 
@@ -63,6 +65,9 @@ public class DataRoutesModules extends AbstractModule {
 
     @Override
     protected void configure() {
+        // Bound by the mailbox modules, absent from the servers without mailboxes
+        OptionalBinder.newOptionalBinder(binder(), DelegatedSendAs.class);
+
         Multibinder<Routes> routesMultibinder = Multibinder.newSetBinder(binder(), Routes.class);
         routesMultibinder.addBinding().to(AddressMappingRoutes.class);
         routesMultibinder.addBinding().to(AliasRoutes.class);
