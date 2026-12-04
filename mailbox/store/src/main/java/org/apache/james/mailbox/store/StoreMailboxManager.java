@@ -479,6 +479,10 @@ public class StoreMailboxManager implements MailboxManager {
             .next();
     }
 
+    /**
+     * The child gets the entries of its parent as they are stored, including anyone, authenticated or cross-domain
+     * entries written before these grants were restricted.
+     */
     private Mono<Void> inheritRightsReactive(MailboxSession mailboxSession, MailboxPath path) {
         return nearestExistingParent(mailboxSession, path)
             .flatMap(parent -> Mono.from(listRightsReactive(parent, mailboxSession)))
@@ -1181,6 +1185,11 @@ public class StoreMailboxManager implements MailboxManager {
     @Override
     public void applyRightsCommand(MailboxId mailboxId, MailboxACL.ACLCommand mailboxACLCommand, MailboxSession session) throws MailboxException {
         storeRightManager.applyRightsCommand(mailboxId, mailboxACLCommand, session);
+    }
+
+    @Override
+    public void restoreRights(MailboxId mailboxId, MailboxACL.ACLCommand mailboxACLCommand, MailboxSession session) throws MailboxException {
+        storeRightManager.restoreRights(mailboxId, mailboxACLCommand, session);
     }
 
     @Override
