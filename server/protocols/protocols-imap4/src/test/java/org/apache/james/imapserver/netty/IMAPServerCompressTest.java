@@ -28,8 +28,10 @@ import java.io.OutputStream;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
+import java.util.zip.Deflater;
 
 import jakarta.mail.FetchProfile;
 import jakarta.mail.Session;
@@ -43,6 +45,12 @@ import org.eclipse.angus.mail.imap.IMAPFolder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.handler.codec.compression.JdkZlibDecoder;
+import io.netty.handler.codec.compression.ZlibWrapper;
 
 
 @SuppressWarnings("checkstyle:membername")
@@ -178,5 +186,33 @@ class IMAPServerCompressTest extends AbstractIMAPServerTest {
             out.flush();
             assertThat(in.readLine()).startsWith("i0 OK");
         }
+    }
+
+    @Test
+    void compressDeflateShouldInflateLargeReadsInBoundedChunks() {
+        // As NettyImapSession#startCompression builds it
+        EmbeddedChannel channel = new EmbeddedChannel(new JdkZlibDecoder(ZlibWrapper.NONE));
+        byte[] plain = new byte[1024 * 1024];
+        Arrays.fill(plain, (byte) ' ');
+        Deflater deflater = new Deflater(Deflater.BEST_COMPRESSION, true);
+        deflater.setInput(plain);
+        byte[] compressed = new byte[8192];
+        int length = deflater.deflate(compressed, 0, compressed.length, Deflater.SYNC_FLUSH);
+        deflater.end();
+
+        channel.writeInbound(Unpooled.wrappedBuffer(compressed, 0, length));
+
+        long total = 0;
+        ByteBuf chunk;
+        while ((chunk = channel.readInbound()) != null) {
+            try {
+                assertThat(chunk.readableBytes()).isLessThanOrEqualTo(64 * 1024);
+                total += chunk.readableBytes();
+            } finally {
+                chunk.release();
+            }
+        }
+        assertThat(total).isEqualTo(plain.length);
+        channel.finishAndReleaseAll();
     }
 }
