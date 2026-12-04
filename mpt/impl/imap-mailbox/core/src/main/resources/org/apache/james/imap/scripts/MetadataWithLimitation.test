@@ -27,7 +27,7 @@ C: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 C: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 C: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 C: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaEnd)
-S: a1 NO SETMETADATA annotation too big.
+S: a1 NO \[METADATA MAXSIZE 1024\] SETMETADATA annotation too big.
 
 C: a2 SETMETADATA INBOX (/private/comment1 "Comment" /private/comment2 "Comment" /private/comment3 "Comment" /private/comment4 "Comment" /private/comment5 "Comment" /private/comment6 "Comment" /private/comment7 "Comment" /private/comment8 "Comment" /private/comment9 "Comment" /private/comment10 "Comment")
 S: a2 OK SETMETADATA completed.
@@ -39,7 +39,7 @@ C: a3 SETMETADATA TRASK (/private/comment "My comment")
 S: a3 OK SETMETADATA completed.
 
 C: a4 SETMETADATA INBOX (/private/comment "My comment")
-S: a4 NO SETMETADATA too many annotations.
+S: a4 NO \[METADATA TOOMANY\] SETMETADATA too many annotations.
 
 C: a5 SETMETADATA INBOX (/private/comment1 "My comment")
 S: a5 OK SETMETADATA completed.
