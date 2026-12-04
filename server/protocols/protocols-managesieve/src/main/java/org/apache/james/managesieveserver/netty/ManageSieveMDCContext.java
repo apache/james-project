@@ -45,10 +45,8 @@ public class ManageSieveMDCContext {
         Optional<ProxyInformation> proxyInformation = Optional.ofNullable(ctx.channel().attr(NettyConstants.PROXY_INFO).get());
         if (proxyInformation.isPresent()) {
             builder.addToContext(MDCBuilder.IP, proxyInformation.get().getSource().getAddress().getHostAddress());
-            builder.addToContext(MDCBuilder.HOST, proxyInformation.get().getSource().getHostName());
         } else {
             builder.addToContext(MDCBuilder.IP, retrieveIp(ctx));
-            builder.addToContext(MDCBuilder.HOST, retrieveHost(ctx));
         }
     }
 
@@ -57,15 +55,6 @@ public class ManageSieveMDCContext {
         if (remoteAddress instanceof InetSocketAddress) {
             InetSocketAddress address = (InetSocketAddress) remoteAddress;
             return address.getAddress().getHostAddress();
-        }
-        return remoteAddress.toString();
-    }
-
-    private static String retrieveHost(ChannelHandlerContext ctx) {
-        SocketAddress remoteAddress = ctx.channel().remoteAddress();
-        if (remoteAddress instanceof InetSocketAddress) {
-            InetSocketAddress address = (InetSocketAddress) remoteAddress;
-            return address.getHostName();
         }
         return remoteAddress.toString();
     }

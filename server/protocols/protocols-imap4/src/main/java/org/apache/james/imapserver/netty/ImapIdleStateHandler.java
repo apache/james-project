@@ -57,8 +57,7 @@ public class ImapIdleStateHandler extends IdleStateHandler implements NettyConst
             ImapSession session = ctx.channel().attr(IMAP_SESSION_ATTRIBUTE_KEY).get();
             InetSocketAddress address = (InetSocketAddress) ctx.channel().remoteAddress();
 
-            LOGGER.info("Logout client {} ({}) because it idled for too long...",
-                address.getHostName(),
+            LOGGER.info("Logout client {} because it idled for too long...",
                 address.getAddress().getHostAddress());
             session.cancelOngoingProcessing();
             // logout the client

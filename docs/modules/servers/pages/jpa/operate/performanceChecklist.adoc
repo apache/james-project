@@ -40,13 +40,6 @@ are latency sensitive. Place the James working directory on a local SSD, and mon
 
 === IMAP / SMTP
 
-We recommend against resolving client connection DNS names. This behaviour can be disabled via a system property
-within xref:{xref-base}/configure/jvm.adoc[jvm.properties]:
-
-....
-james.protocols.mdc.hostname=false
-....
-
 Concurrent IMAP request count is a critical setting. In
 xref:{xref-base}/configure/imap.adoc[imapserver.xml]:
 
