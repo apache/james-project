@@ -1,0 +1,26 @@
+---
+layout: post
+title:  "Apache James JSPF 1.0.6"
+date:   2026-12-02  15:00:00 +0100
+categories: james update
+---
+
+The Apache James developers are pleased to announce the 1.0.6 release of the JSPF library.
+
+Early adopters can [download it][download], any issue can be reported on our issue [tracker][tracker].
+
+Highlights of this release:
+
+ - JDK 11 is now the build target.
+ - Improved RFC 7208 compliance: mechanism and macro edge cases, record selection, explanations and `Received-SPF` header formatting.
+ - More robust DNS resolution and SPF executors: unexpected lookup errors now consistently yield a `temperror`.
+ - Better performance: parsed SPF records are cached, and parsing and macro expansion no longer rely on regexes.
+ - The documentation is migrated to Antora, with a new page on usage.
+
+The full list of changes is available in the [changelog][changelog].
+
+The Apache James PMC would like to thanks all contributors who made this release possible!
+
+[tracker]: https://issues.apache.org/jira/projects/JSPF/issues
+[download]: https://james.apache.org/download.cgi#Apache_jSPF
+[changelog]: https://github.com/apache/james-jspf/blob/master/CHANGELOG.md
