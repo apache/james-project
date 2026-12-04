@@ -133,6 +133,8 @@ public class HumanReadableText {
 
     public static final HumanReadableText NO_CROSS_DOMAIN_RIGHTS = new HumanReadableText("org.apache.james.imap.NO_CROSS_DOMAIN_RIGHTS", "failed. Rights can not be granted across domains.");
 
+    public static final HumanReadableText DELEGATED_SESSION_CANNOT_CHANGE_ACL = new HumanReadableText("org.apache.james.imap.DELEGATED_SESSION_CANNOT_CHANGE_ACL", "failed. A delegated session can not change the rights of a mailbox.");
+
     public static final HumanReadableText DELEGATION_FORBIDDEN = new HumanReadableText("org.apache.james.imap.GENERIC_FAILURE_DURING_PROCESSING", "Delegation is forbidden.");
 
     public static final HumanReadableText GENERIC_FAILURE_DURING_PROCESSING = new HumanReadableText("org.apache.james.imap.GENERIC_FAILURE_DURING_PROCESSING", "processing failed.");
