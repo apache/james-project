@@ -211,7 +211,14 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
             if (rejectTooLongLine(ctx, in)) {
                 return;
             }
-            override.channelRead(ctx, in);
+            // What follows a literal in its segment reaches this decoder unframed: hand one line over. The rest is
+            // decoded right after, as the framer would hand it over: as commands when the handler popped itself
+            // synchronously (eg IDLE DONE), to the same handler otherwise
+            int endOfLine = bytesBeforeLineEnd(in);
+            if (endOfLine < 0) {
+                return;
+            }
+            override.channelRead(ctx, in.readSlice(endOfLine + 1));
             return;
         }
 

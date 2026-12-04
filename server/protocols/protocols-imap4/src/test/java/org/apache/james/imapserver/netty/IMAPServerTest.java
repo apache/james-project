@@ -2689,6 +2689,25 @@ class IMAPServerTest {
         private long countOccurrences(String haystack, String needle) {
             return Pattern.compile(Pattern.quote(needle)).matcher(haystack).results().count();
         }
+
+        @Test
+        void idlePipelinedAfterALiteralShouldOnlyReceiveTheDoneLine() throws Exception {
+            clientConnection.write(ByteBuffer.wrap(String.format("a0 LOGIN %s %s\r\n", USER.asString(), USER_PASS).getBytes(StandardCharsets.UTF_8)));
+            readBytes(clientConnection);
+
+            clientConnection.write(ByteBuffer.wrap(("a2 SELECT INBOX\r\n").getBytes(StandardCharsets.UTF_8)));
+            readStringUntil(clientConnection, s -> s.contains("a2 OK [READ-WRITE] SELECT completed."));
+
+            clientConnection.write(ByteBuffer.wrap(("a3 APPEND nosuch {12+}\r\nSubject: x\r\n\r\n"
+                + "a4 IDLE\r\nDONE\r\n"
+                + "a5 NOOP\r\n").getBytes(StandardCharsets.UTF_8)));
+
+            String responses = String.join("", readStringUntil(clientConnection,
+                s -> s.contains("a5 OK NOOP completed.") || s.contains("a4 BAD")));
+            assertThat(responses)
+                .contains("a4 OK IDLE completed.")
+                .contains("a5 OK NOOP completed.");
+        }
     }
 
     @Nested
