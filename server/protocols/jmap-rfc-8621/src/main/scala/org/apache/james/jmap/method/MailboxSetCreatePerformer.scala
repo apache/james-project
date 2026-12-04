@@ -275,7 +275,9 @@ class MailboxSetCreatePerformer @Inject()(serializer: MailboxSerializer,
 
       val defaultSubscribed = IsSubscribed(true)
       if (mailboxCreationRequest.isSubscribed.getOrElse(defaultSubscribed).value) {
-        subscriptionManager.subscribe(mailboxSession, path)
+        // The mailbox manager creates INBOX whatever the case of the requested name
+        val createdPath = if (path.isInbox) MailboxPath.inbox(mailboxSession) else path
+        subscriptionManager.subscribe(mailboxSession, createdPath)
       }
 
       val quotas = quotaFactory.loadFor(mailboxSession)
