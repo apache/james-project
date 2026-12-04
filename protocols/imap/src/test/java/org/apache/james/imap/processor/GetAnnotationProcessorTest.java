@@ -212,7 +212,8 @@ class GetAnnotationProcessorTest {
             any(ImapCommand.class),
             humanTextCaptor.capture(),
             captorResponsecode.capture());
-        verify(mockResponder, times(2)).respond(captorAnnotationResponse.capture());
+        // Every entry exceeds MAXSIZE: only the tagged OK, no empty METADATA response
+        verify(mockResponder, times(1)).respond(captorAnnotationResponse.capture());
         verifyNoMoreInteractions(mockResponder);
 
         assertThat(humanTextCaptor.getAllValues()).containsOnly(HumanReadableText.COMPLETED);
