@@ -50,6 +50,45 @@ class ConnectionPerIpLimitUpstreamHandlerTest {
     }
 
     @Test
+    void closedConnectionsShouldNotBeTracked() {
+        ConnectionPerIpLimitUpstreamHandler handler = ConnectionPerIpLimitUpstreamHandler.forCount(2).get();
+
+        IntStream.range(0, 100).forEach(i -> {
+            InetSocketAddress remote = new InetSocketAddress("10.0.0." + i, 40000);
+            EmbeddedChannel channel = new EmbeddedChannel() {
+                @Override
+                protected SocketAddress remoteAddress0() {
+                    return remote;
+                }
+            };
+            channel.pipeline().addLast(handler);
+            channel.pipeline().fireChannelActive();
+            channel.close();
+        });
+
+        assertThat(handler.trackedIpCount()).isZero();
+    }
+
+    @Test
+    void limitShouldStillApplyAfterConnectionsWereClosed() {
+        ConnectionPerIpLimitUpstreamHandler handler = ConnectionPerIpLimitUpstreamHandler.forCount(1).get();
+        RemoteChannel first = new RemoteChannel();
+        first.pipeline().addLast(handler);
+        first.pipeline().fireChannelActive();
+        first.close();
+
+        RemoteChannel second = new RemoteChannel();
+        second.pipeline().addLast(handler);
+        second.pipeline().fireChannelActive();
+        RemoteChannel third = new RemoteChannel();
+        third.pipeline().addLast(handler);
+        third.pipeline().fireChannelActive();
+
+        assertThat(second.isOpen()).isTrue();
+        assertThat(third.isOpen()).isFalse();
+    }
+
+    @Test
     void limitShouldApplyToTheFirstConnectionsOpenedAtOnce() throws Exception {
         ExecutorService executor = Executors.newFixedThreadPool(CONNECTION_COUNT);
         try {
