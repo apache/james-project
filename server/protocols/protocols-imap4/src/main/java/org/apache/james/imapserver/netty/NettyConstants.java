@@ -47,5 +47,7 @@ public interface NettyConstants {
     AttributeKey<ImapChannelUpstreamHandler.ImapLinerarizer> LINEARIZER_ATTRIBUTE_KEY = AttributeKey.valueOf("linearizer");
     AttributeKey<Runnable> BACKPRESSURE_CALLBACK = AttributeKey.valueOf("BACKPRESSURE_CALLBACK");
     AttributeKey<Map<String, Object>> FRAME_DECODE_ATTACHMENT_ATTRIBUTE_KEY  = AttributeKey.valueOf("FrameDecoderMap");
+    // Set from the decoding of a COMPRESS command until its answer: bytes read meanwhile are refused
+    AttributeKey<Boolean> COMPRESS_IN_FLIGHT_ATTRIBUTE_KEY = AttributeKey.valueOf("compressInFlight");
 
 }

@@ -22,6 +22,13 @@ package org.apache.james.imapserver.netty;
 import static jakarta.mail.Folder.READ_WRITE;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Properties;
 
 import jakarta.mail.FetchProfile;
@@ -95,5 +102,81 @@ class IMAPServerCompressTest extends AbstractIMAPServerTest {
             .sendCommand("COMPRESS DEFLATE");
 
         assertThat(reply).contains("AAAA NO COMPRESS failed. Command not valid in this state.");
+    }
+
+    @Test
+    void commandsPipelinedAfterCompressShouldNotBeRunAsPlainText() throws Exception {
+        try (Socket socket = new Socket("127.0.0.1", port)) {
+            socket.setSoTimeout(10000);
+            BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+            OutputStream out = socket.getOutputStream();
+            in.readLine();
+            out.write(("a LOGIN " + USER.asString() + " " + USER_PASS + "\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            assertThat(in.readLine()).startsWith("a OK");
+
+            out.write("c0 COMPRESS DEFLATE\r\ni0 NOOP\r\ni1 CAPABILITY\r\n".getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+
+            List<String> lines = new ArrayList<>();
+            String line;
+            while ((line = in.readLine()) != null) {
+                lines.add(line);
+            }
+            assertThat(lines).noneMatch(l -> l.startsWith("i0 ") || l.startsWith("i1 ") || l.startsWith("* CAPABILITY"));
+        }
+    }
+
+    @Test
+    void loginPipelinedAfterACompressBeforeAuthenticationShouldBeProcessed() throws Exception {
+        try (Socket socket = new Socket("127.0.0.1", port)) {
+            socket.setSoTimeout(10000);
+            BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+            OutputStream out = socket.getOutputStream();
+            in.readLine();
+
+            out.write(("a COMPRESS DEFLATE\r\nb LOGIN " + USER.asString() + " " + USER_PASS + "\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+
+            assertThat(in.readLine()).startsWith("a NO");
+            assertThat(in.readLine()).startsWith("b OK");
+        }
+    }
+
+    @Test
+    void commandsPipelinedAfterACompressWithAnUnknownAlgorithmShouldBeProcessed() throws Exception {
+        try (Socket socket = new Socket("127.0.0.1", port)) {
+            socket.setSoTimeout(10000);
+            BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+            OutputStream out = socket.getOutputStream();
+            in.readLine();
+            out.write(("a LOGIN " + USER.asString() + " " + USER_PASS + "\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            assertThat(in.readLine()).startsWith("a OK");
+
+            out.write("c0 COMPRESS FOO\r\ni0 NOOP\r\n".getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+
+            assertThat(in.readLine()).startsWith("c0 BAD");
+            assertThat(in.readLine()).startsWith("i0 OK");
+        }
+    }
+
+    @Test
+    void commandsFollowingARefusedCompressShouldBeProcessed() throws Exception {
+        try (Socket socket = new Socket("127.0.0.1", port)) {
+            socket.setSoTimeout(10000);
+            BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+            OutputStream out = socket.getOutputStream();
+            in.readLine();
+
+            out.write("c0 COMPRESS DEFLATE\r\n".getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            assertThat(in.readLine()).startsWith("c0 NO");
+
+            out.write("i0 NOOP\r\n".getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            assertThat(in.readLine()).startsWith("i0 OK");
+        }
     }
 }
