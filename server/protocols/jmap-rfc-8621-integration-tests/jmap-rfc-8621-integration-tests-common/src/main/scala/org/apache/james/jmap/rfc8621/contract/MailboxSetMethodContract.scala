@@ -52,6 +52,8 @@ import org.assertj.core.api.{Assertions, SoftAssertions, ThrowingConsumer}
 import org.awaitility.Awaitility
 import org.hamcrest.Matchers.{equalTo, hasEntry, hasKey, hasSize, not, notNullValue}
 import org.junit.jupiter.api.{BeforeEach, RepeatedTest, Tag, Test}
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import reactor.core.scala.publisher.{SFlux, SMono}
 import reactor.core.scheduler.Schedulers
 import reactor.netty.http.client.HttpClient
@@ -1543,6 +1545,202 @@ trait MailboxSetMethodContract {
          |		}, "c1"]
          |	]
          |}""".stripMargin)
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = Array("authenticated", "anyone", "-anyone", "$team", "andre@otherdomain.tld"))
+  def mailboxSetCreationShouldRejectRightsRefusedBySharing(entryKey: String, server: GuiceJamesServer): Unit = {
+    val request =
+      s"""
+        |{
+        |   "using": [ "urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:apache:james:params:jmap:mail:shares" ],
+        |   "methodCalls": [
+        |       [
+        |           "Mailbox/set",
+        |           {
+        |                "accountId": "$ACCOUNT_ID",
+        |                "create": {
+        |                    "C42": {
+        |                      "name": "myMailbox",
+        |                      "rights": {
+        |                        "$entryKey": ["l", "r"]
+        |                      }
+        |                    }
+        |                }
+        |           },
+        |    "c1"
+        |       ]
+        |   ]
+        |}
+        |""".stripMargin
+
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(request)
+    .when
+      .post
+    .`then`
+      .log().ifValidationFails()
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].notCreated.C42.type")
+      .isEqualTo("invalidProperties")
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].notCreated.C42.properties")
+      .isEqualTo("""["rights"]""")
+    assertThat(server.getProbe(classOf[MailboxProbeImpl]).listUserMailboxes(BOB.asString()))
+      .doesNotContain("myMailbox")
+  }
+
+  @Test
+  def mailboxSetCreationShouldAcceptPostRightForAnyone(server: GuiceJamesServer): Unit = {
+    val request =
+      s"""
+        |{
+        |   "using": [ "urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:apache:james:params:jmap:mail:shares" ],
+        |   "methodCalls": [
+        |       [
+        |           "Mailbox/set",
+        |           {
+        |                "accountId": "$ACCOUNT_ID",
+        |                "create": {
+        |                    "C42": {
+        |                      "name": "myMailbox",
+        |                      "rights": {
+        |                        "anyone": ["p"]
+        |                      }
+        |                    }
+        |                }
+        |           },
+        |    "c1"
+        |       ]
+        |   ]
+        |}
+        |""".stripMargin
+
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(request)
+    .when
+      .post
+    .`then`
+      .log().ifValidationFails()
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response).inPath("methodResponses[0][1].created.C42.id").isNotNull()
+    assertThat(server.getProbe(classOf[MailboxProbeImpl]).listUserMailboxes(BOB.asString()))
+      .contains("myMailbox")
+  }
+
+  @Test
+  def mailboxSetCreationShouldRejectRightsWithoutSharesCapability(server: GuiceJamesServer): Unit = {
+    val request =
+      s"""
+        |{
+        |   "using": [ "urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail" ],
+        |   "methodCalls": [
+        |       [
+        |           "Mailbox/set",
+        |           {
+        |                "accountId": "$ACCOUNT_ID",
+        |                "create": {
+        |                    "C42": {
+        |                      "name": "myMailbox",
+        |                      "rights": {
+        |                        "${ANDRE.asString()}": ["l", "r"]
+        |                      }
+        |                    }
+        |                }
+        |           },
+        |    "c1"
+        |       ]
+        |   ]
+        |}
+        |""".stripMargin
+
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(request)
+    .when
+      .post
+    .`then`
+      .log().ifValidationFails()
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].notCreated.C42")
+      .isEqualTo(
+        s"""{
+           |  "type": "invalidArguments",
+           |  "description": "Setting rights requires the urn:apache:james:params:jmap:mail:shares capability",
+           |  "properties": ["rights"]
+           |}""".stripMargin)
+    assertThat(server.getProbe(classOf[MailboxProbeImpl]).listUserMailboxes(BOB.asString()))
+      .doesNotContain("myMailbox")
+  }
+
+  @Test
+  def mailboxSetCreationWithRightsShouldRequireAdministerOnTheSharedParent(server: GuiceJamesServer): Unit = {
+    val sharedPath = MailboxPath.forUser(ANDRE, "Shared")
+    val sharedId: MailboxId = server.getProbe(classOf[MailboxProbeImpl]).createMailbox(sharedPath)
+    server.getProbe(classOf[ACLProbeImpl])
+      .replaceRights(sharedPath, BOB.asString, new MailboxACL.Rfc4314Rights(Right.Lookup, Right.Read, Right.CreateMailbox))
+    val request =
+      s"""
+        |{
+        |   "using": [ "urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:apache:james:params:jmap:mail:shares" ],
+        |   "methodCalls": [
+        |       [
+        |           "Mailbox/set",
+        |           {
+        |                "accountId": "${ACCOUNT_ID}",
+        |                "create": {
+        |                    "C42": {
+        |                      "name": "child",
+        |                      "parentId": "${sharedId.serialize}",
+        |                      "rights": {
+        |                        "${BOB.asString()}": ["l", "r", "a"]
+        |                      }
+        |                    }
+        |                }
+        |           },
+        |    "c1"
+        |       ]
+        |   ]
+        |}
+        |""".stripMargin
+
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(request)
+    .when
+      .post
+    .`then`
+      .log().ifValidationFails()
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].notCreated.C42.type")
+      .isEqualTo("forbidden")
+    assertThat(server.getProbe(classOf[MailboxProbeImpl]).listUserMailboxes(ANDRE.asString()))
+      .doesNotContain("Shared.child")
   }
 
   @Test
