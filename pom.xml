@@ -3041,7 +3041,7 @@
             <dependency>
                 <groupId>org.scalacheck</groupId>
                 <artifactId>scalacheck_${scala.binary}</artifactId>
-                <version>1.18.1</version>
+                <version>1.20.0</version>
             </dependency>
             <dependency>
                 <groupId>org.scalatest</groupId>
