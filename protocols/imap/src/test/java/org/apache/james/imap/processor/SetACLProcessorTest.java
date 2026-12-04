@@ -24,10 +24,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
+
+import java.util.Optional;
 
 import org.apache.james.core.Username;
 import org.apache.james.imap.api.ImapConstants;
@@ -56,6 +59,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.stubbing.Answer;
+
+import com.google.common.collect.ImmutableList;
 
 import reactor.core.publisher.Mono;
 
@@ -148,6 +153,23 @@ class SetACLProcessorTest {
             .matches(StatusResponseTypeMatcher.NO_RESPONSE_MATCHER::matches);
     }
     
+    @Test
+    void shouldRefuseADelegatedSession() {
+        MailboxSession delegatedSession = new MailboxSession(MailboxSession.SessionId.of(42), USER_1,
+            Optional.of(Username.of("delegate")), ImmutableList.of(), '.', MailboxSession.SessionType.User);
+        imapSession.setMailboxSession(delegatedSession);
+        when(mailboxManager.hasRightReactive(any(MailboxPath.class), any(), any(MailboxSession.class)))
+            .thenReturn(Mono.just(true));
+
+        subject.doProcess(replaceAclRequest, responder, imapSession).block();
+
+        verify(responder, times(1)).respond(argumentCaptor.capture());
+        verifyNoMoreInteractions(responder);
+        assertThat(argumentCaptor.getAllValues().get(0))
+            .matches(StatusResponseTypeMatcher.NO_RESPONSE_MATCHER::matches);
+        verify(mailboxManager, never()).applyRightsCommandReactive(any(MailboxPath.class), any(MailboxACL.ACLCommand.class), any(MailboxSession.class));
+    }
+
     @Test
     void testInexistentMailboxName() {
         when(mailboxManager.hasRightReactive(any(MailboxPath.class),

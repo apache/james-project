@@ -30,6 +30,7 @@ import org.apache.james.jmap.method.MailboxSetCreatePerformer.{MailboxCreationFa
 import org.apache.james.jmap.routes.CreateProcessor.{BlockedByCycle, DependencyFailure, FailedCreation}
 import org.apache.james.jmap.routes.{CreateProcessor, ProcessingContext, SessionSupplier}
 import org.apache.james.jmap.utils.quotas.QuotaLoaderWithPreloadedDefaultFactory
+import org.apache.james.mailbox.MailboxSession.isPrimaryAccount
 import org.apache.james.mailbox.exception.{DifferentDomainException, InsufficientRightsException, MailboxException, MailboxExistsException, MailboxNameException, MailboxNotFoundException}
 import org.apache.james.mailbox.model.MailboxACL.{Right => JavaRight}
 import org.apache.james.mailbox.model.{MailboxId, MailboxPath}
@@ -147,7 +148,7 @@ class MailboxSetCreatePerformer @Inject()(serializer: MailboxSerializer,
                             supportSharedMailbox: Boolean): Either[Exception, (MailboxCreationResponse, ServerId)] =
     for {
       request <- parseCreate(jsObject)
-      _ <- validateRights(request, supportSharedMailbox)
+      _ <- validateRights(mailboxSession, request, supportSharedMailbox)
       resolvedRequest <- resolveParent(request, processingContext)
       path <- resolvePath(mailboxSession, resolvedRequest, supportSharedMailbox)
       _ <- assertCanSetRights(mailboxSession, path, resolvedRequest)
@@ -171,9 +172,13 @@ class MailboxSetCreatePerformer @Inject()(serializer: MailboxSerializer,
         case JsError(errors) => Left(MailboxCreationParseException(mailboxSetError(errors)))
       })
 
-  private def validateRights(request: MailboxCreationRequest, supportSharedMailbox: Boolean): Either[MailboxCreationParseException, Unit] =
+  private def validateRights(mailboxSession: MailboxSession, request: MailboxCreationRequest, supportSharedMailbox: Boolean): Either[MailboxCreationParseException, Unit] =
     request.rights match {
       case None => Right(())
+      case Some(_) if !isPrimaryAccount(mailboxSession) =>
+        // Like delegation settings, sharing is managed by the account owner only
+        Left(MailboxCreationParseException(SetError.forbidden(
+          SetErrorDescription("A delegated session can not set the rights of a mailbox"), Some(Properties("rights")))))
       case Some(_) if !supportSharedMailbox =>
         Left(MailboxCreationParseException(SetError.invalidArguments(
           SetErrorDescription(s"Setting rights requires the ${JAMES_SHARES.value} capability"), Some(Properties("rights")))))

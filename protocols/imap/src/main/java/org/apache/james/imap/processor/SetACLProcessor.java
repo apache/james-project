@@ -70,6 +70,11 @@ public class SetACLProcessor extends AbstractMailboxProcessor<SetACLRequest> imp
 
     @Override
     protected Mono<Void> processRequestReactive(SetACLRequest request, ImapSession session, Responder responder) {
+        if (isDelegated(session.getMailboxSession())) {
+            // Like delegation settings, sharing is managed by the account owner only
+            no(request, responder, HumanReadableText.DELEGATED_SESSION_CANNOT_CHANGE_ACL);
+            return Mono.empty();
+        }
         MailboxPath requestedPath = pathConverterFactory.forSession(session).buildFullPath(request.getMailboxName().asString());
         return existingMailboxPath(requestedPath, session)
             .flatMap(mailboxPath -> processRequestReactive(request, session, responder, mailboxPath));

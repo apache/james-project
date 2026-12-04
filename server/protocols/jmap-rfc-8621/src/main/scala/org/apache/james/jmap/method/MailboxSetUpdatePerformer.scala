@@ -30,6 +30,7 @@ import org.apache.james.jmap.mail.{InvalidPatchException, InvalidPropertyExcepti
 import org.apache.james.jmap.method.MailboxSetUpdatePerformer.{MailboxUpdateFailure, MailboxUpdateResult, MailboxUpdateResults, MailboxUpdateSuccess}
 import org.apache.james.jmap.routes.ProcessingContext
 import org.apache.james.mailbox.MailboxManager.{MailboxSearchFetchType, RenameOption}
+import org.apache.james.mailbox.MailboxSession.isPrimaryAccount
 import org.apache.james.mailbox.exception.{DifferentDomainException, InsufficientRightsException, MailboxExistsException, MailboxNameException, MailboxNotFoundException}
 import org.apache.james.mailbox.model.search.{MailboxQuery, PrefixedWildcard}
 import org.apache.james.mailbox.model.{MailboxACL, MailboxId, MailboxPath}
@@ -143,7 +144,11 @@ class MailboxSetUpdatePerformer @Inject()(serializer: MailboxSerializer,
                             patch: MailboxPatchObject,
                             capabilities: Set[CapabilityIdentifier]): SMono[MailboxUpdateResult] = {
     patch.validate(mailboxIdFactory, serializer, capabilities, mailboxSession)
-      .fold(e => SMono.error(e), validatedPatch => {
+      .fold(e => SMono.error(e), validatedPatch => if (changesRights(validatedPatch) && !isPrimaryAccount(mailboxSession)) {
+        // Like delegation settings, sharing is managed by the account owner only
+        SMono.just[MailboxUpdateResult](MailboxUpdateFailure(unparsedMailboxId,
+          new InsufficientRightsException("A delegated session can not change the rights of a mailbox"), Some(validatedPatch)))
+      } else {
         val supportSharedMailbox: Boolean = capabilities.contains(JAMES_SHARES)
         // An update is a unit: validate the new path before writing anything, and revert the rights changes if the
         // update still fails
@@ -158,6 +163,9 @@ class MailboxSetUpdatePerformer @Inject()(serializer: MailboxSerializer,
             })
       })
   }
+
+  private def changesRights(validatedPatch: ValidatedMailboxPatchObject): Boolean =
+    validatedPatch.rightsReset.isDefined || validatedPatch.rightsPartialUpdates.nonEmpty
 
   private def computeNewMailboxPath(mailboxId: MailboxId,
                                     validatedPatch: ValidatedMailboxPatchObject,
