@@ -42,6 +42,7 @@ import org.slf4j.LoggerFactory;
 
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 
 public class JPAAnnotationMapper extends JPATransactionalMapper implements AnnotationMapper {
@@ -111,7 +112,10 @@ public class JPAAnnotationMapper extends JPATransactionalMapper implements Annot
                     .stream()
                     .map(READ_ROW)
                     .filter(predicateFunction.apply(key)))
-                .collect(ImmutableList.toImmutableList());
+                // An entry matching several requested keys is returned once
+                .collect(ImmutableMap.toImmutableMap(MailboxAnnotation::getKey, Function.identity(), (first, second) -> first))
+                .values()
+                .asList();
         } catch (NoResultException e) {
             return ImmutableList.of();
         }
