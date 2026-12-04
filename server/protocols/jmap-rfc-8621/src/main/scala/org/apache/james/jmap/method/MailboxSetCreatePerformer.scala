@@ -21,15 +21,17 @@ package org.apache.james.jmap.method
 
 import eu.timepit.refined.auto._
 import jakarta.inject.Inject
+import org.apache.james.jmap.core.CapabilityIdentifier.JAMES_SHARES
 import org.apache.james.jmap.core.SetError.SetErrorDescription
 import org.apache.james.jmap.core.{ClientId, Id, IdOrCreationReference, Properties, ServerId, SetError}
 import org.apache.james.jmap.json.MailboxSerializer
-import org.apache.james.jmap.mail.{IsSubscribed, MailboxCreationId, MailboxCreationRequest, MailboxCreationResponse, MailboxRights, MailboxSetRequest, SortOrder, TotalEmails, TotalThreads, UnreadEmails, UnreadThreads, UnparsedMailboxId}
+import org.apache.james.jmap.mail.{InvalidPatchException, InvalidUpdateException, IsSubscribed, MailboxCreationId, MailboxCreationRequest, MailboxCreationResponse, MailboxRights, MailboxSetRequest, Rights, SharedWithValidator, SortOrder, TotalEmails, TotalThreads, UnreadEmails, UnreadThreads, UnparsedMailboxId}
 import org.apache.james.jmap.method.MailboxSetCreatePerformer.{MailboxCreationFailure, MailboxCreationResults, MailboxCreationSuccess}
 import org.apache.james.jmap.routes.CreateProcessor.{BlockedByCycle, DependencyFailure, FailedCreation}
 import org.apache.james.jmap.routes.{CreateProcessor, ProcessingContext, SessionSupplier}
 import org.apache.james.jmap.utils.quotas.QuotaLoaderWithPreloadedDefaultFactory
-import org.apache.james.mailbox.exception.{InsufficientRightsException, MailboxExistsException, MailboxNameException, MailboxNotFoundException}
+import org.apache.james.mailbox.exception.{DifferentDomainException, InsufficientRightsException, MailboxException, MailboxExistsException, MailboxNameException, MailboxNotFoundException}
+import org.apache.james.mailbox.model.MailboxACL.{Right => JavaRight}
 import org.apache.james.mailbox.model.{MailboxId, MailboxPath}
 import org.apache.james.mailbox.{MailboxManager, MailboxSession, SubscriptionManager}
 import org.apache.james.metrics.api.MetricFactory
@@ -60,6 +62,9 @@ object MailboxSetCreatePerformer {
       case e: MailboxCreationParseException =>
         LOGGER.info("Failed to parse mailbox creation request", e)
         e.setError
+      case e: DifferentDomainException =>
+        LOGGER.info("Can't create mailbox: rights refused across domains", e)
+        SetError.invalidProperties(SetErrorDescription("rights can not be granted across domains"), Some(Properties("rights")))
       case e: InsufficientRightsException =>
         LOGGER.info("Insufficient rights to create a mailbox", e)
         SetError.forbidden(SetErrorDescription("Insufficient rights"), Some(Properties("parentId")))
@@ -142,8 +147,10 @@ class MailboxSetCreatePerformer @Inject()(serializer: MailboxSerializer,
                             supportSharedMailbox: Boolean): Either[Exception, (MailboxCreationResponse, ServerId)] =
     for {
       request <- parseCreate(jsObject)
+      _ <- validateRights(request, supportSharedMailbox)
       resolvedRequest <- resolveParent(request, processingContext)
       path <- resolvePath(mailboxSession, resolvedRequest, supportSharedMailbox)
+      _ <- assertCanSetRights(mailboxSession, path, resolvedRequest)
       response <- createMailbox(mailboxSession, path, resolvedRequest)
       id <- Id.validate(response.id.serialize())
     } yield (response, ServerId(id))
@@ -163,6 +170,24 @@ class MailboxSetCreatePerformer @Inject()(serializer: MailboxSerializer,
         case JsSuccess(creationRequest, _) => Right(creationRequest)
         case JsError(errors) => Left(MailboxCreationParseException(mailboxSetError(errors)))
       })
+
+  private def validateRights(request: MailboxCreationRequest, supportSharedMailbox: Boolean): Either[MailboxCreationParseException, Unit] =
+    request.rights match {
+      case None => Right(())
+      case Some(_) if !supportSharedMailbox =>
+        Left(MailboxCreationParseException(SetError.invalidArguments(
+          SetErrorDescription(s"Setting rights requires the ${JAMES_SHARES.value} capability"), Some(Properties("rights")))))
+      case Some(rights) => SharedWithValidator.validate(rights)
+        .map(_ => ())
+        .left.map {
+          case InvalidUpdateException(_, cause) => invalidRights(cause)
+          case InvalidPatchException(cause) => invalidRights(cause)
+          case e => invalidRights(e.getMessage)
+        }
+    }
+
+  private def invalidRights(description: String): MailboxCreationParseException =
+    MailboxCreationParseException(SetError.invalidProperties(SetErrorDescription(description), Some(Properties("rights"))))
 
   private def resolvePath(mailboxSession: MailboxSession,
                           mailboxCreationRequest: MailboxCreationRequest,
@@ -199,6 +224,40 @@ class MailboxSetCreatePerformer @Inject()(serializer: MailboxSerializer,
 
   private def mailboxSetError(errors: collection.Seq[(JsPath, collection.Seq[JsonValidationError])]): SetError = standardError(errors)
 
+  /**
+   * Setting the rights of the created mailbox requires the Administer right on it, that it inherits from its parent
+   * when it is not one of the user's: checked before creating anything.
+   */
+  private def assertCanSetRights(mailboxSession: MailboxSession, path: MailboxPath, request: MailboxCreationRequest): Either[Exception, Unit] =
+    request.rights.filter(_ => !path.belongsTo(mailboxSession))
+      .flatMap(_ => request.parentId)
+      .map(parentId => Try(mailboxIdFactory.fromString(parentId.id.value))
+        .map(id => SMono(mailboxManager.myRights(id, mailboxSession)).block())
+        .toEither
+        .left.map[Exception] {
+          case e: Exception => e
+          case e => new RuntimeException(e)
+        }
+        .flatMap(rights => if (rights.contains(JavaRight.Administer)) {
+          Right(())
+        } else {
+          Left(MailboxCreationParseException(SetError.forbidden(
+            SetErrorDescription("Setting the rights of the created mailbox requires the Administer right on its parent"), Some(Properties("rights")))))
+        }))
+      .getOrElse(Right(()))
+
+  // A creation whose rights are refused must not leave the mailbox behind
+  private def setRightsOrDelete(mailboxSession: MailboxSession, path: MailboxPath, mailboxId: MailboxId, rights: Rights): Unit =
+    try {
+      mailboxManager.setRights(mailboxId, rights.toMailboxAcl.asJava, mailboxSession)
+    } catch {
+      case e: MailboxException =>
+        // The owner can always delete it, the creator may lack the right to
+        Try(mailboxManager.deleteMailbox(mailboxId, mailboxManager.createSystemSession(path.getUser)))
+          .failed.foreach(deletionError => MailboxSetCreatePerformer.LOGGER.warn("Failed to delete mailbox {} whose rights were refused", mailboxId.serialize(), deletionError))
+        throw e
+    }
+
   private def createMailbox(mailboxSession: MailboxSession,
                             path: MailboxPath,
                             mailboxCreationRequest: MailboxCreationRequest): Either[Exception, MailboxCreationResponse] = {
@@ -206,13 +265,13 @@ class MailboxSetCreatePerformer @Inject()(serializer: MailboxSerializer,
       //can safely do a get as the Optional is empty only if the mailbox name is empty which is forbidden by the type constraint on MailboxName
       val mailboxId = mailboxManager.createMailbox(path, mailboxSession).get()
 
+      mailboxCreationRequest.rights
+        .foreach(rights => setRightsOrDelete(mailboxSession, path, mailboxId, rights))
+
       val defaultSubscribed = IsSubscribed(true)
       if (mailboxCreationRequest.isSubscribed.getOrElse(defaultSubscribed).value) {
         subscriptionManager.subscribe(mailboxSession, path)
       }
-
-      mailboxCreationRequest.rights
-        .foreach(rights => mailboxManager.setRights(mailboxId, rights.toMailboxAcl.asJava, mailboxSession))
 
       val quotas = quotaFactory.loadFor(mailboxSession)
         .flatMap(quotaLoader => quotaLoader.getQuotas(path))
