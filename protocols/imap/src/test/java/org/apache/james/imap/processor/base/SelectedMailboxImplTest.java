@@ -447,6 +447,85 @@ class SelectedMailboxImplTest {
     }
 
     @Test
+    void updatesShouldNoLongerBeTrackedOnceTheAnyoneReadRightIsRemoved() throws Exception {
+        SelectedMailboxImpl selectedMailbox = new SelectedMailboxImpl(
+            mailboxManager,
+            eventBus,
+            MailboxSessionUtil.create(BOB),
+            messageManager);
+        MailboxACL sharedWithAnyone = MailboxACL.EMPTY.apply(MailboxACL.command()
+            .key(MailboxACL.ANYONE_KEY)
+            .rights(MailboxACL.Right.Lookup, MailboxACL.Right.Read)
+            .asAddition());
+
+        Mono.from(selectedMailbox.reactiveEvent(EventFactory.aclUpdated()
+            .randomEventId()
+            .mailboxSession(MailboxSessionUtil.create(Username.of("tellier@linagora.com")))
+            .mailbox(mailbox)
+            .aclDiff(ACLDiff.computeDiff(sharedWithAnyone, MailboxACL.EMPTY))
+            .build())).block();
+        Mono.from(selectedMailbox.reactiveEvent(event())).block();
+
+        assertThat(selectedMailbox.getLastUid()).isEmpty();
+        assertThat(selectedMailbox.isSizeChanged()).isFalse();
+    }
+
+    @Test
+    void updatesShouldNoLongerBeTrackedOnceANegativeReadRightIsAdded() throws Exception {
+        SelectedMailboxImpl selectedMailbox = new SelectedMailboxImpl(
+            mailboxManager,
+            eventBus,
+            MailboxSessionUtil.create(BOB),
+            messageManager);
+        MailboxACL sharedWithBob = MailboxACL.EMPTY.apply(MailboxACL.command()
+            .forUser(BOB)
+            .rights(MailboxACL.Right.Lookup, MailboxACL.Right.Read)
+            .asAddition());
+        MailboxACL readDeniedToBob = sharedWithBob.apply(MailboxACL.command()
+            .key(MailboxACL.EntryKey.createUserEntryKey(BOB, true))
+            .rights(MailboxACL.Right.Read)
+            .asAddition());
+
+        Mono.from(selectedMailbox.reactiveEvent(EventFactory.aclUpdated()
+            .randomEventId()
+            .mailboxSession(MailboxSessionUtil.create(Username.of("tellier@linagora.com")))
+            .mailbox(mailbox)
+            .aclDiff(ACLDiff.computeDiff(sharedWithBob, readDeniedToBob))
+            .build())).block();
+        Mono.from(selectedMailbox.reactiveEvent(event())).block();
+
+        assertThat(selectedMailbox.getLastUid()).isEmpty();
+        assertThat(selectedMailbox.isSizeChanged()).isFalse();
+    }
+
+    @Test
+    void updatesShouldStillBeTrackedWhenTheReadRightIsKept() throws Exception {
+        SelectedMailboxImpl selectedMailbox = new SelectedMailboxImpl(
+            mailboxManager,
+            eventBus,
+            MailboxSessionUtil.create(BOB),
+            messageManager);
+        MailboxACL sharedWithAuthenticated = MailboxACL.EMPTY.apply(MailboxACL.command()
+            .key(MailboxACL.AUTHENTICATED_KEY)
+            .rights(MailboxACL.Right.Lookup, MailboxACL.Right.Read)
+            .asAddition());
+        MailboxACL sharedWithBob = sharedWithAuthenticated.apply(MailboxACL.command()
+            .forUser(BOB)
+            .rights(MailboxACL.Right.Read)
+            .asAddition());
+
+        Mono.from(selectedMailbox.reactiveEvent(EventFactory.aclUpdated()
+            .randomEventId()
+            .mailboxSession(MailboxSessionUtil.create(Username.of("tellier@linagora.com")))
+            .mailbox(mailbox)
+            .aclDiff(ACLDiff.computeDiff(sharedWithBob, sharedWithAuthenticated))
+            .build())).block();
+        Mono.from(selectedMailbox.reactiveEvent(event())).block();
+
+        assertThat(selectedMailbox.getLastUid()).isNotEmpty();
+    }
+
+    @Test
     void deselectShouldClearIdleListener() {
         SelectedMailboxImpl selectedMailbox = new SelectedMailboxImpl(
             mailboxManager,
