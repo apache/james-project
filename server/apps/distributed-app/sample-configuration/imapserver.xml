@@ -46,6 +46,7 @@ under the License.
         <idleTimeInterval>120</idleTimeInterval>
         <idleTimeIntervalUnit>SECONDS</idleTimeIntervalUnit>
         <enableIdle>true</enableIdle>
+        <literalSizeLimit>100M</literalSizeLimit>
         <plainAuthDisallowed>true</plainAuthDisallowed>
         <auth>
             <plainAuthEnabled>true</plainAuthEnabled>
@@ -75,6 +76,7 @@ under the License.
         <idleTimeInterval>120</idleTimeInterval>
         <idleTimeIntervalUnit>SECONDS</idleTimeIntervalUnit>
         <enableIdle>true</enableIdle>
+        <literalSizeLimit>100M</literalSizeLimit>
         <auth>
             <plainAuthEnabled>true</plainAuthEnabled>
         </auth>
