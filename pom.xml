@@ -26,7 +26,7 @@
     <parent>
         <groupId>org.apache</groupId>
         <artifactId>apache</artifactId>
-        <version>21</version>
+        <version>40</version>
         <relativePath/>
     </parent>
 
@@ -611,6 +611,8 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.build.outputTimestamp>1980-01-01T00:00:02Z</project.build.outputTimestamp>
         <target.jdk>21</target.jdk>
+        <!-- Overrides the Java 8 default of the Apache parent POM, which feeds maven.compiler.release -->
+        <javaVersion>${target.jdk}</javaVersion>
         <maven.compiler.source>${target.jdk}</maven.compiler.source>
         <maven.compiler.target>${target.jdk}</maven.compiler.target>
         <james-skin.version>1.8</james-skin.version>
