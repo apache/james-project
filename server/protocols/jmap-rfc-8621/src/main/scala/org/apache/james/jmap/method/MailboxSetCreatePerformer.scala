@@ -208,9 +208,12 @@ class MailboxSetCreatePerformer @Inject()(serializer: MailboxSerializer,
           .map(_ => invalidParentReference(s"parentId '${maybeParentId.id.value}' is not a valid mailbox id"))
         parentPathPreAssert <- retrievePath(parentId, mailboxSession)
         parentPath <- validateCapabilityIfSharedMailbox(mailboxSession, parentId, supportSharedMailbox).apply(parentPathPreAssert)
-      } yield {
-        parentPath.child(mailboxCreationRequest.name, mailboxSession.getPathDelimiter)
-      })
+        path <- Try(parentPath.child(mailboxCreationRequest.name, mailboxSession.getPathDelimiter))
+          .toEither
+          .left
+          // MailboxPath rejects blank child names
+          .map(e => new MailboxNameException(e.getMessage))
+      } yield path)
       .getOrElse(Right(MailboxPath.forUser(mailboxSession.getUser, mailboxCreationRequest.name)))
   }
 
