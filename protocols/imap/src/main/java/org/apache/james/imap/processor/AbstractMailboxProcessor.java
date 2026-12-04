@@ -64,6 +64,7 @@ import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.exception.MessageRangeException;
 import org.apache.james.mailbox.exception.OverQuotaException;
 import org.apache.james.mailbox.model.MailboxACL;
+import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.mailbox.model.MessageRange;
 import org.apache.james.mailbox.model.MessageRange.Type;
@@ -478,6 +479,20 @@ public abstract class AbstractMailboxProcessor<R extends ImapRequest> extends Ab
 
     protected Mono<MessageManager> getSelectedMailboxReactive(ImapSession session) {
         return getSelectedMailboxReactive(session, Mono.error(() -> new MailboxException("Session not in SELECTED state")));
+    }
+
+    /**
+     * A delegated session acts on behalf of another user (SASL authorization identity).
+     */
+    protected static boolean isDelegated(MailboxSession mailboxSession) {
+        return mailboxSession.getLoggedInUser()
+            .map(loggedInUser -> !loggedInUser.equals(mailboxSession.getUser()))
+            .orElse(false);
+    }
+
+    protected static Optional<MailboxId> selectedMailboxId(ImapSession session) {
+        return Optional.ofNullable(session.getSelected())
+            .map(SelectedMailbox::getMailboxId);
     }
 
     /**

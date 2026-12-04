@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 
+import com.google.common.hash.Hashing
 import io.netty.handler.codec.http.HttpHeaderNames.ACCEPT
 import io.restassured.RestAssured._
 import io.restassured.http.ContentType.JSON
@@ -36,7 +37,8 @@ import org.apache.james.GuiceJamesServer
 import org.apache.james.jmap.core.ResponseObject.SESSION_STATE
 import org.apache.james.jmap.core.UuidState.INSTANCE
 import org.apache.james.jmap.http.UserCredential
-import org.apache.james.jmap.rfc8621.contract.Fixture.{ACCEPT_RFC8621_VERSION_HEADER, ACCOUNT_ID, ANDRE, BOB, BOB_PASSWORD, CEDRIC, DAVID, DOMAIN, authScheme, baseRequestSpecBuilder}
+import org.apache.james.jmap.rfc8621.contract.Fixture.{ACCEPT_RFC8621_VERSION_HEADER, ACCOUNT_ID, ANDRE_ACCOUNT_ID, ANDRE, ANDRE_PASSWORD, BOB, BOB_PASSWORD, CEDRIC, DAVID, DOMAIN, authScheme, baseRequestSpecBuilder}
+import org.apache.james.jmap.rfc8621.contract.probe.DelegationProbe
 import org.apache.james.jmap.rfc8621.contract.tags.CategoryTags
 import org.apache.james.jmap.{JmapGuiceProbe, MessageIdProbe}
 import org.apache.james.mailbox.DefaultMailboxes
@@ -1690,6 +1692,68 @@ trait MailboxSetMethodContract {
            |}""".stripMargin)
     assertThat(server.getProbe(classOf[MailboxProbeImpl]).listUserMailboxes(BOB.asString()))
       .doesNotContain("myMailbox")
+  }
+
+  @Test
+  def delegatedSessionShouldNotChangeSharedWith(server: GuiceJamesServer): Unit = {
+    server.getProbe(classOf[DataProbeImpl]).addUser(ANDRE.asString(), ANDRE_PASSWORD)
+    server.getProbe(classOf[DelegationProbe]).addAuthorizedUser(ANDRE, BOB)
+    val ANDRE_ACCOUNT_ID = Hashing.sha256().hashString(ANDRE.asString(), StandardCharsets.UTF_8).toString
+    val mailboxId: MailboxId = server.getProbe(classOf[MailboxProbeImpl])
+      .createMailbox(MailboxPath.forUser(ANDRE, "mailbox"))
+    val request =
+      s"""
+        |{
+        |   "using": [ "urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:apache:james:params:jmap:mail:shares" ],
+        |   "methodCalls": [
+        |       [
+        |           "Mailbox/set",
+        |           {
+        |                "accountId": "$ANDRE_ACCOUNT_ID",
+        |                "update": {
+        |                    "${mailboxId.serialize}": {
+        |                      "sharedWith/${BOB.asString()}": ["l", "r", "a"]
+        |                    }
+        |                },
+        |                "create": {
+        |                    "C42": {
+        |                      "name": "created",
+        |                      "rights": {
+        |                        "${BOB.asString()}": ["l", "r"]
+        |                      }
+        |                    }
+        |                }
+        |           },
+        |    "c1"
+        |       ]
+        |   ]
+        |}
+        |""".stripMargin
+
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(request)
+    .when
+      .post
+    .`then`
+      .log().ifValidationFails()
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response)
+      .inPath(s"methodResponses[0][1].notUpdated.${mailboxId.serialize}.type")
+      .isEqualTo("forbidden")
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].notCreated.C42.type")
+      .isEqualTo("forbidden")
+    assertThat(server.getProbe(classOf[ACLProbeImpl]).retrieveRights(MailboxPath.forUser(ANDRE, "mailbox"))
+      .getEntries)
+      .doesNotContainKey(EntryKey.createUserEntryKey(BOB))
+    assertThat(server.getProbe(classOf[MailboxProbeImpl]).listUserMailboxes(ANDRE.asString()))
+      .doesNotContain("created")
   }
 
   @Test
