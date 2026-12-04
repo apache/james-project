@@ -46,3 +46,21 @@ S: a6 OK GETMETADATA completed.
 
 C: a7 SETMETADATA INBOX (/private/comment NIL /shared/comment NIL)
 S: a7 OK SETMETADATA completed.
+
+# RFC 5464: MAXSIZE, LONGENTRIES and the size limit count UTF-8 octets, 512 "é" are 1024 octets
+C: a8 SETMETADATA INBOX (/shared/comment {1024}
+S: \+ Ok
+C: éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé)
+S: a8 OK SETMETADATA completed.
+
+C: a9 GETMETADATA INBOX (MAXSIZE 1023) (/shared/comment)
+S: a9 OK \[METADATA LONGENTRIES 1024\] GETMETADATA completed.
+
+# 342 characters but 1026 octets, over the 1024 octets limit
+C: a10 SETMETADATA INBOX (/shared/other {1026}
+S: \+ Ok
+C: 中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中)
+S: a10 NO SETMETADATA annotation too big.
+
+C: a11 SETMETADATA INBOX (/shared/comment NIL)
+S: a11 OK SETMETADATA completed.
