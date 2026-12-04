@@ -203,6 +203,19 @@ class StoreMailboxManagerAnnotationTest {
     }
 
     @Test
+    void updateAnnotationsShouldNotWriteAnyEntryWhenALaterOneIsReadOnly() {
+        StoreMailboxAnnotationManager manager = managerWithReadOnly(key -> key.equals(SERVER_KEY));
+        when(annotationMapper.existReactive(eq(mailboxId), any())).thenReturn(Mono.just(true));
+        when(annotationMapper.insertAnnotationReactive(eq(mailboxId), any())).thenReturn(Mono.empty());
+
+        assertThatThrownBy(() -> manager.updateAnnotations(mailboxPath, session,
+                ImmutableList.of(PRIVATE_ANNOTATION, MailboxAnnotation.newInstance(SERVER_KEY, "42"))))
+            .isInstanceOf(AnnotationException.class);
+
+        verify(annotationMapper, never()).insertAnnotationReactive(any(), any());
+    }
+
+    @Test
     void updateAnnotationsShouldAllowWritableKeysWhenReadOnlyPredicateIsRegistered() throws MailboxException {
         StoreMailboxAnnotationManager manager = managerWithReadOnly(key -> key.equals(SERVER_KEY));
         when(annotationMapper.existReactive(eq(mailboxId), any())).thenReturn(Mono.just(true));
