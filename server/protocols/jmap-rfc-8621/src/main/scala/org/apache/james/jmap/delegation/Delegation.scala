@@ -29,7 +29,7 @@ import play.api.libs.json.JsObject
 
 object DelegationCreation {
   val serverSetProperty: Set[String] = Set("id")
-  val assignableProperties: Set[String] = Set("username")
+  val assignableProperties: Set[String] = Set("username", "sendAs")
   val knownProperties: Set[String] = assignableProperties ++ serverSetProperty
 
   def validateProperties(serverSetProperty: Set[String], knownProperties: Set[String], jsObject: JsObject): Either[DelegateSetParseException, JsObject] =
@@ -42,6 +42,19 @@ object DelegationCreation {
         Left(DelegateSetParseException(SetError.invalidArguments(
           SetErrorDescription("Some server-set properties were specified"),
           Some(Properties.toProperties(specifiedServerSetProperties.toSet)))))
+      case _ => scala.Right(jsObject)
+    }
+}
+
+object DelegationUpdate {
+  val updatableProperties: Set[String] = Set("sendAs")
+
+  def validateProperties(jsObject: JsObject): Either[DelegateSetParseException, JsObject] =
+    jsObject.keys.diff(updatableProperties) match {
+      case notUpdatableProperties if notUpdatableProperties.nonEmpty =>
+        Left(DelegateSetParseException(SetError.invalidArguments(
+          SetErrorDescription("Some properties cannot be updated"),
+          Some(Properties.toProperties(notUpdatableProperties.toSet)))))
       case _ => scala.Right(jsObject)
     }
 }

@@ -163,6 +163,11 @@ public class StoreMailboxAnnotationManager implements MailboxAnnotationManager {
             .filter(FunctionalUtils.identityPredicate().negate())
             .flatMap(exist -> Mono.from(annotationMapper.countAnnotationsReactive(mailboxId))
                 .filter(count -> count >= limitOfAnnotations)
+                // Read-only annotations are managed by the server: the user, who cannot remove them, is not charged
+                .flatMap(count -> Flux.from(annotationMapper.getAllAnnotationsReactive(mailboxId))
+                    .filter(stored -> !readOnlyPredicate.isReadOnly(stored.getKey()))
+                    .count())
+                .filter(count -> count >= limitOfAnnotations)
                 .flatMap(limited -> Mono.<Boolean>error(new AnnotationException("too many annotations."))))
             .switchIfEmpty(Mono.just(true));
     }

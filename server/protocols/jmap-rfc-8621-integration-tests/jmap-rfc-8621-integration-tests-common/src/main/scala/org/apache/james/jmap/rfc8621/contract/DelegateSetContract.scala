@@ -26,23 +26,30 @@ import java.util.concurrent.{TimeUnit, atomic}
 import com.google.common.hash.Hashing
 import io.netty.handler.codec.http.HttpHeaderNames.ACCEPT
 import io.restassured.RestAssured.{`given`, requestSpecification}
+import io.restassured.builder.ResponseSpecBuilder
 import io.restassured.http.ContentType.JSON
 import net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson
 import org.apache.http.HttpStatus.SC_OK
 import org.apache.james.GuiceJamesServer
 import org.apache.james.core.Username
+import org.apache.james.jmap.JMAPTestingConstants.LOCALHOST_IP
 import org.apache.james.jmap.core.ResponseObject.SESSION_STATE
 import org.apache.james.jmap.delegation.DelegationId
 import org.apache.james.jmap.http.UserCredential
 import org.apache.james.jmap.rfc8621.contract.Fixture._
 import org.apache.james.jmap.rfc8621.contract.probe.DelegationProbe
-import org.apache.james.utils.DataProbeImpl
-import org.assertj.core.api.Assertions.assertThat
+import org.apache.james.mailbox.model.MailboxPath
+import org.apache.james.mailbox.store.DelegatedSendAsImpl
+import org.apache.james.modules.MailboxProbeImpl
+import org.apache.james.modules.protocols.ImapGuiceProbe
+import org.apache.james.utils.{DataProbeImpl, TestIMAPClient}
+import org.assertj.core.api.Assertions.{assertThat, assertThatThrownBy}
 import org.awaitility.Awaitility
 import org.awaitility.Durations.ONE_HUNDRED_MILLISECONDS
 import org.junit.jupiter.api.{BeforeEach, Test}
 
 import scala.jdk.CollectionConverters._
+import scala.util.Using
 
 object DelegateSetContractContext {
   case class TestContext(bobUsername: Username, bobAccountId: String, andreUsername: Username, andreAccountId: String, cedricUsername: Username)
@@ -919,4 +926,331 @@ trait DelegateSetContract {
     assertThat(server.getProbe(classOf[DelegationProbe]).getAuthorizedUsers(bobUsername)
       .asJava).containsExactlyInAnyOrder(cedricUsername)
   }
+
+  @Test
+  def createWithSendAsFalseShouldRestrictTheDelegatee(server: GuiceJamesServer): Unit = {
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+
+    val response = bobRequest(
+      s"""["Delegate/set", {
+         |  "accountId": "$bobAccountId",
+         |  "create": {"4f29": {"username": "${andreUsername.asString}", "sendAs": false}}
+         |}, "0"],
+         |["Delegate/get", {"accountId": "$bobAccountId", "ids": null}, "1"]""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[1][1].list")
+      .isEqualTo(
+        s"""[{
+           |  "id": "${DelegationId.from(bobUsername, andreUsername).serialize}",
+           |  "username": "${andreUsername.asString}",
+           |  "sendAs": false
+           |}]""".stripMargin)
+  }
+
+  @Test
+  def createWithSendAsFalseShouldSucceedWhenTheOwnerNeverLoggedIn(): Unit = {
+    // No INBOX yet: it is created
+    val response = bobRequest(
+      s"""["Delegate/set", {
+         |  "accountId": "$bobAccountId",
+         |  "create": {"4f29": {"username": "${andreUsername.asString}", "sendAs": false}}
+         |}, "0"],
+         |["Delegate/get", {"accountId": "$bobAccountId", "ids": null}, "1"]""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[1][1].list")
+      .isEqualTo(
+        s"""[{
+           |  "id": "${DelegationId.from(bobUsername, andreUsername).serialize}",
+           |  "username": "${andreUsername.asString}",
+           |  "sendAs": false
+           |}]""".stripMargin)
+  }
+
+  private def userOfAnotherDomain(server: GuiceJamesServer): Username = {
+    val domain = s"other${UUID.randomUUID().toString.replace("-", "").take(8)}.tld"
+    val david = Username.of(s"david@$domain")
+    server.getProbe(classOf[DataProbeImpl]).fluent
+      .addDomain(domain)
+      .addUser(david.asString, "secret")
+    david
+  }
+
+  @Test
+  def createShouldRejectAUserOfAnotherDomain(server: GuiceJamesServer): Unit = {
+    val david = userOfAnotherDomain(server)
+
+    val response = bobRequest(
+      s"""["Delegate/set", {
+         |  "accountId": "$bobAccountId",
+         |  "create": {"4f29": {"username": "${david.asString}"}}
+         |}, "0"]""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].notCreated.4f29")
+      .isEqualTo(
+        """{
+          |  "type": "invalidArguments",
+          |  "description": "Cannot delegate an account to a user of another domain"
+          |}""".stripMargin)
+    assertThat(server.getProbe(classOf[DelegationProbe]).getAuthorizedUsers(bobUsername).asJavaCollection).isEmpty()
+  }
+
+  @Test
+  def destroyShouldSucceedForADelegationToAnotherDomain(server: GuiceJamesServer): Unit = {
+    // Created before cross-domain checks
+    val david = userOfAnotherDomain(server)
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+    val delegationId = server.getProbe(classOf[DelegationProbe])
+      .addAuthorizedUser(bobUsername, david).serialize
+
+    val response = bobRequest(
+      s"""["Delegate/set", {
+         |  "accountId": "$bobAccountId",
+         |  "destroy": ["$delegationId"]
+         |}, "0"]""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].destroyed")
+      .isEqualTo(s"""["$delegationId"]""")
+  }
+
+  @Test
+  def imapShouldNotLiftTheRestriction(server: GuiceJamesServer): Unit = {
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+    bobRequest(
+      s"""["Delegate/set", {
+         |  "accountId": "$bobAccountId",
+         |  "create": {"4f29": {"username": "${andreUsername.asString}", "sendAs": false}}
+         |}, "0"]""".stripMargin)
+
+    Using.resource(new TestIMAPClient()) { imapClient =>
+      imapClient.connect(LOCALHOST_IP, server.getProbe(classOf[ImapGuiceProbe]).getImapPort)
+        .login(bobUsername, BOB_PASSWORD)
+      assertThatThrownBy(() => imapClient.sendCommand(s"SETMETADATA INBOX (${DelegatedSendAsImpl.restrictionKey(andreUsername).asString} NIL)"))
+        .hasMessageContaining("NO SETMETADATA annotation is read-only")
+    }
+
+    val response = bobRequest(s"""["Delegate/get", {"accountId": "$bobAccountId", "ids": null}, "0"]""")
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].list[0].sendAs")
+      .isEqualTo("false")
+  }
+
+  @Test
+  def createShouldSucceedAgainForAnExistingDelegationToAnotherDomain(server: GuiceJamesServer): Unit = {
+    // Created before cross-domain checks
+    val david = userOfAnotherDomain(server)
+    server.getProbe(classOf[DelegationProbe]).addAuthorizedUser(bobUsername, david)
+
+    val response = bobRequest(
+      s"""["Delegate/set", {
+         |  "accountId": "$bobAccountId",
+         |  "create": {"4f29": {"username": "${david.asString}"}}
+         |}, "0"]""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].created.4f29.id")
+      .isEqualTo(s""""${DelegationId.from(bobUsername, david).serialize}"""")
+  }
+
+  @Test
+  def updateShouldRejectADelegationToAnotherDomain(server: GuiceJamesServer): Unit = {
+    // Created before cross-domain checks
+    val david = userOfAnotherDomain(server)
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+    val delegationId = server.getProbe(classOf[DelegationProbe]).addAuthorizedUser(bobUsername, david).serialize
+
+    val response = bobRequest(
+      s"""["Delegate/set", {
+         |  "accountId": "$bobAccountId",
+         |  "update": {"$delegationId": {"sendAs": false}}
+         |}, "0"]""".stripMargin)
+
+    assertThatJson(response)
+      .inPath(s"methodResponses[0][1].notUpdated.$delegationId")
+      .isEqualTo(
+        """{
+          |  "type": "invalidArguments",
+          |  "description": "Cannot update the delegation of an account to a user of another domain"
+          |}""".stripMargin)
+  }
+
+  @Test
+  def recreatingWithoutSendAsShouldKeepTheRestriction(server: GuiceJamesServer): Unit = {
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+    bobRequest(
+      s"""["Delegate/set", {
+         |  "accountId": "$bobAccountId",
+         |  "create": {"4f29": {"username": "${andreUsername.asString}", "sendAs": false}}
+         |}, "0"]""".stripMargin)
+
+    val response = bobRequest(
+      s"""["Delegate/set", {
+         |  "accountId": "$bobAccountId",
+         |  "create": {"4f30": {"username": "${andreUsername.asString}"}}
+         |}, "0"],
+         |["Delegate/get", {"accountId": "$bobAccountId", "ids": null}, "1"]""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[1][1].list")
+      .isEqualTo(
+        s"""[{
+           |  "id": "${DelegationId.from(bobUsername, andreUsername).serialize}",
+           |  "username": "${andreUsername.asString}",
+           |  "sendAs": false
+           |}]""".stripMargin)
+  }
+
+  @Test
+  def destroyShouldSucceedWhenTheOwnerNeverLoggedIn(server: GuiceJamesServer): Unit = {
+    val delegationId = server.getProbe(classOf[DelegationProbe]).addAuthorizedUser(bobUsername, andreUsername).serialize
+
+    val response = bobRequest(
+      s"""["Delegate/set", {
+         |  "accountId": "$bobAccountId",
+         |  "destroy": ["$delegationId"]
+         |}, "0"]""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].destroyed")
+      .isEqualTo(s"""["$delegationId"]""")
+  }
+
+  @Test
+  def delegatedAccountGetShouldExposeTheRestriction(server: GuiceJamesServer): Unit = {
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+    bobRequest(
+      s"""["Delegate/set", {
+         |  "accountId": "$bobAccountId",
+         |  "create": {"4f29": {"username": "${andreUsername.asString}", "sendAs": false}}
+         |}, "0"]""".stripMargin)
+
+    val response = `given`(
+      baseRequestSpecBuilder(server)
+        .setAuth(authScheme(UserCredential(andreUsername, ANDRE_PASSWORD)))
+        .addHeader(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+        .setBody(
+          s"""{
+             |  "using": ["urn:ietf:params:jmap:core", "urn:apache:james:params:jmap:delegation"],
+             |  "methodCalls": [["DelegatedAccount/get", {"accountId": "$andreAccountId", "ids": null}, "0"]]
+             |}""".stripMargin)
+        .build, new ResponseSpecBuilder().build)
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].list")
+      .isEqualTo(
+        s"""[{
+           |  "id": "${DelegationId.from(bobUsername, andreUsername).serialize}",
+           |  "username": "${bobUsername.asString}",
+           |  "sendAs": false
+           |}]""".stripMargin)
+  }
+
+  @Test
+  def updateShouldChangeSendAs(server: GuiceJamesServer): Unit = {
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+    val delegationId = server.getProbe(classOf[DelegationProbe]).addAuthorizedUser(bobUsername, andreUsername).serialize
+
+    val restricted = bobRequest(
+      s"""["Delegate/set", {"accountId": "$bobAccountId", "update": {"$delegationId": {"sendAs": false}}}, "0"],
+         |["Delegate/get", {"accountId": "$bobAccountId", "ids": null, "properties": ["sendAs"]}, "1"]""".stripMargin)
+    val lifted = bobRequest(
+      s"""["Delegate/set", {"accountId": "$bobAccountId", "update": {"$delegationId": {"sendAs": true}}}, "0"],
+         |["Delegate/get", {"accountId": "$bobAccountId", "ids": null, "properties": ["sendAs"]}, "1"]""".stripMargin)
+
+    assertThatJson(restricted).inPath("methodResponses[0][1].updated").isEqualTo(s"""{"$delegationId": {}}""")
+    assertThatJson(restricted).inPath("methodResponses[1][1].list").isEqualTo(s"""[{"id": "$delegationId", "sendAs": false}]""")
+    assertThatJson(lifted).inPath("methodResponses[1][1].list").isEqualTo(s"""[{"id": "$delegationId", "sendAs": true}]""")
+  }
+
+  @Test
+  def updateWithoutSendAsShouldBeANoop(server: GuiceJamesServer): Unit = {
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+    val delegationId = server.getProbe(classOf[DelegationProbe]).addAuthorizedUser(bobUsername, andreUsername).serialize
+
+    val response = bobRequest(
+      s"""["Delegate/set", {"accountId": "$bobAccountId", "update": {"$delegationId": {}}}, "0"],
+         |["Delegate/get", {"accountId": "$bobAccountId", "ids": null, "properties": ["sendAs"]}, "1"]""".stripMargin)
+
+    assertThatJson(response).inPath("methodResponses[0][1].updated").isEqualTo(s"""{"$delegationId": {}}""")
+    assertThatJson(response).inPath("methodResponses[1][1].list").isEqualTo(s"""[{"id": "$delegationId", "sendAs": true}]""")
+  }
+
+  @Test
+  def updateShouldFailWhenUnknownDelegation(): Unit = {
+    val delegationId = DelegationId.from(bobUsername, andreUsername).serialize
+
+    val response = bobRequest(
+      s"""["Delegate/set", {"accountId": "$bobAccountId", "update": {"$delegationId": {"sendAs": false}}}, "0"]""")
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].notUpdated")
+      .isEqualTo(
+        s"""{"$delegationId": {
+           |  "type": "notFound",
+           |  "description": "$delegationId is not a delegation of this account"
+           |}}""".stripMargin)
+  }
+
+  @Test
+  def updateShouldNotUpdateTheUsername(server: GuiceJamesServer): Unit = {
+    val delegationId = server.getProbe(classOf[DelegationProbe]).addAuthorizedUser(bobUsername, andreUsername).serialize
+
+    val response = bobRequest(
+      s"""["Delegate/set", {"accountId": "$bobAccountId", "update": {"$delegationId": {"username": "${cedricUsername.asString}"}}}, "0"]""")
+
+    assertThatJson(response)
+      .inPath(s"methodResponses[0][1].notUpdated")
+      .isEqualTo(
+        s"""{"$delegationId": {
+           |  "type": "invalidArguments",
+           |  "description": "Some properties cannot be updated",
+           |  "properties": ["username"]
+           |}}""".stripMargin)
+  }
+
+  @Test
+  def destroyShouldLiftTheRestriction(server: GuiceJamesServer): Unit = {
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+    val delegationId = DelegationId.from(bobUsername, andreUsername).serialize
+    bobRequest(
+      s"""["Delegate/set", {
+         |  "accountId": "$bobAccountId",
+         |  "create": {"4f29": {"username": "${andreUsername.asString}", "sendAs": false}}
+         |}, "0"],
+         |["Delegate/set", {"accountId": "$bobAccountId", "destroy": ["$delegationId"]}, "1"]""".stripMargin)
+
+    // Delegating again, without Delegate/set
+    server.getProbe(classOf[DelegationProbe]).addAuthorizedUser(bobUsername, andreUsername)
+
+    val response = bobRequest(
+      s"""["Delegate/get", {"accountId": "$bobAccountId", "ids": null, "properties": ["sendAs"]}, "0"]""")
+
+    assertThatJson(response).inPath("methodResponses[0][1].list").isEqualTo(s"""[{"id": "$delegationId", "sendAs": true}]""")
+  }
+
+  private def bobRequest(methodCalls: String): String =
+    `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(
+        s"""{
+           |  "using": ["urn:ietf:params:jmap:core", "urn:apache:james:params:jmap:delegation"],
+           |  "methodCalls": [$methodCalls]
+           |}""".stripMargin)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
 }

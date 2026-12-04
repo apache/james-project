@@ -80,7 +80,7 @@ object SessionRoutesContract {
                          |    "urn:apache:james:params:jmap:mail:quota": {},
                          |    "urn:ietf:params:jmap:quota": {},
                          |    "urn:apache:james:params:jmap:mail:identity:sortorder": {},
-                         |    "urn:apache:james:params:jmap:delegation": {},
+                         |    "urn:apache:james:params:jmap:delegation": {"sendAsSupported": true},
                          |    "urn:apache:james:params:jmap:mail:shares": {"subaddressingSupported":true},
                          |    "urn:ietf:params:jmap:vacationresponse":{},
                          |    "urn:ietf:params:jmap:mdn":{}
@@ -120,7 +120,7 @@ object SessionRoutesContract {
                          |        "urn:apache:james:params:jmap:mail:quota": {},
                          |        "urn:ietf:params:jmap:quota": {},
                          |        "urn:apache:james:params:jmap:mail:identity:sortorder": {},
-                         |        "urn:apache:james:params:jmap:delegation": {},
+                         |        "urn:apache:james:params:jmap:delegation": {"sendAsSupported": true},
                          |        "urn:apache:james:params:jmap:mail:shares": {"subaddressingSupported":true},
                          |        "urn:ietf:params:jmap:vacationresponse":{},
                          |        "urn:ietf:params:jmap:mdn":{}
@@ -266,7 +266,7 @@ trait SessionRoutesContract {
                    |        "isPersonal": true,
                    |        "isReadOnly": false,
                    |        "accountCapabilities": {
-                   |            "urn:apache:james:params:jmap:delegation": {},
+                   |            "urn:apache:james:params:jmap:delegation": {"sendAsSupported": true},
                    |            "urn:ietf:params:jmap:submission": {
                    |                "maxDelayedSend": 0,
                    |                "submissionExtensions": {}
@@ -315,7 +315,7 @@ trait SessionRoutesContract {
                    |        "isPersonal": false,
                    |        "isReadOnly": false,
                    |        "accountCapabilities": {
-                   |            "urn:apache:james:params:jmap:delegation": {},
+                   |            "urn:apache:james:params:jmap:delegation": {"sendAsSupported": true},
                    |            "urn:ietf:params:jmap:submission": {
                    |                "maxDelayedSend": 0,
                    |                "submissionExtensions": {}

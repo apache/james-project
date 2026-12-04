@@ -45,12 +45,13 @@ import org.apache.james.jmap.method.EmailSubmissionSetMethod.{CreationFailure, C
 import org.apache.james.jmap.routes.{ProcessingContext, SessionSupplier}
 import org.apache.james.lifecycle.api.{LifecycleUtil, Startable}
 import org.apache.james.mailbox.model.{FetchGroup, MessageId, MessageResult}
-import org.apache.james.mailbox.{MailboxSession, MessageIdManager}
+import org.apache.james.mailbox.{DelegatedSendAs, MailboxSession, MessageIdManager}
 import org.apache.james.metrics.api.MetricFactory
 import org.apache.james.queue.api.MailQueueFactory.SPOOL
 import org.apache.james.queue.api.{MailQueue, MailQueueFactory}
 import org.apache.james.rrt.api.CanSendFrom
 import org.apache.james.server.core.{AddressFields, MailImpl, MimeMessageSource, MimeMessageWrapper, SubmittedHeaderFields}
+import org.apache.james.user.api.UsersRepository
 import org.apache.james.util.{AuditTrail, ReactorUtils}
 import org.apache.mailet.{Attribute, AttributeName, AttributeValue, Mail}
 import org.slf4j.{Logger, LoggerFactory}
@@ -92,6 +93,46 @@ object EmailSubmissionSetMethod {
       case Some(violation) => SMono.error(new IllegalArgumentException(violation.description()))
       case None => SMono.just(mimeMessage)
     }
+
+  /**
+   * Upon delegation, a delegatee restricted to sending on behalf of the delegator (see [[DelegatedSendAs]]) discloses
+   * itself in the Sender field (RFC 5322 section 3.6.2). Mail clients being unaware of this restriction, a missing
+   * Sender field is added, naming the delegatee. A Sender field naming someone else is refused.
+   *
+   * The Email the client stored (e.g. in its Sent mailbox) is left as is: it lacks the added Sender field.
+   */
+  def discloseDelegatee(delegatedSendAs: DelegatedSendAs, usersRepository: UsersRepository, session: MailboxSession)(mimeMessage: MimeMessage): SMono[MimeMessage] =
+    session.getLoggedInUser.toScala.filter(loggedInUser => !loggedInUser.equals(session.getUser)) match {
+      case None => SMono.just(mimeMessage)
+      case Some(delegatee) => SMono(delegatedSendAs.canSendAs(session.getUser, delegatee))
+        .flatMap(canSendAs => if (Boolean.unbox(canSendAs)) {
+          SMono.just(mimeMessage)
+        } else {
+          onBehalfOf(usersRepository, delegatee, mimeMessage)
+        })
+    }
+
+  private def onBehalfOf(usersRepository: UsersRepository, delegatee: Username, mimeMessage: MimeMessage): SMono[MimeMessage] =
+    SMono.fromCallable(() => {
+      // A blank Sender field stands for a missing one
+      val senderField: Option[String] = Option(mimeMessage.getHeader("Sender", null)).filter(field => !field.isBlank)
+      val senders: List[String] = senderField.toList
+        .flatMap(field => Try(AddressFields.parse(field).asScala.toList)
+          .getOrElse(throw ForbiddenFromException(List(field), Properties("sender"))))
+        .map(_.getAddress)
+      if (senders.isEmpty) {
+        // Upon virtual hosting being disabled, the username is not a mail address
+        mimeMessage.setHeader("Sender", usersRepository.getMailAddressFor(delegatee).asString())
+      }
+      val otherSenders: List[String] = senders.filterNot(sender => names(usersRepository, sender, delegatee))
+      if (otherSenders.nonEmpty) {
+        throw ForbiddenFromException(otherSenders, Properties("sender"))
+      }
+      mimeMessage
+    }).subscribeOn(ReactorUtils.BLOCKING_CALL_WRAPPER)
+
+  def names(usersRepository: UsersRepository, address: String, user: Username): Boolean =
+    Try(usersRepository.getUsername(new MailAddress(address))).toOption.contains(user)
 
   sealed trait CreationResult {
     def emailSubmissionCreationId: EmailSubmissionCreationId
@@ -216,6 +257,8 @@ class EmailSubmissionSetMethod @Inject()(serializer: EmailSubmissionSetSerialize
                                          messageIdManager: MessageIdManager,
                                          mailQueueFactory: MailQueueFactory[_ <: MailQueue],
                                          canSendFrom: CanSendFrom,
+                                         delegatedSendAs: DelegatedSendAs,
+                                         usersRepository: UsersRepository,
                                          emailSetMethod: EmailSetMethod,
                                          identityResolver: IdentityResolver,
                                          clock: Clock,
@@ -347,6 +390,7 @@ class EmailSubmissionSetMethod @Inject()(serializer: EmailSubmissionSetSerialize
       submissionId = EmailSubmissionId.generate
       message <- SMono.fromTry(toMimeMessage(submissionId.value, message))
       _ <- validateMimeMessages(message)
+      _ <- EmailSubmissionSetMethod.discloseDelegatee(delegatedSendAs, usersRepository, mailboxSession)(message)
       envelope <- SMono.fromTry(resolveEnvelope(message, request.envelope))
       _ <- validate(mailboxSession)(message, envelope)
       _ <- SMono.fromTry(validateFromParameters(envelope.mailFrom.parameters))
@@ -593,7 +637,7 @@ class EmailSubmissionSetMethod @Inject()(serializer: EmailSubmissionSetSerialize
 
   // Upon delegation, the user who authenticated may disclose itself in Sender (RFC 5322 section 3.6.2)
   private def isLoggedInUser(session: MailboxSession, address: String): Boolean =
-    session.getLoggedInUser.toScala.contains(Username.fromMailAddress(new MailAddress(address)))
+    session.getLoggedInUser.toScala.exists(loggedInUser => EmailSubmissionSetMethod.names(usersRepository, address, loggedInUser))
 
   private def resolveEnvelope(mimeMessage: MimeMessage, maybeEnvelope: Option[Envelope]): Try[Envelope] =
     maybeEnvelope.map(Success(_)).getOrElse(extractEnvelope(mimeMessage))
