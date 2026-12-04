@@ -82,22 +82,14 @@ public class InMemoryAnnotationMapper implements AnnotationMapper {
 
     @Override
     public List<MailboxAnnotation> getAnnotationsByKeysWithOneDepth(MailboxId mailboxId, final Set<MailboxAnnotationKey> keys) {
-        return getAnnotationsByKeysWithAllDepth(mailboxId, keys)
+        return retrieveAllAnnotations((InMemoryId) mailboxId)
             .stream()
-            .filter(getPredicateFilterByOne(keys))
+            .filter(input -> keys.stream().anyMatch(key -> key.isParentOrIsEqual(input.getKey())))
             .collect(ImmutableList.toImmutableList());
     }
 
     private Predicate<MailboxAnnotation> getPredicateFilterByAll(final Set<MailboxAnnotationKey> keys) {
         return input -> keys.stream().anyMatch(filterAnnotationsByPrefix(input));
-    }
-
-    private Predicate<MailboxAnnotation> getPredicateFilterByOne(final Set<MailboxAnnotationKey> keys) {
-        return input -> keys.stream().anyMatch(filterAnnotationsByParentKey(input.getKey()));
-    }
-
-    private Predicate<MailboxAnnotationKey> filterAnnotationsByParentKey(final MailboxAnnotationKey input) {
-        return key -> input.countComponents() <= (key.countComponents() + 1);
     }
 
     private Predicate<MailboxAnnotationKey> filterAnnotationsByPrefix(final MailboxAnnotation input) {
