@@ -19,6 +19,7 @@
 
 package org.apache.james.mailbox.model;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
 import com.google.common.base.MoreObjects;
@@ -52,11 +53,14 @@ public class MailboxAnnotation {
         return value;
     }
 
+    /**
+     * @return the size of the value in octets, once encoded in UTF-8 as it is sent to IMAP clients (RFC 5464)
+     */
     public int size() {
         if (isNil()) {
             return 0;
         }
-        return value.get().length();
+        return value.get().getBytes(StandardCharsets.UTF_8).length;
     }
 
     @Override
