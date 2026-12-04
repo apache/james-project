@@ -446,7 +446,8 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
             && attempt.reader() instanceof NettyImapRequestLineReader;
         int restOfLineStart = buffer.readerIndex();
         int scanStart = scanWholeLine ? ((NettyImapRequestLineReader) attempt.reader()).lineStart() : restOfLineStart;
-        if (endOfLineReached(buffer)) {
+        int endOfLineSearchStart = attempt.reader() instanceof NettyImapRequestLineReader nettyReader ? nettyReader.literalContentEnd() : 0;
+        if (endOfLineReached(buffer, endOfLineSearchStart)) {
             if (scanWholeLine) {
                 rejectedLineScanner.scan(buffer, scanStart, restOfLineStart);
                 onRejectedLineEnd(session);
@@ -462,7 +463,7 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
         } catch (DecodingException e) {
             // The reader refuses to go further (eg the line length limit is exceeded): skip what is left
             // of the line without it, so that the outcome does not depend on what was already received.
-            skipToEndOfLine(buffer);
+            skipToEndOfLine(buffer, endOfLineSearchStart);
         }
         rejectedLineScanner.scan(buffer, scanStart, buffer.readerIndex());
         if (!discardUntilEndOfLine) {
@@ -539,8 +540,8 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
         }
     }
 
-    private void skipToEndOfLine(ByteBuf buffer) {
-        if (endOfLineReached(buffer)) {
+    private void skipToEndOfLine(ByteBuf buffer, int endOfLineSearchStart) {
+        if (endOfLineReached(buffer, endOfLineSearchStart)) {
             return;
         }
         int endOfLine = buffer.bytesBefore((byte) '\n');
@@ -552,8 +553,12 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
         }
     }
 
-    private boolean endOfLineReached(ByteBuf buffer) {
-        return buffer.readerIndex() > 0 && buffer.getByte(buffer.readerIndex() - 1) == '\n';
+    /**
+     * @param endOfLineSearchStart where the line feed ending the line may start: a line feed before it, such as the
+     *                             last byte of a literal, does not end the line.
+     */
+    private boolean endOfLineReached(ByteBuf buffer, int endOfLineSearchStart) {
+        return buffer.readerIndex() > endOfLineSearchStart && buffer.getByte(buffer.readerIndex() - 1) == '\n';
     }
 
     private void discardRestOfRejectedLine(ChannelHandlerContext ctx, ByteBuf in) throws IOException {

@@ -51,6 +51,8 @@ public class NettyImapRequestLineReader extends AbstractNettyImapRequestLineRead
     private int read = 0;
     // Where the current line starts in the buffer: after the content of the last literal read
     private int lineStart;
+    // Where the content of the last literal read ends in the buffer: the command start before any literal
+    private int literalContentEnd;
     private int literalCount = 0;
     private final int maxLiteralSize;
     private final int maxFrameLength;
@@ -62,6 +64,7 @@ public class NettyImapRequestLineReader extends AbstractNettyImapRequestLineRead
         this.maxLiteralSize  = maxLiteralSize;
         this.maxFrameLength = maxFrameLength;
         this.lineStart = initialReaderIndex;
+        this.literalContentEnd = initialReaderIndex;
     }
 
     /**
@@ -70,6 +73,14 @@ public class NettyImapRequestLineReader extends AbstractNettyImapRequestLineRead
      */
     public int lineStart() {
         return lineStart;
+    }
+
+    /**
+     * @return the index in the buffer right after the content of the last literal read, the command start if none was read: a line
+     * feed before it is part of a literal, not the end of the command line.
+     */
+    public int literalContentEnd() {
+        return literalContentEnd;
     }
     
 
@@ -151,6 +162,7 @@ public class NettyImapRequestLineReader extends AbstractNettyImapRequestLineRead
         // The line resumes after the literal content, even when the end of line check after it fails:
         // the content of a literal must not be scanned for a literal announcement.
         lineStart = buffer.readerIndex() + size;
+        literalContentEnd = lineStart;
 
         try {
             // limit the size via commons-io as ByteBufInputStream size limiting is buggy

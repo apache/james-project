@@ -944,6 +944,23 @@ class ImapRequestFrameDecoderTest {
     }
 
     @Test
+    void restOfARejectedLineShouldNotBeDecodedWhenItsLiteralEndsWithALineFeed() {
+        byte[] stream = ("2 SETMETADATA INBOX (/private/comment {34}\r\n"
+            + "abc\0" + "x".repeat(28) + "\r\n"
+            + "4 NOOP\r\n"
+            + "5 NOOP\r\n").getBytes(StandardCharsets.US_ASCII);
+
+        // literal held in memory
+        assertThat(decode(true, 4096, 0, 2304, List.of(stream)))
+            .noneMatch(message -> message.contains("tag=4"))
+            .anyMatch(message -> message.contains("tag=5, command=NOOP"));
+        // literal spooled to a file
+        assertThat(decode(true, 16, 0, 2304, List.of(stream)))
+            .noneMatch(message -> message.contains("tag=4"))
+            .anyMatch(message -> message.contains("tag=5, command=NOOP"));
+    }
+
+    @Test
     void aMetadataValueWithinTheStringLiteralLimitShouldBeDecoded() {
         List<byte[]> chunks = List.of(
             ("a SETMETADATA INBOX (/private/comment {8192+}\r\n" + "x".repeat(8192) + ")\r\nb NOOP\r\n").getBytes(StandardCharsets.US_ASCII));
