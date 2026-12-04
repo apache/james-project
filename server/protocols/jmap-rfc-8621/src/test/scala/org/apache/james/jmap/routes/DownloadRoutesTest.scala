@@ -44,4 +44,30 @@ class DownloadRoutesTest {
     "text/csv", "text/calendar; method=REQUEST", "text/vcard", "text/markdown", "application/json"))
   def isActiveContentShouldBeFalseForPassiveTypes(contentType: String): Unit =
     assertThat(DownloadRoutes.isActiveContent(contentType)).isFalse
+
+  @Test
+  def attachmentContentDispositionShouldEscapeQuotesAndBackslashes(): Unit = {
+    assertThat(DownloadRoutes.attachmentContentDisposition("x\"; filename*=UTF-8''evil.html"))
+      .isEqualTo("attachment; filename=\"x\\\"; filename*=UTF-8''evil.html\"")
+    assertThat(DownloadRoutes.attachmentContentDisposition("a\\b.txt"))
+      .isEqualTo("attachment; filename=\"a\\\\b.txt\"")
+  }
+
+  @Test
+  def attachmentContentDispositionShouldStripControlCharacters(): Unit = {
+    assertThat(DownloadRoutes.attachmentContentDisposition("a\r\nb\u0000.txt"))
+      .isEqualTo("attachment; filename=\"ab.txt\"")
+    assertThat(DownloadRoutes.attachmentContentDisposition("\r\n"))
+      .isEqualTo("attachment")
+  }
+
+  @Test
+  def attachmentContentDispositionShouldPercentEncodeNonAsciiNames(): Unit =
+    assertThat(DownloadRoutes.attachmentContentDisposition("été \"x\".txt"))
+      .isEqualTo("attachment; filename=\"ete \\\"x\\\".txt\"; filename*=UTF-8''%C3%A9t%C3%A9%20%22x%22.txt")
+
+  @Test
+  def attachmentContentDispositionShouldReplaceOtherNonAsciiCharactersInTheAsciiFallback(): Unit =
+    assertThat(DownloadRoutes.attachmentContentDisposition("日本.txt"))
+      .isEqualTo("attachment; filename=\"__.txt\"; filename*=UTF-8''%E6%97%A5%E6%9C%AC.txt")
 }

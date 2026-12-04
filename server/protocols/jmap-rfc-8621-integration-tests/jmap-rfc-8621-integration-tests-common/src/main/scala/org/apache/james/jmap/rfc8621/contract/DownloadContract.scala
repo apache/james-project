@@ -561,6 +561,49 @@ trait DownloadContract {
   }
 
   @Test
+  def downloadShouldEscapeQuotesAndBackslashesInTheFileName(server: GuiceJamesServer): Unit = {
+    val path = MailboxPath.inbox(bobUsername)
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(path)
+    val messageId: MessageId = server.getProbe(classOf[MailboxProbeImpl])
+      .appendMessage(bobUsername.asString, path, AppendCommand.from(
+        ClassLoaderUtils.getSystemResourceAsSharedStream("eml/multipart_simple.eml")))
+      .getMessageId
+
+    val contentDisposition = `given`
+      .basePath("")
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .queryParam("name", "x\"; filename*=UTF-8''evil\\.html")
+    .when
+      .get(s"/download/$bobAccountId/${messageId.serialize()}_3")
+    .`then`
+      .statusCode(SC_OK)
+      .extract()
+      .header("Content-Disposition")
+
+    assertThat(contentDisposition).isEqualTo("attachment; filename=\"x\\\"; filename*=UTF-8''evil\\\\.html\"")
+  }
+
+  @Test
+  def downloadShouldPercentEncodeNonAsciiFileNames(server: GuiceJamesServer): Unit = {
+    val path = MailboxPath.inbox(bobUsername)
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(path)
+    val messageId: MessageId = server.getProbe(classOf[MailboxProbeImpl])
+      .appendMessage(bobUsername.asString, path, AppendCommand.from(
+        ClassLoaderUtils.getSystemResourceAsSharedStream("eml/multipart_simple.eml")))
+      .getMessageId
+
+    `given`
+      .basePath("")
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .queryParam("name", "été.txt")
+    .when
+      .get(s"/download/$bobAccountId/${messageId.serialize()}_3")
+    .`then`
+      .statusCode(SC_OK)
+      .header("Content-Disposition", "attachment; filename=\"ete.txt\"; filename*=UTF-8''%C3%A9t%C3%A9.txt")
+  }
+
+  @Test
   def downloadMessageShouldDiscardNameWhenNotSuppliedByTheClient(server: GuiceJamesServer): Unit = {
     val path = MailboxPath.inbox(bobUsername)
     server.getProbe(classOf[MailboxProbeImpl]).createMailbox(path)
