@@ -52,7 +52,7 @@ object MailboxSetCreatePerformer {
     def asMailboxSetError: SetError = exception match {
       case e: MailboxNotFoundException =>
         LOGGER.info("Can't create mailbox: Mailbox not found: {}", e.getMessage)
-        SetError.invalidArguments(SetErrorDescription(e.getMessage), Some(Properties("parentId")))
+        SetError.invalidProperties(SetErrorDescription(e.getMessage), Some(Properties("parentId")))
       case e: MailboxExistsException =>
         LOGGER.info("Mailbox already exists: {}", e.getMailboxName)
         SetError.invalidArguments(SetErrorDescription(e.getMessage), Some(Properties("name")))
@@ -164,6 +164,9 @@ class MailboxSetCreatePerformer @Inject()(serializer: MailboxSerializer,
   private def invalidRights(description: String): MailboxCreationParseException =
     MailboxCreationParseException(SetError.invalidProperties(SetErrorDescription(description), Some(Properties("rights"))))
 
+  private def invalidParentReference(description: String): MailboxCreationParseException =
+    MailboxCreationParseException(SetError.invalidProperties(SetErrorDescription(description), Some(Properties("parentId"))))
+
   private def resolvePath(mailboxSession: MailboxSession,
                           mailboxCreationRequest: MailboxCreationRequest,
                           supportSharedMailbox: Boolean): Either[Exception, MailboxPath] = {
@@ -175,7 +178,7 @@ class MailboxSetCreatePerformer @Inject()(serializer: MailboxSerializer,
         parentId <- Try(mailboxIdFactory.fromString(maybeParentId.id))
           .toEither
           .left
-          .map(e => new IllegalArgumentException(e.getMessage, e))
+          .map(_ => invalidParentReference(s"parentId '${maybeParentId.id.value}' is not a valid mailbox id"))
         parentPathPreAssert <- retrievePath(parentId, mailboxSession)
         parentPath <- validateCapabilityIfSharedMailbox(mailboxSession, parentId, supportSharedMailbox).apply(parentPathPreAssert)
       } yield {

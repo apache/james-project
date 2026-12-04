@@ -2306,7 +2306,7 @@ trait MailboxSetMethodContract {
          |      "accountId": "29883977c13473ae7cb7678ef767cbfbaffc8a44a6e463d971d23a65c1dc4af6",
          |      "notCreated": {
          |        "C42": {
-         |          "type": "invalidArguments",
+         |          "type": "invalidProperties",
          |          "description": "${mailboxId.serialize} can not be found",
          |          "properties":["parentId"]
          |        }
@@ -2314,6 +2314,66 @@ trait MailboxSetMethodContract {
          |    },
          |    "c1"]]
          |}""".stripMargin)
+  }
+
+  @Test
+  def mailboxSetShouldRejectAnUnparsableParentId(): Unit = {
+    val request =
+      s"""{
+         |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+         |  "methodCalls": [["Mailbox/set", {
+         |    "accountId": "$ACCOUNT_ID",
+         |    "create": {"C42": {"name": "child", "parentId": "notAMailboxId"}}
+         |  }, "c1"]]
+         |}""".stripMargin
+
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(request)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].notCreated.C42")
+      .isEqualTo("""{"type": "invalidProperties", "description": "parentId 'notAMailboxId' is not a valid mailbox id", "properties": ["parentId"]}""")
+  }
+
+  @Test
+  def mailboxSetShouldRejectAParentIdReferencingAnotherTypeOfCreation(): Unit = {
+    val request =
+      s"""{
+         |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission"],
+         |  "methodCalls": [
+         |    ["Identity/set", {"accountId": "$ACCOUNT_ID", "create": {"ident": {"email": "${BOB.asString()}", "name": "Bob"}}}, "c1"],
+         |    ["Mailbox/set", {"accountId": "$ACCOUNT_ID", "create": {"C42": {"name": "child", "parentId": "#ident"}}}, "c2"]
+         |  ]
+         |}""".stripMargin
+
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(request)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].created.ident")
+      .isObject
+    // Depending on the mailbox id format, the identity id is either not a mailbox id or the id of no mailbox
+    assertThatJson(response)
+      .inPath("methodResponses[1][1].notCreated.C42")
+      .isEqualTo("""{"type": "invalidProperties", "description": "${json-unit.ignore}", "properties": ["parentId"]}""")
   }
 
   @Test
