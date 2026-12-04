@@ -53,7 +53,7 @@ object MailboxSetCreatePerformer {
     def asMailboxSetError: SetError = exception match {
       case e: MailboxNotFoundException =>
         LOGGER.info("Can't create mailbox: Mailbox not found: {}", e.getMessage)
-        SetError.invalidArguments(SetErrorDescription(e.getMessage), Some(Properties("parentId")))
+        SetError.invalidProperties(SetErrorDescription(e.getMessage), Some(Properties("parentId")))
       case e: MailboxExistsException =>
         LOGGER.info("Mailbox already exists: {}", e.getMailboxName)
         SetError.invalidArguments(SetErrorDescription(e.getMessage), Some(Properties("name")))
@@ -205,7 +205,7 @@ class MailboxSetCreatePerformer @Inject()(serializer: MailboxSerializer,
         parentId <- Try(mailboxIdFactory.fromString(maybeParentId.id.value))
           .toEither
           .left
-          .map(e => new IllegalArgumentException(e.getMessage, e))
+          .map(_ => invalidParentReference(s"parentId '${maybeParentId.id.value}' is not a valid mailbox id"))
         parentPathPreAssert <- retrievePath(parentId, mailboxSession)
         parentPath <- validateCapabilityIfSharedMailbox(mailboxSession, parentId, supportSharedMailbox).apply(parentPathPreAssert)
       } yield {
