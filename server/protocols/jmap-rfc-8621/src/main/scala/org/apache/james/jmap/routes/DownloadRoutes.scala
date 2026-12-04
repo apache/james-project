@@ -20,6 +20,7 @@ package org.apache.james.jmap.routes
 
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
+import java.text.Normalizer
 import java.util.concurrent.Callable
 import java.util.function.Consumer
 import java.util.stream.Stream
@@ -53,8 +54,6 @@ import org.apache.james.mailbox.model.ContentType.{MediaType, MimeType, SubType}
 import org.apache.james.mailbox.model._
 import org.apache.james.mailbox.{AttachmentIdFactory, AttachmentManager, MailboxSession, MessageIdManager}
 import org.apache.james.metrics.api.{Metric, MetricFactory}
-import org.apache.james.mime4j.codec.EncoderUtil
-import org.apache.james.mime4j.codec.EncoderUtil.Usage
 import org.apache.james.mime4j.dom.SingleBody
 import org.apache.james.mime4j.message.DefaultMessageWriter
 import org.apache.james.util.ReactorUtils
@@ -134,6 +133,44 @@ object DownloadRoutes {
       PASSIVE_MIME_TYPES.contains(essence) || (PASSIVE_TOP_LEVEL_TYPES.contains(topLevelType) && !subType.endsWith("+xml"))
     case _ => false
   }
+
+  // RFC 8187 attr-char, the characters an ext-value carries without percent encoding
+  private val ATTR_CHAR: CharMatcher = CharMatcher.inRange('a', 'z')
+    .or(CharMatcher.inRange('A', 'Z'))
+    .or(CharMatcher.inRange('0', '9'))
+    .or(CharMatcher.anyOf("!#$&+-.^_`|~"))
+
+  // RFC 6266: an ASCII name is a quoted-string, any other name a RFC 8187 ext-value preceded by an ASCII approximation (section 4.3)
+  def attachmentContentDisposition(rawName: String): String = {
+    val name = CharMatcher.javaIsoControl.removeFrom(rawName)
+    if (name.isEmpty) {
+      "attachment"
+    } else if (CharMatcher.ascii.matchesAllOf(name)) {
+      "attachment; filename=" + quotedString(name)
+    } else {
+      "attachment; filename=" + quotedString(asciiApproximation(name)) + "; filename*=UTF-8''" + percentEncode(name)
+    }
+  }
+
+  private def quotedString(name: String): String =
+    "\"" + name.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+  private def asciiApproximation(name: String): String =
+    CharMatcher.ascii.negate.replaceFrom(
+      Normalizer.normalize(name, Normalizer.Form.NFD).replaceAll("\\p{M}", ""),
+      '_')
+
+  private def percentEncode(name: String): String =
+    name.getBytes(StandardCharsets.UTF_8)
+      .map(byte => {
+        val char = (byte & 0xFF).toChar
+        if (ATTR_CHAR.matches(char)) {
+          char.toString
+        } else {
+          "%%%02X".format(byte & 0xFF)
+        }
+      })
+      .mkString
 }
 
 sealed trait BlobResolutionResult {
@@ -432,18 +469,8 @@ class DownloadRoutes @Inject()(@Named(InjectionKeys.RFC_8621) val authenticator:
     resp => resp.header(HttpHeaderNames.CACHE_CONTROL, "private, immutable, max-age=31536000")
       .header(HttpHeaderNames.VARY, HttpHeaderNames.AUTHORIZATION)
 
-  private def addContentDispositionHeaderRegardingEncoding(rawName: String, resp: HttpServerResponse): HttpServerResponse = {
-    val name = Name.normalize(rawName)
-    if (CharMatcher.ascii.matchesAllOf(name)) {
-      Try(resp.header("Content-Disposition", "attachment; filename=\"" + name + "\""))
-        // Can fail if the file name contains valid ascii character that are invalid in a contentDisposition header
-        .getOrElse(resp.header("Content-Disposition", encodedFileName(name)))
-    } else {
-      resp.header("Content-Disposition", encodedFileName(name))
-    }
-  }
-
-  private def encodedFileName(name: String) = "attachment; filename*=\"" + EncoderUtil.encodeEncodedWord(name, Usage.TEXT_TOKEN) + "\""
+  private def addContentDispositionHeaderRegardingEncoding(rawName: String, resp: HttpServerResponse): HttpServerResponse =
+    resp.header("Content-Disposition", DownloadRoutes.attachmentContentDisposition(Name.normalize(rawName)))
 
   private def queryParam(httpRequest: HttpServerRequest, parameterName: String): Option[String] =
     queryParam(parameterName, httpRequest.uri)
