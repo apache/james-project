@@ -84,7 +84,9 @@ object DownloadRoutes {
     "text/xsl")
 
   def isActiveContent(contentType: String): Boolean =
-    ACTIVE_MIME_TYPES.contains(contentType.split(';').head.trim.toLowerCase(Locale.US))
+    contentType.split(';').headOption
+      .map(_.trim.toLowerCase(Locale.US))
+      .exists(ACTIVE_MIME_TYPES.contains)
 }
 
 sealed trait BlobResolutionResult {
