@@ -160,6 +160,9 @@ public interface StatusResponse extends ImapResponseMessage {
         /** RFC5162 <code>CLOSED</code> response code */
         private static final ResponseCode CLOSED = new ResponseCode("CLOSED");
 
+        /** RFC4978 <code>COMPRESSIONACTIVE</code> response code */
+        private static final ResponseCode COMPRESSION_ACTIVE = new ResponseCode("COMPRESSIONACTIVE");
+
         
         /** RFC4315 <code>APPENDUID</code> response code */
         public static ResponseCode appendUid(UidValidity uidValidity, UidRange[] uids) {
@@ -229,6 +232,15 @@ public interface StatusResponse extends ImapResponseMessage {
          */
         public static ResponseCode closed() {
             return CLOSED;
+        }
+
+        /**
+         * Creates a RFC4978 <code>COMPRESSIONACTIVE</code> response code
+         *
+         * @return code
+         */
+        public static ResponseCode compressionActive() {
+            return COMPRESSION_ACTIVE;
         }
         
         /**

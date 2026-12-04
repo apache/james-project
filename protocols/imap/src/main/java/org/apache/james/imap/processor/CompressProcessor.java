@@ -55,7 +55,8 @@ public class CompressProcessor extends AbstractProcessor<CompressRequest> implem
             if (session.isCompressionSupported()) {
                 Object obj = session.getAttribute(COMPRESSED);
                 if (obj != null) {
-                    responder.respond(factory.taggedNo(request.getTag(), request.getCommand(), HumanReadableText.COMPRESS_ALREADY_ACTIVE));
+                    responder.respond(factory.taggedNo(request.getTag(), request.getCommand(), HumanReadableText.COMPRESS_ALREADY_ACTIVE,
+                        StatusResponse.ResponseCode.compressionActive()));
                 } else {
                     if (!request.getAlgorithm().equalsIgnoreCase(ALGO)) {
                         responder.respond(factory.taggedBad(request.getTag(), request.getCommand(), HumanReadableText.ILLEGAL_ARGUMENTS));
