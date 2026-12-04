@@ -37,6 +37,7 @@ import net.javacrumbs.jsonunit.core.Option.IGNORING_ARRAY_ORDER
 import org.apache.http.HttpStatus.SC_OK
 import org.apache.james.GuiceJamesServer
 import org.apache.james.core.Username
+import org.apache.james.core.quota.QuotaCountLimit
 import org.apache.james.jmap.core.ResponseObject.SESSION_STATE
 import org.apache.james.jmap.core.UuidState.INSTANCE
 import org.apache.james.jmap.http.UserCredential
@@ -50,7 +51,7 @@ import org.apache.james.mailbox.MessageManager.AppendCommand
 import org.apache.james.mailbox.model.MailboxACL.{EntryKey, Right}
 import org.apache.james.mailbox.model.{MailboxACL, MailboxConstants, MailboxId, MailboxPath}
 import org.apache.james.mime4j.dom.Message
-import org.apache.james.modules.{ACLProbeImpl, MailboxProbeImpl}
+import org.apache.james.modules.{ACLProbeImpl, MailboxProbeImpl, QuotaProbesImpl}
 import org.apache.james.util.concurrency.ConcurrentTestRunner
 import org.apache.james.utils.DataProbeImpl
 import org.assertj.core.api.Assertions.assertThat
@@ -1896,6 +1897,59 @@ trait MailboxSetMethodContract extends MailboxSetCreationDependencyContract with
       .isEqualTo("forbidden")
     assertThat(server.getProbe(classOf[MailboxProbeImpl]).listUserMailboxes(andreUsername.asString()))
       .doesNotContain("Shared.child")
+  }
+
+  @Test
+  def updateParentIdIntoAnotherQuotaRootShouldRespectItsQuota(server: GuiceJamesServer): Unit = {
+    val sharedPath = MailboxPath.forUser(andreUsername, "Shared")
+    val sharedId: MailboxId = server.getProbe(classOf[MailboxProbeImpl]).createMailbox(sharedPath)
+    server.getProbe(classOf[ACLProbeImpl])
+      .replaceRights(sharedPath, bobUsername.asString, new MailboxACL.Rfc4314Rights(Right.Lookup, Right.Read, Right.CreateMailbox))
+    val movedPath = MailboxPath.forUser(bobUsername, "moved")
+    val movedId: MailboxId = server.getProbe(classOf[MailboxProbeImpl]).createMailbox(movedPath)
+    server.getProbe(classOf[MailboxProbeImpl]).appendMessage(bobUsername.asString, movedPath,
+      AppendCommand.from(Message.Builder.of().setSubject("test").setBody("testmail", StandardCharsets.UTF_8).build()))
+    val quotaProbe = server.getProbe(classOf[QuotaProbesImpl])
+    quotaProbe.setMaxMessageCount(quotaProbe.getQuotaRoot(sharedPath), QuotaCountLimit.count(0L))
+    val request =
+      s"""
+        |{
+        |   "using": [ "urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:apache:james:params:jmap:mail:shares" ],
+        |   "methodCalls": [
+        |       [
+        |           "Mailbox/set",
+        |           {
+        |                "accountId": "${bobAccountId}",
+        |                "update": {
+        |                    "${movedId.serialize}": {
+        |                      "parentId": "${sharedId.serialize}"
+        |                    }
+        |                }
+        |           },
+        |    "c1"
+        |       ]
+        |   ]
+        |}
+        |""".stripMargin
+
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(request)
+    .when
+      .post
+    .`then`
+      .log().ifValidationFails()
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response)
+      .inPath(s"methodResponses[0][1].notUpdated.${movedId.serialize}.type")
+      .isEqualTo("overQuota")
+    assertThat(server.getProbe(classOf[MailboxProbeImpl]).listUserMailboxes(bobUsername.asString()))
+      .contains("moved")
   }
 
   @Test
