@@ -208,7 +208,7 @@ class MailboxSetUpdatePerformer @Inject()(serializer: MailboxSerializer,
 
   private def revertRights(mailboxId: MailboxId, rightsRevert: Seq[MailboxACL.ACLCommand], mailboxSession: MailboxSession): Unit =
     rightsRevert.foreach(command => try {
-      mailboxManager.applyRightsCommand(mailboxId, command, mailboxSession)
+      mailboxManager.restoreRights(mailboxId, command, mailboxSession)
     } catch {
       case e: Exception => MailboxSetUpdatePerformer.LOGGER.error("Failed to restore the rights of {} for {} after a failed update",
         mailboxId.serialize(), command.getEntryKey.serialize(), e)
