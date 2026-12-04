@@ -31,10 +31,12 @@ import org.apache.james.mailbox.MailboxAnnotationManager;
 import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.ReadOnlyAnnotationPredicate;
 import org.apache.james.mailbox.exception.AnnotationException;
+import org.apache.james.mailbox.exception.AnnotationTooBigException;
 import org.apache.james.mailbox.exception.InsufficientRightsException;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.exception.MailboxNotFoundException;
 import org.apache.james.mailbox.exception.PrivateAnnotationException;
+import org.apache.james.mailbox.exception.TooManyAnnotationsException;
 import org.apache.james.mailbox.model.Mailbox;
 import org.apache.james.mailbox.model.MailboxACL.Right;
 import org.apache.james.mailbox.model.MailboxAnnotation;
@@ -162,7 +164,7 @@ public class StoreMailboxAnnotationManager implements MailboxAnnotationManager {
             return Mono.error(new AnnotationException("annotation is read-only: " + readOnlyAnnotation.get().getKey().asString()));
         }
         if (mailboxAnnotations.stream().anyMatch(annotation -> annotation.size() > limitAnnotationSize)) {
-            return Mono.error(new AnnotationException("annotation too big."));
+            return Mono.error(new AnnotationTooBigException(limitAnnotationSize));
         }
         return checkAnnotationCount(mailboxId, mailboxAnnotations, annotationMapper);
     }
@@ -185,7 +187,7 @@ public class StoreMailboxAnnotationManager implements MailboxAnnotationManager {
                 int countChange = countChanges.stream().mapToInt(Integer::intValue).sum();
                 return Mono.from(annotationMapper.countAnnotationsReactive(mailboxId))
                     .filter(count -> count + countChange > limitOfAnnotations)
-                    .flatMap(limited -> Mono.<Void>error(new AnnotationException("too many annotations.")));
+                    .flatMap(limited -> Mono.<Void>error(new TooManyAnnotationsException()));
             });
     }
 

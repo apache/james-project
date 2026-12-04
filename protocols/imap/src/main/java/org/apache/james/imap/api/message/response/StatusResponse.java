@@ -373,6 +373,25 @@ public interface StatusResponse extends ImapResponseMessage {
         public static ResponseCode metadataNoPrivate() {
             return new ResponseCode("METADATA NOPRIVATE");
         }
+
+        /**
+         * RFC 5464 section 4.3: an annotation value is larger than the maximum size accepted
+         *
+         * @param maximumSize maximum octet count of a value
+         * @return <code>ResponseCode</code>
+         */
+        public static ResponseCode metadataMaxsize(long maximumSize) {
+            return new ResponseCode("METADATA MAXSIZE", maximumSize);
+        }
+
+        /**
+         * RFC 5464 section 4.3: the maximum number of annotations is reached
+         *
+         * @return <code>ResponseCode</code>
+         */
+        public static ResponseCode metadataTooMany() {
+            return new ResponseCode("METADATA TOOMANY");
+        }
         
         /**
          * Create a RFC4551 <code>NOMODSEQ</code> response code

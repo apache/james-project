@@ -37,10 +37,12 @@ import org.apache.james.imap.message.request.SetMetadataRequest;
 import org.apache.james.mailbox.MailboxManager;
 import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.exception.AnnotationException;
+import org.apache.james.mailbox.exception.AnnotationTooBigException;
 import org.apache.james.mailbox.exception.InsufficientRightsException;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.exception.MailboxNotFoundException;
 import org.apache.james.mailbox.exception.PrivateAnnotationException;
+import org.apache.james.mailbox.exception.TooManyAnnotationsException;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.metrics.api.MetricFactory;
 import org.apache.james.util.MDCBuilder;
@@ -109,6 +111,12 @@ public class SetMetadataProcessor extends AbstractMailboxProcessor<SetMetadataRe
             .onErrorResume(PrivateAnnotationException.class,
                 error -> Mono.fromRunnable(() -> no(request, responder, new HumanReadableText(HumanReadableText.MAILBOX_ANNOTATION_KEY, error.getMessage()),
                     StatusResponse.ResponseCode.metadataNoPrivate())))
+            .onErrorResume(AnnotationTooBigException.class,
+                error -> Mono.fromRunnable(() -> no(request, responder, new HumanReadableText(HumanReadableText.MAILBOX_ANNOTATION_KEY, error.getMessage()),
+                    StatusResponse.ResponseCode.metadataMaxsize(error.getMaximumSize()))))
+            .onErrorResume(TooManyAnnotationsException.class,
+                error -> Mono.fromRunnable(() -> no(request, responder, new HumanReadableText(HumanReadableText.MAILBOX_ANNOTATION_KEY, error.getMessage()),
+                    StatusResponse.ResponseCode.metadataTooMany())))
             .onErrorResume(AnnotationException.class,
                 error -> Mono.fromRunnable(() -> no(request, responder, new HumanReadableText(HumanReadableText.MAILBOX_ANNOTATION_KEY, error.getMessage()))))
             .onErrorResume(MailboxException.class,
