@@ -34,7 +34,7 @@ If no unit is given, the value is interpreted as bytes.
 | Sets a hard size limit for IMAP literals and incoming IMAP messages.
 If exceeded, an exception is thrown.
 This value is communicated to the client via the IMAP APPENDLIMIT extension.
-It is optional and defaults to 0 (unlimited).
+It is optional and defaults to `100M` (100 mebibytes). 0 means unlimited.
 Unit parsing is the same as with `inMemorySizeLimit` above.
 
 | `timeout`

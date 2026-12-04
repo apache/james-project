@@ -98,7 +98,7 @@ public class IMAPServer extends AbstractConfigurableAsyncServer implements ImapC
     public static final int DEFAULT_MAX_LINE_LENGTH = 65536; // Use a big default
     public static final Size DEFAULT_IN_MEMORY_SIZE_LIMIT = Size.of(10L, Size.Unit.M); // Use 10MiB as default
     public static final int DEFAULT_TIMEOUT = 30 * 60; // default timeout is 30 minutes
-    public static final int DEFAULT_LITERAL_SIZE_LIMIT = 0;
+    public static final int DEFAULT_LITERAL_SIZE_LIMIT = Math.toIntExact(Size.of(100L, Size.Unit.M).asBytes()); // 0 means unlimited
 
     private final ImapProcessor processor;
     private final ImapEncoder encoder;
