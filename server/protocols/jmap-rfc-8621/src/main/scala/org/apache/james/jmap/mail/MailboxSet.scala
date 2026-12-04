@@ -300,18 +300,26 @@ object SharedWithAnyoneValidator {
       .getOrElse(invalidPatchMessage(ANYONE_KEY))
 }
 
-object SharedWithResetUpdate {
+object SharedWithValidator {
   import SharedWithGroupValidator.GROUP_KEYS_NOT_SUPPORTED
 
+  // Rules a whole set of sharing rights must follow, whether it resets sharedWith or is set at creation
+  def validate(rights: Rights): Either[PatchUpdateValidationException, Rights] =
+    if (rights.rights.keys.exists(_.getNameType == NameType.group)) {
+      Left(InvalidUpdateException("sharedWith", GROUP_KEYS_NOT_SUPPORTED))
+    } else if (!SharedWithAnyoneValidator.areValidPatches(rights.rights)) {
+      Left(InvalidPatchException(SharedWithAnyoneValidator.invalidPatchMessage(rights.rights)))
+    } else {
+      scala.Right(rights)
+    }
+}
+
+object SharedWithResetUpdate {
   def parse(serializer: MailboxSerializer, capabilities: Set[CapabilityIdentifier])
            (newValue: JsValue): Either[PatchUpdateValidationException, Update] =
     if (capabilities.contains(CapabilityIdentifier.JAMES_SHARES)) {
       serializer.deserializeRights(input = newValue) match {
-        case JsSuccess(value, _) if value.rights.keys.exists(_.getNameType == NameType.group) =>
-          Left(InvalidUpdateException("sharedWith", GROUP_KEYS_NOT_SUPPORTED))
-        case JsSuccess(value, _) if !SharedWithAnyoneValidator.areValidPatches(value.rights) =>
-          Left(InvalidPatchException(SharedWithAnyoneValidator.invalidPatchMessage(value.rights)))
-        case JsSuccess(value, _) => scala.Right(SharedWithResetUpdate(value))
+        case JsSuccess(value, _) => SharedWithValidator.validate(value).map(SharedWithResetUpdate(_))
         case JsError(errors) => Left(InvalidUpdateException("sharedWith", s"Specified value do not match the expected JSON format: $errors"))
       }
     } else {
