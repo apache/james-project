@@ -151,6 +151,8 @@ import com.google.common.collect.ImmutableMap;
  * StartTLS can alternatively be enabled upon sending a mail. For this, use the <b>startTls</b> parameter, serving as a shortcut for the
  * javax <i>mail.smtp.starttls.enable</i> property. Depending on how strict your security policy is, you might consider
  * <i>mail.smtp.starttls.required</i> as well. Be aware that configuring trust will then be required.
+ * When gateway credentials are configured with <b>startTls</b>, <i>mail.smtp.starttls.required</i> defaults to true so that they
+ * are not sent over a connection on which STARTTLS did not succeed.
  * You can also use other javax properties for StartTLS, but their property prefix must be <i>mail.smtp.ssl.</i> in this case.<br/>
  * James enables server identity verification by default. In certain rare edge cases you might disable it via the <b>verifyServerIdentity</b> and <b>sslTrustAllCerts</b> parameters,
  * or use the <i>mail.smtps.ssl.checkserveridentity</i> and <i>mail.smtp.ssl.checkserveridentity</i> javax properties for fine control.<br/>
