@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.SortedMap;
+import java.util.TreeMap;
 
 import jakarta.mail.Flags;
 
@@ -52,6 +53,15 @@ import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 
 public interface MailboxEvents {
+
+    private static List<SortedMap<MessageUid, MessageMetaData>> splitMapInHalf(Map<MessageUid, MessageMetaData> map) {
+        SortedMap<MessageUid, MessageMetaData> sorted = new TreeMap<>(map);
+        MessageUid firstUidOfSecondHalf = sorted.keySet().stream()
+            .skip(sorted.size() / 2)
+            .findFirst()
+            .orElseThrow();
+        return ImmutableList.of(sorted.headMap(firstUidOfSecondHalf), sorted.tailMap(firstUidOfSecondHalf));
+    }
 
     interface QuotaEvent extends Event {
         QuotaRoot getQuotaRoot();
@@ -455,6 +465,16 @@ public interface MailboxEvents {
             return movedToMailboxId.isPresent();
         }
 
+        @Override
+        public Optional<List<Event>> splitInHalf() {
+            if (expunged.size() < 2) {
+                return Optional.empty();
+            }
+            return Optional.of(splitMapInHalf(expunged).stream()
+                .map(part -> (Event) new Expunged(sessionId, username, path, mailboxId, part, EventId.random(), movedToMailboxId))
+                .collect(ImmutableList.toImmutableList()));
+        }
+
         public Optional<MailboxId> movedToMailboxId() {
             return movedToMailboxId;
         }
@@ -510,6 +530,17 @@ public interface MailboxEvents {
 
         public List<UpdatedFlags> getUpdatedFlags() {
             return updatedFlags;
+        }
+
+        @Override
+        public Optional<List<Event>> splitInHalf() {
+            if (updatedFlags.size() < 2) {
+                return Optional.empty();
+            }
+            int half = updatedFlags.size() / 2;
+            return Optional.of(ImmutableList.of(
+                new FlagsUpdated(sessionId, username, path, mailboxId, updatedFlags.subList(0, half), EventId.random()),
+                new FlagsUpdated(sessionId, username, path, mailboxId, updatedFlags.subList(half, updatedFlags.size()), EventId.random())));
         }
 
         @Override
@@ -613,6 +644,16 @@ public interface MailboxEvents {
 
         public Optional<MailboxId> movedFromMailboxId() {
             return movedFromMailboxId;
+        }
+
+        @Override
+        public Optional<List<Event>> splitInHalf() {
+            if (added.size() < 2) {
+                return Optional.empty();
+            }
+            return Optional.of(splitMapInHalf(added).stream()
+                .map(part -> (Event) new Added(sessionId, username, path, mailboxId, part, EventId.random(), isDelivery, isAppended, movedFromMailboxId))
+                .collect(ImmutableList.toImmutableList()));
         }
 
         @Override

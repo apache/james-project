@@ -737,6 +737,49 @@ class RabbitMQConfigurationTest {
     }
 
     @Test
+    void messageSizeLimitsShouldHaveDefaults() {
+        PropertiesConfiguration configuration = new PropertiesConfiguration();
+        configuration.addProperty("uri", "amqp://james:james@rabbitmqhost:5672");
+        configuration.addProperty("management.uri", "http://james:james@rabbitmqhost:15672/api/");
+        configuration.addProperty("management.user", DEFAULT_USER);
+        configuration.addProperty("management.password", DEFAULT_PASSWORD_STRING);
+
+        RabbitMQConfiguration rabbitMQConfiguration = RabbitMQConfiguration.from(configuration);
+        assertThat(rabbitMQConfiguration.getEventBusMaxMessageSizeInBytes()).isEqualTo(8 * 1024 * 1024);
+        assertThat(rabbitMQConfiguration.getMaxInboundMessageSizeInBytes()).isEqualTo(128 * 1024 * 1024);
+    }
+
+    @Test
+    void messageSizeLimitsShouldBeParsed() {
+        PropertiesConfiguration configuration = new PropertiesConfiguration();
+        configuration.addProperty("uri", "amqp://james:james@rabbitmqhost:5672");
+        configuration.addProperty("management.uri", "http://james:james@rabbitmqhost:15672/api/");
+        configuration.addProperty("management.user", DEFAULT_USER);
+        configuration.addProperty("management.password", DEFAULT_PASSWORD_STRING);
+        configuration.addProperty("event.bus.max.message.size", "1M");
+        configuration.addProperty("max.inbound.message.size", "2M");
+
+        RabbitMQConfiguration rabbitMQConfiguration = RabbitMQConfiguration.from(configuration);
+        assertThat(rabbitMQConfiguration.getEventBusMaxMessageSizeInBytes()).isEqualTo(1024 * 1024);
+        assertThat(rabbitMQConfiguration.getMaxInboundMessageSizeInBytes()).isEqualTo(2 * 1024 * 1024);
+    }
+
+    @Test
+    void fromShouldThrowWhenMaxInboundMessageSizeIsSmallerThanEventBusMaxMessageSize() {
+        PropertiesConfiguration configuration = new PropertiesConfiguration();
+        configuration.addProperty("uri", "amqp://james:james@rabbitmqhost:5672");
+        configuration.addProperty("management.uri", "http://james:james@rabbitmqhost:15672/api/");
+        configuration.addProperty("management.user", DEFAULT_USER);
+        configuration.addProperty("management.password", DEFAULT_PASSWORD_STRING);
+        configuration.addProperty("event.bus.max.message.size", "2M");
+        configuration.addProperty("max.inbound.message.size", "1M");
+
+        assertThatThrownBy(() -> RabbitMQConfiguration.from(configuration))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("max.inbound.message.size");
+    }
+
+    @Test
     void shouldReturnQuorumQueueReplicationFactorWhenConfigured() {
         PropertiesConfiguration configuration = new PropertiesConfiguration();
         String amqpUri = "amqp://james:james@rabbitmqhost:5672";

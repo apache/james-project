@@ -102,6 +102,16 @@ A coma separated list of hosts, example: hosts=ip1:5672,ip2:5672
 | event.bus.publish.confirm.enabled
 | Whether or not to enable publish confirms for the event bus. Optional boolean, defaults to true.
 
+| event.bus.max.message.size
+| Maximum size of an event bus message. Optional size (eg `8M`), defaults to 8 MiB, half of the default
+`max_message_size` of RabbitMQ 4. Larger flag update, message addition and expunge events are split into
+several events covering fewer messages. Other larger events are not dispatched to the other James nodes (an error is logged).
+Keep it below the `max_message_size` of the broker.
+
+| max.inbound.message.size
+| Maximum size of a message James accepts to consume from RabbitMQ. Optional size (eg `128M`), defaults to 128 MiB,
+the default `max_message_size` of RabbitMQ 3. Keep it at least equal to `event.bus.max.message.size`.
+
 | event.bus.notification.durability.enabled
 | Whether or not the queue backing notifications should be durable. Optional boolean, defaults to true.
 
