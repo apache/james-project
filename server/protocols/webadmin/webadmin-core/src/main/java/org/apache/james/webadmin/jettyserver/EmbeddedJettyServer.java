@@ -20,10 +20,12 @@
 package org.apache.james.webadmin.jettyserver;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.util.EnumSet;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import jakarta.servlet.DispatcherType;
 
@@ -35,6 +37,8 @@ import org.eclipse.jetty.server.ServerConnector;
 import org.eclipse.jetty.util.thread.ThreadPool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import com.google.common.collect.ImmutableSet;
 
 import spark.embeddedserver.EmbeddedServer;
 import spark.embeddedserver.VirtualThreadAware;
@@ -63,7 +67,9 @@ public class EmbeddedJettyServer extends VirtualThreadAware.Proxy implements Emb
     private Optional<Long> webSocketIdleTimeoutMillis;
 
     private ThreadPool threadPool = null;
-    private boolean trustForwardHeaders = true; // true by default
+    // Forwarded headers are only trusted from the configured proxies, see trustedProxies
+    private boolean trustForwardHeaders = false;
+    private Set<InetAddress> trustedProxies = ImmutableSet.of();
 
     public EmbeddedJettyServer(JettyServerFactory serverFactory, boolean httpOnly, MatcherFilter matcherFilter) {
         super(serverFactory);
@@ -118,9 +124,9 @@ public class EmbeddedJettyServer extends VirtualThreadAware.Proxy implements Emb
         ServerConnector connector;
 
         if (sslStores == null) {
-            connector = SocketConnectorFactory.createSocketConnector(server, host, port, useHTTP2, trustForwardHeaders);
+            connector = SocketConnectorFactory.createSocketConnector(server, host, port, useHTTP2, trustForwardHeaders, trustedProxies);
         } else {
-            connector = SocketConnectorFactory.createSecureSocketConnector(server, host, port, sslStores, useHTTP2, trustForwardHeaders);
+            connector = SocketConnectorFactory.createSecureSocketConnector(server, host, port, sslStores, useHTTP2, trustForwardHeaders, trustedProxies);
         }
 
         Connector[] previousConnectors = server.getConnectors();
@@ -196,6 +202,14 @@ public class EmbeddedJettyServer extends VirtualThreadAware.Proxy implements Emb
      * @param threadPool thread pool
      * @return Builder pattern - returns this instance
      */
+    /**
+     * The Forwarded and X-Forwarded-* headers of the requests received from these addresses are applied to the request.
+     */
+    public EmbeddedJettyServer withTrustedProxies(Set<InetAddress> trustedProxies) {
+        this.trustedProxies = ImmutableSet.copyOf(trustedProxies);
+        return this;
+    }
+
     public EmbeddedJettyServer withThreadPool(ThreadPool threadPool) {
         this.threadPool = threadPool;
         return this;
