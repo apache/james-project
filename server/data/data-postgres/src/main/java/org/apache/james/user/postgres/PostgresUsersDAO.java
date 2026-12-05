@@ -159,8 +159,8 @@ public class PostgresUsersDAO implements UsersDAO {
         if (!supportsVirtualHosting) {
             return listReactive();
         }
-        String domainPattern = "%@" + domain.asString();
-        return listUsernames(USERNAME.like(domainPattern));
+        return listUsernames(USERNAME.endsWith("@" + domain.asString()))
+            .filter(username -> username.getDomainPart().map(domain::equals).orElse(false));
     }
 
     private Flux<Username> listUsernames(Condition condition) {
