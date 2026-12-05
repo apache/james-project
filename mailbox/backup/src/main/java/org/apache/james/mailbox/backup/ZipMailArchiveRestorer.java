@@ -20,6 +20,7 @@ package org.apache.james.mailbox.backup;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -56,8 +57,11 @@ public class ZipMailArchiveRestorer implements MailArchiveRestorer {
 
     public void restore(Username username, InputStream source) throws MailboxException, IOException {
         MailboxSession session = mailboxManager.createSystemSession(username);
-        restoreEntries(source, session);
-        mailboxManager.endProcessingRequest(session);
+        try {
+            restoreEntries(source, session);
+        } finally {
+            mailboxManager.endProcessingRequest(session);
+        }
     }
 
     private void restoreEntries(InputStream source, MailboxSession session) throws IOException, MailboxException {
@@ -81,6 +85,8 @@ public class ZipMailArchiveRestorer implements MailArchiveRestorer {
                         break;
                 }
             }
+        } catch (UncheckedIOException e) {
+            throw e.getCause();
         }
     }
 

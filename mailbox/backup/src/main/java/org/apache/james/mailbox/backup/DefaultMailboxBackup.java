@@ -23,8 +23,12 @@ import static org.apache.james.mailbox.MailboxManager.MailboxSearchFetchType.Min
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Stream;
+import java.util.zip.ZipFile;
 
 import jakarta.inject.Inject;
 
@@ -32,6 +36,7 @@ import org.apache.james.core.Username;
 import org.apache.james.mailbox.MailboxManager;
 import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.MessageManager;
+import org.apache.james.mailbox.backup.zip.ZipArchivesLoader;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.model.FetchGroup;
 import org.apache.james.mailbox.model.Mailbox;
@@ -47,7 +52,6 @@ import org.reactivestreams.Publisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableList;
 
@@ -79,12 +83,19 @@ public class DefaultMailboxBackup implements MailboxBackup {
     private final MailboxManager mailboxManager;
     private final ArchiveService archiveService;
     private final MailArchiveRestorer archiveRestorer;
+    private final MailArchivesLoader archiveLoader;
+
+    public DefaultMailboxBackup(MailboxManager mailboxManager, ArchiveService archiveService, MailArchiveRestorer archiveRestorer) {
+        this(mailboxManager, archiveService, archiveRestorer, new ZipArchivesLoader());
+    }
 
     @Inject
-    public DefaultMailboxBackup(MailboxManager mailboxManager, ArchiveService archiveService, MailArchiveRestorer archiveRestorer) {
+    public DefaultMailboxBackup(MailboxManager mailboxManager, ArchiveService archiveService, MailArchiveRestorer archiveRestorer,
+                                MailArchivesLoader archiveLoader) {
         this.mailboxManager = mailboxManager;
         this.archiveService = archiveService;
         this.archiveRestorer = archiveRestorer;
+        this.archiveLoader = archiveLoader;
     }
 
     @Override
@@ -102,27 +113,54 @@ public class DefaultMailboxBackup implements MailboxBackup {
 
     @Override
     public Publisher<BackupStatus> restore(Username username, InputStream source, boolean force) {
+        return Mono.fromCallable(() -> restoreFromSpool(username, source, force))
+            .subscribeOn(ReactorUtils.BLOCKING_CALL_WRAPPER)
+            .onErrorResume(e -> {
+                LOGGER.error("Error during account restoration for user : " + username.asString(), e);
+                return Mono.just(BackupStatus.FAILED);
+            });
+    }
+
+    private BackupStatus restoreFromSpool(Username username, InputStream source, boolean force) throws Exception {
+        Path spool = Files.createTempFile("james-mailbox-restore-", ".zip");
         try {
+            try (InputStream input = source; OutputStream output = Files.newOutputStream(spool)) {
+                input.transferTo(output);
+            }
+            if (!isReadableArchive(spool)) {
+                LOGGER.warn("Backup to restore for user {} is not a readable archive", username);
+                return BackupStatus.FAILED;
+            }
             if (isAccountNonEmpty(username)) {
                 if (force) {
                     LOGGER.warn("Force restore: deleting existing mailbox data for user: {}", username);
                     clearAccountContent(username);
                 } else {
                     LOGGER.warn("Warning, account should be empty before performing a restoration for user: {}", username);
-                    return Mono.just(BackupStatus.NON_EMPTY_RECEIVER_ACCOUNT);
+                    return BackupStatus.NON_EMPTY_RECEIVER_ACCOUNT;
                 }
             }
-        } catch (Exception e) {
-            LOGGER.error("Error during account restoration for user : " + username.asString(), e);
-            return Mono.just(BackupStatus.FAILED);
+            try (InputStream archive = Files.newInputStream(spool)) {
+                archiveRestorer.restore(username, archive);
+            }
+            return BackupStatus.DONE;
+        } finally {
+            Files.deleteIfExists(spool);
         }
+    }
 
-        return Mono.fromRunnable(Throwing.runnable(() -> archiveRestorer.restore(username, source)).sneakyThrow())
-            .subscribeOn(ReactorUtils.BLOCKING_CALL_WRAPPER)
-            .doOnError(e -> LOGGER.error("Error during account restoration for user : " + username.asString(), e))
-            .doOnTerminate(Throwing.runnable(source::close).sneakyThrow())
-            .thenReturn(BackupStatus.DONE)
-            .onErrorReturn(BackupStatus.FAILED);
+    private boolean isReadableArchive(Path archive) {
+        // Opening a ZipFile requires the central directory, the loader then reads every entry to its end
+        try (ZipFile centralDirectory = new ZipFile(archive.toFile());
+             MailArchiveIterator entries = archiveLoader.load(Files.newInputStream(archive))) {
+            while (entries.hasNext()) {
+                entries.next();
+            }
+            return true;
+        } catch (IOException | UncheckedIOException e) {
+            LOGGER.warn("Unable to read the backup to restore", e);
+            return false;
+        }
     }
 
     private void clearAccountContent(Username username) throws MailboxException {

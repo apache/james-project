@@ -19,6 +19,7 @@
 
 package org.apache.james.webadmin.service;
 
+import java.util.Arrays;
 import java.util.Optional;
 
 import jakarta.inject.Inject;
@@ -41,6 +42,9 @@ import spark.Request;
 public class MailboxesRestoreRequestToTask extends TaskFromRequestRegistry.TaskRegistration {
 
     public static final TaskRegistrationKey TASK_REGISTRATION_KEY = TaskRegistrationKey.of("restore");
+    private static final byte[] ZIP_LOCAL_FILE_HEADER_SIGNATURE = {'P', 'K', 3, 4};
+    // An archive without any entry, such as the backup of an account having no mailbox
+    private static final byte[] ZIP_END_OF_CENTRAL_DIRECTORY_SIGNATURE = {'P', 'K', 5, 6};
 
     @Inject
     MailboxesRestoreRequestToTask(RestoreService restoreService, UsersRepository usersRepository, BlobStore blobStore) {
@@ -65,11 +69,23 @@ public class MailboxesRestoreRequestToTask extends TaskFromRequestRegistry.TaskR
                 .message("Request body must contain the ZIP backup data")
                 .haltError();
         }
+        if (!startsWith(data, ZIP_LOCAL_FILE_HEADER_SIGNATURE) && !startsWith(data, ZIP_END_OF_CENTRAL_DIRECTORY_SIGNATURE)) {
+            throw ErrorResponder.builder()
+                .type(ErrorResponder.ErrorType.INVALID_ARGUMENT)
+                .statusCode(HttpStatus.BAD_REQUEST_400)
+                .message("Request body must be a ZIP backup archive")
+                .haltError();
+        }
 
         BlobId blobId = Mono.from(blobStore.save(blobStore.getDefaultBucketName(), data, BlobStore.StoragePolicy.LOW_COST)).block();
 
         Optional<Boolean> force = Optional.of(Boolean.parseBoolean(request.queryParams("force")));
 
         return new MailboxesRestoreTask(restoreService, username, blobId, force);
+    }
+
+    private static boolean startsWith(byte[] data, byte[] signature) {
+        return data.length >= signature.length
+            && Arrays.equals(data, 0, signature.length, signature, 0, signature.length);
     }
 }

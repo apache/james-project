@@ -19,6 +19,7 @@
 package org.apache.james.mailbox.backup.zip;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.Date;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -38,14 +39,11 @@ import org.apache.james.mailbox.backup.SerializedMailboxId;
 import org.apache.james.mailbox.backup.SerializedMessageId;
 import org.apache.james.mailbox.backup.UnknownArchiveEntry;
 import org.apache.james.mailbox.model.MailboxAnnotation;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
 
 public class ZippedMailAccountIterator implements MailArchiveIterator {
-    private static final Logger LOGGER = LoggerFactory.getLogger(ZippedMailAccountIterator.class);
     private static final List<MailboxAnnotation> NO_ANNOTATION = ImmutableList.of();
     private final ZipInputStream zipInputStream;
     private Optional<ZipEntry> currentEntry;
@@ -72,13 +70,12 @@ public class ZippedMailAccountIterator implements MailArchiveIterator {
             return true;
         }
         try {
-            closeCurrentEntryIfNeeded();
+            zipInputStream.closeEntry();
             ZipEntry nextEntry = zipInputStream.getNextEntry();
             currentEntry = Optional.ofNullable(nextEntry);
             return currentEntry.isPresent();
         } catch (IOException e) {
-            LOGGER.error("Error reading next zip entry", e);
-            return false;
+            throw new UncheckedIOException("Error reading next zip entry", e);
         }
     }
 
@@ -92,8 +89,9 @@ public class ZippedMailAccountIterator implements MailArchiveIterator {
         try {
             return getMailArchiveEntry(entry);
         } catch (Exception e) {
-            LOGGER.error("Error when reading archive on entry : " + entry.getName(), e);
-            return new UnknownArchiveEntry(entry.getName());
+            // A mailbox or message entry that can not be decoded can not be restored
+            IOException cause = e instanceof IOException ioException ? ioException : new IOException(e);
+            throw new UncheckedIOException("Error when reading archive on entry : " + entry.getName(), cause);
         }
     }
 
@@ -106,14 +104,6 @@ public class ZippedMailAccountIterator implements MailArchiveIterator {
             .orElseGet(() -> new UnknownArchiveEntry(currentElement.getName()));
     }
 
-    private void closeCurrentEntryIfNeeded() {
-        try {
-            zipInputStream.closeEntry();
-        } catch (IOException e) {
-            LOGGER.warn("Error closing zip entry", e);
-        }
-    }
-
     private Optional<SerializedMailboxId> getMailBoxId(ZipEntry entry) throws ZipException {
         return ExtraFieldExtractor.getStringExtraField(MailboxIdExtraField.ID_AM, entry)
             .map(SerializedMailboxId::new);
@@ -124,7 +114,9 @@ public class ZippedMailAccountIterator implements MailArchiveIterator {
     }
 
     private MailArchiveEntry fromMailboxEntry(ZipEntry current) throws ZipException {
-        return new MailboxWithAnnotationsArchiveEntry(getMailboxName(current), getMailBoxId(current).get(), NO_ANNOTATION);
+        SerializedMailboxId mailboxId = getMailBoxId(current)
+            .orElseThrow(() -> new ZipException("Mailbox entry missing mailboxId"));
+        return new MailboxWithAnnotationsArchiveEntry(getMailboxName(current), mailboxId, NO_ANNOTATION);
     }
 
     private MailArchiveEntry fromMessageEntry(ZipEntry current) throws ZipException {
