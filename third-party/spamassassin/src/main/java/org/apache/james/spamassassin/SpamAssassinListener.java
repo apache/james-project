@@ -26,6 +26,8 @@ import java.util.stream.Stream;
 
 import jakarta.inject.Inject;
 
+import org.apache.commons.configuration2.HierarchicalConfiguration;
+import org.apache.commons.configuration2.tree.ImmutableNode;
 import org.apache.james.core.Username;
 import org.apache.james.events.Event;
 import org.apache.james.events.Group;
@@ -60,20 +62,34 @@ public class SpamAssassinListener implements SpamEventListener {
     private static final Logger LOGGER = LoggerFactory.getLogger(SpamAssassinListener.class);
     private static final int LIMIT = 1;
     private static final Group GROUP = new SpamAssassinListenerGroup();
+    private static final String REPORT_ADDED = "reportAdded";
 
     private final SpamAssassinLearner spamAssassinLearner;
     private final SystemMailboxesProvider systemMailboxesProvider;
     private final MailboxManager mailboxManager;
     private final MailboxSessionMapperFactory mapperFactory;
     private final ExecutionMode executionMode;
+    private final boolean reportAdded;
 
     @Inject
-    public SpamAssassinListener(SpamAssassinLearner spamAssassinLearner, SystemMailboxesProvider systemMailboxesProvider, MailboxManager mailboxManager, MailboxSessionMapperFactory mapperFactory, ExecutionMode executionMode) {
+    public SpamAssassinListener(SpamAssassinLearner spamAssassinLearner, SystemMailboxesProvider systemMailboxesProvider, MailboxManager mailboxManager, MailboxSessionMapperFactory mapperFactory, ExecutionMode executionMode,
+                                HierarchicalConfiguration<ImmutableNode> configuration) {
+        // Learning every message added to the INBOX as ham lets any sender feed the classifier: opt-in only
+        this(spamAssassinLearner, systemMailboxesProvider, mailboxManager, mapperFactory, executionMode, configuration.getBoolean(REPORT_ADDED, false));
+    }
+
+    public SpamAssassinListener(SpamAssassinLearner spamAssassinLearner, SystemMailboxesProvider systemMailboxesProvider, MailboxManager mailboxManager, MailboxSessionMapperFactory mapperFactory, ExecutionMode executionMode,
+                                boolean reportAdded) {
         this.spamAssassinLearner = spamAssassinLearner;
         this.systemMailboxesProvider = systemMailboxesProvider;
         this.mailboxManager = mailboxManager;
         this.mapperFactory = mapperFactory;
         this.executionMode = executionMode;
+        this.reportAdded = reportAdded;
+    }
+
+    public SpamAssassinListener(SpamAssassinLearner spamAssassinLearner, SystemMailboxesProvider systemMailboxesProvider, MailboxManager mailboxManager, MailboxSessionMapperFactory mapperFactory, ExecutionMode executionMode) {
+        this(spamAssassinLearner, systemMailboxesProvider, mailboxManager, mapperFactory, executionMode, false);
     }
 
     @Override
@@ -88,7 +104,7 @@ public class SpamAssassinListener implements SpamEventListener {
 
     @Override
     public boolean isHandling(Event event) {
-        return event instanceof MessageMoveEvent || event instanceof Added;
+        return event instanceof MessageMoveEvent || (reportAdded && event instanceof Added);
     }
 
     @Override
@@ -99,7 +115,7 @@ public class SpamAssassinListener implements SpamEventListener {
             handleMessageMove(event, session, (MessageMoveEvent) event);
             mailboxManager.endProcessingRequest(session);
         }
-        if (event instanceof Added) {
+        if (reportAdded && event instanceof Added) {
             MailboxSession session = mailboxManager.createSystemSession(username);
             handleAdded(event, session, (Added) event);
             mailboxManager.endProcessingRequest(session);

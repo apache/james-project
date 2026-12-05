@@ -35,6 +35,7 @@ import java.util.Date;
 
 import jakarta.mail.Flags;
 
+import org.apache.commons.configuration2.BaseHierarchicalConfiguration;
 import org.apache.james.core.Username;
 import org.apache.james.events.Group;
 import org.apache.james.mailbox.DefaultMailboxes;
@@ -72,6 +73,8 @@ public class RspamdListenerTest {
     static final UidValidity UID_VALIDITY = UidValidity.of(43);
     static final TestMessageId MESSAGE_ID = TestMessageId.of(45);
     static final ThreadId THREAD_ID = ThreadId.fromBaseMessageId(MESSAGE_ID);
+
+    static final RspamdListener.RspamdListenerConfiguration REPORT_ADDED = new RspamdListener.RspamdListenerConfiguration(true);
 
     private RspamdHttpClient rspamdHttpClient;
     private RspamdListener listener;
@@ -291,7 +294,7 @@ public class RspamdListenerTest {
         RspamdClientConfiguration configuration = mock(RspamdClientConfiguration.class);
         when(configuration.usePerUserBayes()).thenReturn(true);
         listener = new RspamdListener(rspamdHttpClient, mailboxManager, mapperFactory, systemMailboxesProvider, configuration,
-            RspamdListener.RspamdListenerConfiguration.DEFAULT);
+            REPORT_ADDED);
 
         SimpleMailboxMessage message = createMessage(inbox);
 
@@ -315,7 +318,7 @@ public class RspamdListenerTest {
         RspamdClientConfiguration configuration = mock(RspamdClientConfiguration.class);
         when(configuration.usePerUserBayes()).thenReturn(false);
         listener = new RspamdListener(rspamdHttpClient, mailboxManager, mapperFactory, systemMailboxesProvider, configuration,
-            RspamdListener.RspamdListenerConfiguration.DEFAULT);
+            REPORT_ADDED);
 
         SimpleMailboxMessage message = createMessage(inbox);
 
@@ -331,6 +334,29 @@ public class RspamdListenerTest {
         listener.event(addedEvent);
 
         verify(rspamdHttpClient).reportAsHam(any());
+        verify(rspamdHttpClient, never()).reportAsHam(any(), any());
+    }
+
+    @Test
+    void eventShouldNotCallReportHamLearningWhenTheMessageIsAddedInInboxByDefault() throws Exception {
+        RspamdClientConfiguration configuration = mock(RspamdClientConfiguration.class);
+        listener = new RspamdListener(rspamdHttpClient, mailboxManager, mapperFactory, systemMailboxesProvider, configuration,
+            RspamdListener.RspamdListenerConfiguration.from(new BaseHierarchicalConfiguration()));
+
+        SimpleMailboxMessage message = createMessage(inbox);
+
+        MailboxEvents.Added addedEvent = EventFactory.added()
+            .randomEventId()
+            .mailboxSession(MAILBOX_SESSION)
+            .mailbox(inbox)
+            .addMetaData(message.metaData())
+            .isDelivery(IS_DELIVERY)
+            .isAppended(!IS_APPENDED)
+            .build();
+
+        listener.event(addedEvent);
+
+        verify(rspamdHttpClient, never()).reportAsHam(any());
         verify(rspamdHttpClient, never()).reportAsHam(any(), any());
     }
 

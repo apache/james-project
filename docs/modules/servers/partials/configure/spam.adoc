@@ -161,6 +161,23 @@ If enabled, the `SpamAssassinListener` will asynchronously report users mails mo
 and other mails as `Ham`, effectively populating the user database for per user spam detection. This enables a per-user
 Spam categorization to be conducted out by the SpamAssassin mailet, the SpamAssassin hook being unaffected.
 
+By default, only the mails moved to or out of the `Spam` mailbox are reported. The `reportAdded` listener configuration
+property (defaults to `false`) additionally reports every mail added to the `INBOX`, including incoming mails, as `Ham`.
+Enabling it is a trust trade-off: anyone able to deliver a mail to a user INBOX then trains the classifier.
+
+[source,xml]
+....
+<listeners>
+  <listener>
+    <class>org.apache.james.spamassassin.SpamAssassinListener</class>
+    <async>true</async>
+    <configuration>
+      <reportAdded>true</reportAdded>
+    </configuration>
+  </listener>
+</listeners>
+....
+
 The SpamAssassin listener requires an extra configuration file `spamassassin.properties` to configure SpamAssassin connection (optional):
 
 .spamassassin.properties content
