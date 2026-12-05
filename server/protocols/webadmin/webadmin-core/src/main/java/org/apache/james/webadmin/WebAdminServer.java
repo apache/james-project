@@ -104,7 +104,7 @@ public class WebAdminServer implements Startable {
 
         EmbeddedServers.add(
             Identifiers.JAMES_JETTY,
-            new EmbeddedJettyFactory());
+            new EmbeddedJettyFactory().withTrustedProxies(configuration.getTrustedProxies()));
         this.service = Service.ignite();
     }
 
@@ -130,6 +130,8 @@ public class WebAdminServer implements Startable {
             service.threadPool(configuration.getMaxThreadCount().orElse(DEFAULTS), configuration.getMinThreadCount().orElse(DEFAULT_PORT), DEFAULTS);
             service.ipAddress(listeningIP());
             service.port(configuration.getPort().get().getValue());
+            // Forwarded headers are only applied to the requests of the configured trusted proxies
+            service.untrustForwardHeaders();
             configureExceptionHanding();
             configureHTTPS();
             configureCORS();

@@ -116,6 +116,11 @@ xref:customization:webadmin-routes.adoc[creating you own webadmin routes].
 | minThreadCount
 | Minimum threads used by the underlying Jetty server. Optional.
 
+| trusted.proxies
+| Comma separated list of the IP addresses of the reverse proxies in front of WebAdmin. The `Forwarded` and
+`X-Forwarded-*` headers (client IP, scheme, host) of the requests coming from these addresses are applied to the
+request, the ones of the other requests are ignored. Optional, by default these headers are always ignored.
+
 |===
 
 == Generating a JWT key pair

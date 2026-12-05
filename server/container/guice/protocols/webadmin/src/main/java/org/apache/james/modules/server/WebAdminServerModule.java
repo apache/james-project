@@ -23,6 +23,7 @@ import static org.apache.james.webadmin.WebAdminConfiguration.DISABLED_CONFIGURA
 
 import java.io.FileNotFoundException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -70,6 +71,7 @@ import org.slf4j.LoggerFactory;
 
 import com.github.fge.lambdas.Throwing;
 import com.google.common.annotations.VisibleForTesting;
+import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
 import com.google.inject.AbstractModule;
 import com.google.inject.Module;
@@ -171,6 +173,7 @@ public class WebAdminServerModule extends AbstractModule {
                 .maxThreadCount(Optional.ofNullable(configurationFile.getInteger("maxThreadCount", null)))
                 .minThreadCount(Optional.ofNullable(configurationFile.getInteger("minThreadCount", null)))
                 .password(password(configurationFile, webAdminEnabled, passwordGenerationDefault))
+                .trustedProxies(trustedProxies(configurationFile))
                 .build();
         } catch (FileNotFoundException e) {
             LOGGER.info("No webadmin.properties file. Disabling WebAdmin interface.");
@@ -216,6 +219,13 @@ public class WebAdminServerModule extends AbstractModule {
             "Supply it within the `Password` header of your WebAdmin requests, or pin it with the `password` entry " +
             "of webadmin.properties. Generated WebAdmin password: {}", password);
         return password;
+    }
+
+    @VisibleForTesting
+    List<String> trustedProxies(Configuration configurationFile) {
+        return Arrays.stream(configurationFile.getStringArray("trusted.proxies"))
+            .flatMap(value -> Splitter.on(',').trimResults().omitEmptyStrings().splitToStream(value))
+            .collect(ImmutableList.toImmutableList());
     }
 
     @VisibleForTesting

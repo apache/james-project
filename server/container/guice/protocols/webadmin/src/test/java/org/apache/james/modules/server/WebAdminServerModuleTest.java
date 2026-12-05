@@ -25,6 +25,7 @@ import java.util.Optional;
 
 import org.apache.commons.configuration2.Configuration;
 import org.apache.commons.configuration2.PropertiesConfiguration;
+import org.apache.commons.configuration2.convert.DefaultListDelimiterHandler;
 import org.apache.james.utils.PropertiesProvider;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -67,6 +68,22 @@ class WebAdminServerModuleTest {
 
         assertThat(new WebAdminServerModule().additionalRoutes(configuration))
             .containsOnly("org.apache.custom.webadmin.CustomRoute", "org.apache.custom.webadmin.AnotherCustomRoute");
+    }
+
+    @Test
+    void trustedProxiesShouldReturnEveryConfiguredAddress() {
+        PropertiesConfiguration configuration = new PropertiesConfiguration();
+        configuration.setListDelimiterHandler(new DefaultListDelimiterHandler(','));
+        configuration.addProperty("trusted.proxies", "10.0.0.1, 10.0.0.2,,");
+
+        assertThat(new WebAdminServerModule().trustedProxies(configuration))
+            .containsExactly("10.0.0.1", "10.0.0.2");
+    }
+
+    @Test
+    void trustedProxiesShouldBeEmptyByDefault() {
+        assertThat(new WebAdminServerModule().trustedProxies(new PropertiesConfiguration()))
+            .isEmpty();
     }
 
     private Configuration getConfiguration(String name) throws Exception {

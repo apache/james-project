@@ -19,7 +19,12 @@
 
 package org.apache.james.webadmin.jettyserver;
 
+import java.net.InetAddress;
+import java.util.Set;
+
 import org.eclipse.jetty.util.thread.ThreadPool;
+
+import com.google.common.collect.ImmutableSet;
 
 import spark.ExceptionMapper;
 import spark.embeddedserver.EmbeddedServer;
@@ -33,6 +38,7 @@ public class EmbeddedJettyFactory implements EmbeddedServerFactory {
     private final JettyServerFactory serverFactory;
     private ThreadPool threadPool;
     private boolean httpOnly = true;
+    private Set<InetAddress> trustedProxies = ImmutableSet.of();
 
     public EmbeddedJettyFactory() {
         this(new JettyServer());
@@ -49,7 +55,9 @@ public class EmbeddedJettyFactory implements EmbeddedServerFactory {
         MatcherFilter matcherFilter = new MatcherFilter(routeMatcher, staticFilesConfiguration, exceptionMapper, false, hasMultipleHandler);
         matcherFilter.init(null);
 
-        return new EmbeddedJettyServer(serverFactory, httpOnly, matcherFilter).withThreadPool(threadPool);
+        return new EmbeddedJettyServer(serverFactory, httpOnly, matcherFilter)
+            .withThreadPool(threadPool)
+            .withTrustedProxies(trustedProxies);
     }
 
     /**
@@ -61,6 +69,11 @@ public class EmbeddedJettyFactory implements EmbeddedServerFactory {
      */
     public EmbeddedJettyFactory withThreadPool(ThreadPool threadPool) {
         this.threadPool = threadPool;
+        return this;
+    }
+
+    public EmbeddedJettyFactory withTrustedProxies(Set<InetAddress> trustedProxies) {
+        this.trustedProxies = ImmutableSet.copyOf(trustedProxies);
         return this;
     }
 
