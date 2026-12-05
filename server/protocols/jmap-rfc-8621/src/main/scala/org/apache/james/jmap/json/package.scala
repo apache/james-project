@@ -49,6 +49,53 @@ package object json {
     case _ => JsError("Expecting mailboxId value to be a boolean")
   }
 
+  /**
+   * Same as [[Reads.mapReads]], reporting the same errors, without copying the errors accumulated so far for every
+   * invalid entry: the cost stays proportional to the number of entries.
+   */
+  def accumulatingMapReads[K, V](keyReads: String => JsResult[K])(implicit valueReads: Reads[V]): Reads[Map[K, V]] = {
+    case JsObject(entries) =>
+      val values = Map.newBuilder[K, V]
+      val errors = Vector.newBuilder[(JsPath, scala.collection.Seq[JsonValidationError])]
+      var hasErrors = false
+      entries.foreach { case (key, value) =>
+        valueReads.reads(value).flatMap(readValue => keyReads(key).map(readKey => readKey -> readValue)) match {
+          case JsSuccess(entry, _) => values += entry
+          case JsError(entryErrors) =>
+            hasErrors = true
+            errors ++= entryErrors.map { case (path, pathErrors) => (JsPath \ key) ++ path -> pathErrors }
+        }
+      }
+      if (hasErrors) JsError(errors.result()) else JsSuccess(values.result())
+    case _ => JsError("error.expected.jsobject")
+  }
+
+  /**
+   * Like the default [[Reads]] of collections, reporting the same errors, without copying the errors accumulated so far
+   * for every invalid element: the cost stays proportional to the number of elements.
+   */
+  def accumulatingSeqReads[A](implicit elementReads: Reads[A]): Reads[Vector[A]] = {
+    case JsArray(elements) =>
+      val values = Vector.newBuilder[A]
+      val errors = Vector.newBuilder[(JsPath, scala.collection.Seq[JsonValidationError])]
+      var hasErrors = false
+      elements.iterator.zipWithIndex.foreach { case (element, index) =>
+        elementReads.reads(element) match {
+          case JsSuccess(value, _) => values += value
+          case JsError(elementErrors) =>
+            hasErrors = true
+            errors ++= elementErrors.map { case (path, pathErrors) => JsPath(index) ++ path -> pathErrors }
+        }
+      }
+      if (hasErrors) JsError(errors.result()) else JsSuccess(values.result())
+    case _ => JsError("error.expected.jsarray")
+  }
+
+  // Preferred over the play-json collection Reads by the serializers of this package, as defined in their lexical scope
+  implicit def accumulatingListReads[A](implicit elementReads: Reads[A]): Reads[List[A]] = accumulatingSeqReads[A].map(_.toList)
+  implicit def accumulatingImmutableSeqReads[A](implicit elementReads: Reads[A]): Reads[Seq[A]] = accumulatingSeqReads[A].map(values => values)
+  implicit def accumulatingSetReads[A](implicit elementReads: Reads[A]): Reads[Set[A]] = accumulatingSeqReads[A].map(_.toSet)
+
   @nowarn
   def mapWrites[K, V](keyWriter: K => String, valueWriter: Writes[V]): OWrites[Map[K, V]] =
     (ids: Map[K, V]) => {

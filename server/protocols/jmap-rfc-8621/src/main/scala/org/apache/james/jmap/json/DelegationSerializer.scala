@@ -46,7 +46,7 @@ object DelegationSerializer {
   private implicit val delegatedAccountSetResponseWrites: OWrites[DelegatedAccountSetResponse] = Json.writes[DelegatedAccountSetResponse]
 
   private implicit val mapCreationRequestByDelegateCreationId: Reads[Map[DelegateCreationId, JsObject]] =
-    Reads.mapReads[DelegateCreationId, JsObject] {string => refineV[IdConstraint](string)
+    accumulatingMapReads[DelegateCreationId, JsObject] {string => refineV[IdConstraint](string)
       .fold(e => JsError(s"delegate creationId needs to match id constraints: $e"),
         id => JsSuccess(DelegateCreationId(id)))
     }
