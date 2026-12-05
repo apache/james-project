@@ -152,10 +152,17 @@ public class DeleteUsersDataOfDomainTask implements Task {
     @Override
     public Result run() {
         return Flux.from(usersRepository.listUsersOfADomainReactive(domain))
+            .filter(this::belongsToDomain)
             .flatMap(deleteUserData(), LOW_CONCURRENCY)
             .reduce(Task::combine)
             .switchIfEmpty(Mono.just(Result.COMPLETED))
             .block();
+    }
+
+    private boolean belongsToDomain(Username username) {
+        return username.getDomainPart()
+            .map(domain::equals)
+            .orElse(!usersRepository.supportVirtualHosting());
     }
 
     private Function<Username, Publisher<Result>> deleteUserData() {
