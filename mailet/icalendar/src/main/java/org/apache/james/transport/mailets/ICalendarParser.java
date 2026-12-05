@@ -136,11 +136,13 @@ public class ICalendarParser extends GenericMailet {
     }
 
     private Stream<Pair<String, Calendar>> createCalendar(String key, byte[] icsContent, AtomicInteger remainingCustomTimezones) {
+        ICal4JTimeZoneRegistry timeZoneRegistry = new ICal4JTimeZoneRegistry(remainingCustomTimezones);
         CalendarBuilder builder = new CalendarBuilder(
             CalendarParserFactory.getInstance().get(),
             new ContentHandlerContext().withSupressInvalidProperties(true)
-                .withPropertyFactorySupplier(InMemoryAttachFactory::propertyFactories),
-            new ICal4JTimeZoneRegistry(remainingCustomTimezones));
+                .withPropertyFactorySupplier(InMemoryAttachFactory::propertyFactories)
+                .withComponentFactorySupplier(timeZoneRegistry::componentFactories),
+            timeZoneRegistry);
         try {
             ByteArrayInputStream inputStream = new ByteArrayInputStream(icsContent);
             return Stream.of(Pair.of(key, builder.build(inputStream)));

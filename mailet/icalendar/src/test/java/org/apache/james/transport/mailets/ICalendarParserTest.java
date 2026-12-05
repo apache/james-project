@@ -48,6 +48,7 @@ import org.apache.mailet.base.test.FakeMailetConfig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.google.common.collect.ImmutableMap;
 
@@ -171,6 +172,44 @@ class ICalendarParserTest {
             .toArray(String[]::new);
 
         assertThat(parse(calendar(timeZones))).isEmpty();
+    }
+
+    private static String observance(String kind, String rrule) {
+        return "BEGIN:" + kind + "\r\n"
+            + "DTSTART:19700101T000000\r\n"
+            + "TZOFFSETFROM:+0100\r\n"
+            + "TZOFFSETTO:+0100\r\n"
+            + rrule
+            + "END:" + kind + "\r\n";
+    }
+
+    private static String timeZoneWithObservances(String tzId, String... observances) {
+        return "BEGIN:VTIMEZONE\r\n"
+            + "TZID:" + tzId + "\r\n"
+            + String.join("", observances)
+            + "END:VTIMEZONE\r\n";
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"STANDARD", "DAYLIGHT"})
+    void serviceShouldSkipCalendarWhenATimeZoneWithSeveralObservancesHasAnExpensiveRecurrence(String kind) throws Exception {
+        assertThat(parse(calendar(timeZoneWithObservances("Custom Time",
+            observance(kind, "RRULE:FREQ=MINUTELY\r\n"),
+            observance(kind, ""))))).isEmpty();
+    }
+
+    @Test
+    void serviceShouldSkipCalendarWhenAWellKnownTimeZoneHasAnExpensiveRecurrence() throws Exception {
+        assertThat(parse(calendar(timeZoneWithObservances("Europe/Paris",
+            observance("STANDARD", "RRULE:FREQ=MINUTELY\r\n"),
+            observance("STANDARD", ""))))).isEmpty();
+    }
+
+    @Test
+    void serviceShouldKeepCalendarWhenATimeZoneWithSeveralObservancesHasRegularRecurrences() throws Exception {
+        assertThat(parse(calendar(timeZoneWithObservances("Custom Time",
+            observance("STANDARD", "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\n"),
+            observance("DAYLIGHT", "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\n"))))).hasSize(1);
     }
 
     @Test
