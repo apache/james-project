@@ -694,6 +694,20 @@ public interface UsersRepositoryContract {
         }
 
         @Test
+        default void listUsersOfADomainShouldNotListUsersOfADomainDifferingByAnUnderscore(TestSystem testSystem) throws Exception {
+            testSystem.domainList.addDomain(Domain.of("a_b.com"));
+            testee().addUser(Username.of("user1@a_b.com"), "password");
+
+            testSystem.domainList.addDomain(Domain.of("a-b.com"));
+            testee().addUser(Username.of("user2@a-b.com"), "password");
+
+            assertThat(Flux.from(testee().listUsersOfADomainReactive(Domain.of("a_b.com")))
+                .collectList()
+                .block())
+                .containsOnly(Username.of("user1@a_b.com"));
+        }
+
+        @Test
         default void listUsersOfADomainShouldReturnEmptyWhenNoneInDomain(TestSystem testSystem) throws Exception {
             testSystem.domainList.addDomain(Domain.of("empty.tld"));
 
