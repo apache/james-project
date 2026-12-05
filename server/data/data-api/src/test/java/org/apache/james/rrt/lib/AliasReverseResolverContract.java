@@ -143,6 +143,35 @@ public interface AliasReverseResolverContract {
     }
 
     @Test
+    default void listAddressesShouldNotContainAliasesWhoseDeliveryExceedsTheMappingLimit() throws Exception {
+        int recursionLevel = 10;
+        redirectUser(USER_ALIAS).to(USER);
+        for (int i = 0; i < recursionLevel - 1; i++) {
+            Username to = i == 0 ? USER_ALIAS : Username.of("alias" + (i - 1) + "@" + DOMAIN.asString());
+            redirectUser(Username.of("alias" + i + "@" + DOMAIN.asString())).to(to);
+        }
+
+        assertThat(Flux.from(aliasReverseResolver().listAddresses(USER)).toStream())
+            .doesNotContain(Username.of("alias8@" + DOMAIN.asString()).asMailAddress())
+            .contains(Username.of("alias7@" + DOMAIN.asString()).asMailAddress());
+    }
+
+    @Test
+    default void listAddressesShouldNotContainDomainAliasAddressesWhoseDeliveryExceedsTheMappingLimit() throws Exception {
+        int recursionLevel = 10;
+        redirectUser(USER_ALIAS).to(USER);
+        for (int i = 0; i < recursionLevel - 1; i++) {
+            Username to = i == 0 ? USER_ALIAS : Username.of("alias" + (i - 1) + "@" + DOMAIN.asString());
+            redirectUser(Username.of("alias" + i + "@" + DOMAIN.asString())).to(to);
+        }
+        redirectDomain(OTHER_DOMAIN).to(DOMAIN);
+
+        assertThat(Flux.from(aliasReverseResolver().listAddresses(USER)).toStream())
+            .doesNotContain(Username.of("alias7@" + OTHER_DOMAIN.asString()).asMailAddress())
+            .contains(Username.of("alias6@" + OTHER_DOMAIN.asString()).asMailAddress());
+    }
+
+    @Test
     default void listAddressesShouldContainASenderAliasOfAnAliasInAnotherDomainOfTheUser() throws Exception {
         Username userAlias = Username.of("aliasbis@" + OTHER_DOMAIN.asString());
         Username userAliasBis = Username.of("aliaster@" + OTHER_DOMAIN.asString());
