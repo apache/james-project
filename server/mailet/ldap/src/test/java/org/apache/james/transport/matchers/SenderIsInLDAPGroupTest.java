@@ -99,6 +99,26 @@ class SenderIsInLDAPGroupTest {
     }
 
     @Test
+    void shouldMatchAGroupMemberThatIsNotTheFirstOne() throws Exception {
+        SenderIsInLDAPGroup testee = new SenderIsInLDAPGroup(LdapRepositoryConfiguration.from(ldapRepositoryConfigurationWithVirtualHosting(ldapContainer)));
+        FakeMatcherConfig matcherConfig = FakeMatcherConfig.builder()
+            .matcherName("SenderIsInLDAPGroup")
+            .condition("cn=severalmembers,ou=groups, dc=james,dc=org")
+            .build();
+        testee.init(matcherConfig);
+
+        MailAddress sender = new MailAddress("bob@james.org");
+        MailAddress recipient = new MailAddress("rcpt@james.org");
+        Collection<MailAddress> matched = testee.match(FakeMail.builder()
+            .name("default-id")
+            .sender(sender)
+            .recipient(recipient)
+            .build());
+
+        assertThat(matched).containsOnly(recipient);
+    }
+
+    @Test
     void shouldNotMatchNotGroupMember() throws Exception {
         SenderIsInLDAPGroup testee = new SenderIsInLDAPGroup(LdapRepositoryConfiguration.from(ldapRepositoryConfigurationWithVirtualHosting(ldapContainer)));
         FakeMatcherConfig matcherConfig = FakeMatcherConfig.builder()

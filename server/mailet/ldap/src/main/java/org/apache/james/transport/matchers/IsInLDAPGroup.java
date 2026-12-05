@@ -20,7 +20,6 @@
 package org.apache.james.transport.matchers;
 
 import java.util.Collection;
-import java.util.Optional;
 import java.util.Set;
 
 import jakarta.inject.Inject;
@@ -31,13 +30,9 @@ import org.apache.james.user.ldap.LdapRepositoryConfiguration;
 import org.apache.mailet.Mail;
 import org.apache.mailet.base.GenericMatcher;
 
-import com.github.fge.lambdas.Throwing;
-import com.google.common.collect.ImmutableSet;
-import com.google.common.collect.Sets;
-import com.unboundid.ldap.sdk.Attribute;
+import com.google.common.collect.ImmutableList;
 import com.unboundid.ldap.sdk.LDAPConnectionPool;
 import com.unboundid.ldap.sdk.LDAPException;
-import com.unboundid.ldap.sdk.SearchResultEntry;
 
 /**
  * Matchers that allow looking up for LDAP group membership for each recipient.
@@ -52,11 +47,13 @@ import com.unboundid.ldap.sdk.SearchResultEntry;
  *
  * &lt;/mailet&gt;
  * </code></pre>
+ *
+ * The members of the group are read again at most once a minute.
  */
 public class IsInLDAPGroup extends GenericMatcher {
     private final LDAPConnectionPool ldapConnectionPool;
     private final LdapRepositoryConfiguration configuration;
-    private String groupDN;
+    private LDAPGroupMembers groupMembers;
 
     @Inject
     public IsInLDAPGroup(LdapRepositoryConfiguration configuration) throws LDAPException {
@@ -66,33 +63,14 @@ public class IsInLDAPGroup extends GenericMatcher {
 
     @Override
     public void init() {
-        groupDN = getCondition();
+        groupMembers = new LDAPGroupMembers(ldapConnectionPool, configuration, getCondition());
     }
 
     @Override
     public Collection<MailAddress> match(Mail mail) {
-        return Sets.intersection(ImmutableSet.copyOf(mail.getRecipients()), groupMembers());
-    }
-
-    private Set<MailAddress> groupMembers() {
-        try {
-            String[] attributes = {"member"};
-            SearchResultEntry groupEntry = ldapConnectionPool.getEntry(groupDN, attributes);
-
-            if (groupEntry == null) {
-                return ImmutableSet.of();
-            }
-
-            return groupEntry.getAttributes().stream()
-                .filter(a -> a.getName().equals("member"))
-                .map(Attribute::getValue)
-                .map(Throwing.function(memberDn -> Optional.ofNullable(ldapConnectionPool.getEntry(memberDn, configuration.getReturnedAttributes()))))
-                .flatMap(Optional::stream)
-                .map(memberEntry -> memberEntry.getAttribute(configuration.getUserIdAttribute()).getValue())
-                .map(Throwing.function(MailAddress::new))
-                .collect(ImmutableSet.toImmutableSet());
-        } catch (LDAPException e) {
-            throw new RuntimeException("Failed searching LDAP", e);
-        }
+        Set<MailAddress> members = groupMembers.get();
+        return mail.getRecipients().stream()
+            .filter(members::contains)
+            .collect(ImmutableList.toImmutableList());
     }
 }
