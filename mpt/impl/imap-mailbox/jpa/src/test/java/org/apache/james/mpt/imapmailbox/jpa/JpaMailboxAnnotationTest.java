@@ -40,4 +40,10 @@ public class JpaMailboxAnnotationTest extends MailboxAnnotation {
     @Override
     public void privateAnnotationsShouldNotBeSharedWithTheUsersAMailboxIsSharedWith() {
     }
+
+    @Disabled("Jpa stores annotation values in a 255 characters column, below the 1024 octets limit")
+    @Test
+    @Override
+    public void testMetadataUtf8SizeLimit() {
+    }
 }

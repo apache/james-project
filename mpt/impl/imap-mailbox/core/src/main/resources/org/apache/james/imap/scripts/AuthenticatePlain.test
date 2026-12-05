@@ -116,3 +116,15 @@ S: \* OK \[HIGHESTMODSEQ .*\] Highest
 S: \* OK \[UIDNEXT .*\] Predicted next UID
 }
 S: 0008 OK \[READ-WRITE\] SELECT completed\.
+
+# Like delegation settings, the rights of the mailboxes are managed by the account owner only
+C: 0009 SETACL delegate imapuser lr
+S: 0009 NO SETACL failed. A delegated session can not change the rights of a mailbox.
+
+C: 0010 DELETEACL delegate owner
+S: 0010 NO DELETEACL failed. A delegated session can not change the rights of a mailbox.
+
+# Postgres stores no explicit entry for the owner
+C: 0011 GETACL delegate
+S: \* ACL "delegate"( "owner" "aeiklprstwx")?
+S: 0011 OK GETACL completed.

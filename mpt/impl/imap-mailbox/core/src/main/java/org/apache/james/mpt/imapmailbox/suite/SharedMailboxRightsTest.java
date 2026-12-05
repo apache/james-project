@@ -103,4 +103,10 @@ public abstract class SharedMailboxRightsTest implements ImapTestConstants {
         filledSharedMailbox("lra")
             .run("SharedMailboxNegativeReadRight");
     }
+
+    @Test
+    public void aSelectionShouldStopReportingUpdatesOnceTheReadRightIsLost() throws Exception {
+        emptySharedMailbox("lrai")
+            .run("SharedMailboxReadRightLostWhileSelected");
+    }
 }
