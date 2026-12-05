@@ -22,8 +22,10 @@ package org.apache.james.jmap.utils;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import org.apache.commons.io.IOUtils;
+import org.jsoup.nodes.Element;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -298,6 +300,34 @@ public class JsoupHtmlTextExtractorTest {
     public void toPlainTextShouldKeepTheTextOfFormattingElements() {
         assertThat(textExtractor.toPlainText("<p>a <b>bold</b><i>italic</i> <a href=\"x\">link</a></p>"))
             .isEqualTo("a bolditalic link\n\n");
+    }
+
+    @Test
+    public void parseShouldNotAmplifyMisnestedFormattingElements() {
+        int repetitions = 1_000;
+        String[] tags = {"a", "b", "big", "code", "em", "font", "i", "s", "small", "strike", "strong", "tt", "u"};
+        StringBuilder html = new StringBuilder();
+        for (String tag : tags) {
+            html.append('<').append(tag);
+            for (int i = 0; i < 512; i++) {
+                html.append(" a").append(tag).append('_').append(i).append("=1");
+            }
+            html.append('>');
+        }
+        for (int i = 0; i < repetitions; i++) {
+            // Closing formatting elements around a block: the adoption agency algorithm clones them into the block
+            html.append("<div><p>x");
+            for (String tag : tags) {
+                html.append("</").append(tag).append('>');
+            }
+            html.append("<a><p>y</a>");
+        }
+
+        List<Element> elements = JsoupHtmlTextExtractor.parse(html.toString()).getAllElements();
+
+        assertThat(elements).hasSizeLessThan(5 * repetitions + 10);
+        assertThat(elements.stream().mapToInt(element -> element.attributes().size()).sum())
+            .isLessThanOrEqualTo(tags.length * 512);
     }
 
     private static String formattingReconstructionHtml(int repetitions) {
