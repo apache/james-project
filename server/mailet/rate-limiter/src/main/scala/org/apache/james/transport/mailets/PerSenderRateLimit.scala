@@ -21,12 +21,13 @@ package org.apache.james.transport.mailets
 
 import java.time.Duration
 import java.util
+import java.util.Locale
 
 import com.google.common.annotations.VisibleForTesting
 import com.google.common.base.Preconditions
 import com.google.common.collect.ImmutableList
 import jakarta.inject.Inject
-import org.apache.james.core.MailAddress
+import org.apache.james.core.Username
 import org.apache.james.rate.limiter.api.{AcceptableRate, RateExceeded, RateLimiter, RateLimiterFactory, RateLimitingKey, RateLimitingResult}
 import org.apache.james.transport.mailets.ConfigurationOps.DurationOps
 import org.apache.mailet.base.GenericMailet
@@ -35,9 +36,10 @@ import org.reactivestreams.Publisher
 import reactor.core.scala.publisher.{SFlux, SMono}
 
 import scala.jdk.DurationConverters._
+import scala.jdk.OptionConverters._
 
 case class PerSenderRateLimiter(rateLimiter: Option[RateLimiter], keyPrefix: Option[KeyPrefix], entityType: EntityType) {
-  def rateLimit(sender: MailAddress, mail: Mail): Publisher[RateLimitingResult] = {
+  def rateLimit(sender: String, mail: Mail): Publisher[RateLimitingResult] = {
     val rateLimitingKey = SenderKey(keyPrefix, entityType, sender)
 
     rateLimiter.map(limiter =>
@@ -48,9 +50,26 @@ case class PerSenderRateLimiter(rateLimiter: Option[RateLimiter], keyPrefix: Opt
   }
 }
 
-case class SenderKey(keyPrefix: Option[KeyPrefix], entityType: EntityType, mailAddress: MailAddress) extends RateLimitingKey {
-  override def asString(): String = keyPrefix.map(prefix => s"${prefix.value}_${entityType.asString}_${RateLimitedAddress.asKey(mailAddress)}")
-    .getOrElse(s"${entityType.asString}_${RateLimitedAddress.asKey(mailAddress)}")
+case class SenderKey(keyPrefix: Option[KeyPrefix], entityType: EntityType, sender: String) extends RateLimitingKey {
+  override def asString(): String = keyPrefix.map(prefix => s"${prefix.value}_${entityType.asString}_$sender")
+    .getOrElse(s"${entityType.asString}_$sender")
+}
+
+object RateLimitedSender {
+  /**
+   * A mail without sender is limited as sent by its authenticated user, if any. Otherwise (bounces, vacation replies...)
+   * it is not rate limited.
+   */
+  def asKey(mail: Mail): Option[String] = mail.getMaybeSender.asOptional().toScala
+    .map(RateLimitedAddress.asKey)
+    .orElse(mail.loggedInUser().toScala.map(asKey))
+
+  private def asKey(username: Username): String =
+    if (username.hasDomainPart) {
+      RateLimitedAddress.asKey(username.asMailAddress())
+    } else {
+      username.asString().toLowerCase(Locale.US)
+    }
 }
 
 /**
@@ -65,6 +84,9 @@ case class SenderKey(keyPrefix: Option[KeyPrefix], entityType: EntityType, mailA
  *
  * <p>Depending on its position and the matcher it is being combined with, those rate limiting rules could be applied to
  * submitted emails, received emails or emitted email being relayed to third parties.</p>
+ *
+ * <p>An email without sender (<code>MAIL FROM:&lt;&gt;</code>) is counted for its authenticated user, if any. Otherwise
+ * (bounces, vacation replies...) it is not rate limited.</p>
  *
  *  <ul>Here are supported configuration parameters:
  *    <li><b>keyPrefix</b>: An optional key prefix to apply to rate limiting. Choose distinct values if you specify
@@ -136,13 +158,10 @@ class PerSenderRateLimit @Inject()(rateLimiterFactory: RateLimiterFactory) exten
   def parseDuration(): Duration = getMailetConfig.getDuration("duration")
     .getOrElse(throw new IllegalArgumentException("'duration' is compulsory"))
 
-  override def service(mail: Mail): Unit = mail.getMaybeSender
-      .asOptional()
-      .ifPresent(sender => {
-        applyRateLimiter(mail, sender)
-      })
+  override def service(mail: Mail): Unit = RateLimitedSender.asKey(mail)
+    .foreach(sender => applyRateLimiter(mail, sender))
 
-  private def applyRateLimiter(mail: Mail, sender: MailAddress): Unit = {
+  private def applyRateLimiter(mail: Mail, sender: String): Unit = {
     val pivot: RateLimitingResult = AcceptableRate
     val applyRateLimiterPublisher = SFlux.merge(Seq(
         countRateLimiter.rateLimit(sender, mail),

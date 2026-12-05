@@ -26,6 +26,7 @@ import java.util.Set;
 import jakarta.inject.Inject;
 
 import org.apache.james.core.MailAddress;
+import org.apache.james.core.Username;
 import org.apache.james.user.ldap.LDAPConnectionFactory;
 import org.apache.james.user.ldap.LdapRepositoryConfiguration;
 import org.apache.mailet.Mail;
@@ -75,10 +76,18 @@ public class SenderIsInLDAPGroup extends GenericMatcher {
 
     @Override
     public Collection<MailAddress> match(Mail mail) {
-        if (mail.getMaybeSender().asOptional().map(a -> groupMembers().contains(a)).orElse(false)) {
+        if (sender(mail).map(a -> groupMembers().contains(a)).orElse(false)) {
             return mail.getRecipients();
         }
         return ImmutableList.of();
+    }
+
+    // A mail without sender (eg an MDN) is attributed to its authenticated user, if any
+    private static Optional<MailAddress> sender(Mail mail) {
+        return mail.getMaybeSender().asOptional()
+            .or(() -> mail.loggedInUser()
+                .filter(Username::hasDomainPart)
+                .map(Throwing.function(Username::asMailAddress)));
     }
 
     private Set<MailAddress> groupMembers() {
