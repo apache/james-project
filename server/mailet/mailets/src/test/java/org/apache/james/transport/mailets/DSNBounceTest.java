@@ -436,6 +436,37 @@ public class DSNBounceTest {
         }
 
         @Test
+        void attachedOriginalFileNameShouldNotCarryTheLineBreaksOfTheSubject() throws Exception {
+            FakeMailetConfig mailetConfig = FakeMailetConfig.builder()
+                .mailetName(MAILET_NAME)
+                .mailetContext(fakeMailContext)
+                .setProperty("attachment", "all")
+                .build();
+            dsnBounce.init(mailetConfig);
+
+            FakeMail mail = FakeMail.builder()
+                .name(MAILET_NAME)
+                .sender(new MailAddress("sender@domain.com"))
+                .recipient("recipient@domain.com")
+                .lastUpdated(Date.from(Instant.parse("2016-09-08T14:25:52.000Z")))
+                .mimeMessage(MimeMessageUtil.mimeMessageFromString(
+                    "Subject: =?us-ascii?Q?x=0D=0AContent-Type:_text/html;_x=3D?=\r\n" +
+                    "\r\n" +
+                    "My content\r\n"))
+                .build();
+
+            dsnBounce.service(mail);
+
+            MimeMessage sentMessage = MimeMessageUtil.mimeMessageFromString(
+                MimeMessageUtil.asString(fakeMailContext.getSentMails().get(0).getMsg()));
+            BodyPart attachedOriginal = ((MimeMultipart) sentMessage.getContent()).getBodyPart(2);
+            assertThat(attachedOriginal.getHeader("Content-Type")).hasSize(1);
+            assertThat(attachedOriginal.getContentType()).startsWith("message/rfc822");
+            assertThat(attachedOriginal.getHeader("Content-Disposition")).hasSize(1);
+            assertThat(attachedOriginal.getFileName()).isEqualTo("x  Content-Type: text/html; x=");
+        }
+
+        @Test
         void serviceShouldAttachTheOriginalMailWhenAttachmentIsEqualToAll() throws Exception {
             FakeMailetConfig mailetConfig = FakeMailetConfig.builder()
                 .mailetName(MAILET_NAME)
