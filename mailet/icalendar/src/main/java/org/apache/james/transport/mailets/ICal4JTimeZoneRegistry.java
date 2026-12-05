@@ -29,6 +29,7 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoField;
 import java.time.temporal.Temporal;
 import java.time.zone.ZoneRules;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -36,14 +37,20 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import net.fortuna.ical4j.data.DefaultComponentFactorySupplier;
+import net.fortuna.ical4j.model.ComponentFactory;
+import net.fortuna.ical4j.model.ComponentList;
 import net.fortuna.ical4j.model.Property;
+import net.fortuna.ical4j.model.PropertyList;
 import net.fortuna.ical4j.model.Recur;
 import net.fortuna.ical4j.model.TimeZone;
 import net.fortuna.ical4j.model.TimeZoneRegistry;
 import net.fortuna.ical4j.model.TimeZoneRegistryImpl;
 import net.fortuna.ical4j.model.component.Observance;
+import net.fortuna.ical4j.model.component.VTimeZone;
 import net.fortuna.ical4j.model.property.DtStart;
 import net.fortuna.ical4j.model.property.RRule;
+import net.fortuna.ical4j.model.property.TzId;
 
 /**
  * Uses built-in rules for standard timezones to avoid exhausting the timezone ID pool.
@@ -56,7 +63,9 @@ import net.fortuna.ical4j.model.property.RRule;
  * {@link #clear()}.
  *
  * Registering a custom timezone makes ical4j materialize all the occurrences of its recurrence rules, so their
- * cost is bounded first. One instance serves one calendar: the limit applies to all its timezones. A rule above
+ * cost is bounded first. Building the TimeZone of a VTIMEZONE with several STANDARD (or DAYLIGHT) observances
+ * already expands them, before registration, whatever its TZID: parse with {@link #componentFactories()} so that
+ * this cost is bounded too. One instance serves one calendar: the limit applies to all its timezones. A rule above
  * the limit throws an exception, which the ical4j parser reports as a ParserException.
  */
 public class ICal4JTimeZoneRegistry implements TimeZoneRegistry {
@@ -89,6 +98,58 @@ public class ICal4JTimeZoneRegistry implements TimeZoneRegistry {
         return new AtomicInteger(MAX_CUSTOM_TIMEZONES);
     }
 
+    /**
+     * @return the component factories to parse a calendar with, bounding the recurrence cost of its VTIMEZONEs
+     */
+    public List<ComponentFactory<?>> componentFactories() {
+        List<ComponentFactory<?>> factories = new ArrayList<>(new DefaultComponentFactorySupplier().get());
+        factories.replaceAll(factory -> factory instanceof VTimeZone.Factory ? new BoundedVTimeZoneFactory() : factory);
+        return factories;
+    }
+
+    // Delegates rather than extends VTimeZone.Factory: its methods call each other virtually, an override calling super
+    // would then re-enter itself until the stack overflows
+    private class BoundedVTimeZoneFactory implements ComponentFactory<VTimeZone> {
+        private final VTimeZone.Factory delegate = new VTimeZone.Factory();
+
+        @Override
+        public boolean supports(String name) {
+            return delegate.supports(name);
+        }
+
+        @Override
+        public VTimeZone createComponent() {
+            return bounded(delegate.createComponent());
+        }
+
+        @Override
+        public VTimeZone createComponent(PropertyList properties) {
+            return bounded(delegate.createComponent(properties));
+        }
+
+        @Override
+        public VTimeZone createComponent(PropertyList properties, ComponentList<?> subComponents) {
+            return bounded(delegate.createComponent(properties, subComponents));
+        }
+
+        private VTimeZone bounded(VTimeZone vTimeZone) {
+            assertRawOffsetCostIsBounded(vTimeZone);
+            return vTimeZone;
+        }
+    }
+
+    // Mirrors TimeZone#getRawOffset, run when building the TimeZone of any VTIMEZONE, before its registration: it
+    // expands the observances of the STANDARD (or else DAYLIGHT) kind to find the latest one, unless there is only one
+    private void assertRawOffsetCostIsBounded(VTimeZone timezone) {
+        List<Observance> seasonalTimes = timezone.getComponents(Observance.STANDARD);
+        if (seasonalTimes.isEmpty()) {
+            seasonalTimes = timezone.getComponents(Observance.DAYLIGHT);
+        }
+        if (seasonalTimes.size() > 1) {
+            assertRecurrenceCostIsBounded(timezoneId(timezone), seasonalTimes);
+        }
+    }
+
     @Override
     public void register(TimeZone timezone) {
         register(timezone, false);
@@ -105,24 +166,28 @@ public class ICal4JTimeZoneRegistry implements TimeZoneRegistry {
             if (remainingCustomTimezones.getAndDecrement() <= 0) {
                 throw new IllegalArgumentException("Too many custom timezones, " + timezone.getID() + " is not registered");
             }
-            assertRecurrenceCostIsBounded(timezone);
+            assertRecurrenceCostIsBounded(timezone.getID(), timezone.getVTimeZone().getObservances());
             delegate.register(timezone, update);
             customTimezoneIds.add(timezone.getID());
         }
     }
 
-    private void assertRecurrenceCostIsBounded(TimeZone timezone) {
-        for (Observance observance : timezone.getVTimeZone().getObservances()) {
+    private static String timezoneId(VTimeZone timezone) {
+        return timezone.<TzId>getProperty(Property.TZID).map(TzId::getValue).orElse("without TZID");
+    }
+
+    private void assertRecurrenceCostIsBounded(String timezoneId, List<Observance> observances) {
+        for (Observance observance : observances) {
             List<RRule<OffsetDateTime>> rrules = observance.getProperties(Property.RRULE);
             for (RRule<OffsetDateTime> rrule : rrules) {
-                assertRecurrenceCostIsBounded(timezone, rrule.getRecur(), initialOnset(observance));
+                assertRecurrenceCostIsBounded(timezoneId, rrule.getRecur(), initialOnset(observance));
             }
         }
     }
 
-    private void assertRecurrenceCostIsBounded(TimeZone timezone, Recur<OffsetDateTime> recur, OffsetDateTime seed) {
+    private void assertRecurrenceCostIsBounded(String timezoneId, Recur<OffsetDateTime> recur, OffsetDateTime seed) {
         if (byRuleCombinationsExceedLimit(recur)) {
-            throw new IllegalArgumentException("Too many BY* combinations in a recurrence rule of timezone " + timezone.getID());
+            throw new IllegalArgumentException("Too many BY* combinations in a recurrence rule of timezone " + timezoneId);
         }
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         OffsetDateTime end = (seed.isAfter(now) ? seed : now).plusYears(HORIZON_IN_YEARS);
@@ -131,7 +196,7 @@ public class ICal4JTimeZoneRegistry implements TimeZoneRegistry {
             .limit(remainingOccurrences + 1)
             .count();
         if (remainingOccurrences < 0) {
-            throw new IllegalArgumentException("Too many recurrence occurrences in timezone " + timezone.getID());
+            throw new IllegalArgumentException("Too many recurrence occurrences in timezone " + timezoneId);
         }
     }
 
