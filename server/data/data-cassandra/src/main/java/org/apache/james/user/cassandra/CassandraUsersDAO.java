@@ -176,6 +176,11 @@ public class CassandraUsersDAO implements UsersDAO {
             .blockOptional();
     }
 
+    @Override
+    public Optional<Algorithm> passwordAlgorithm() {
+        return Optional.of(preferredAlgorithm.forNewDigests());
+    }
+
     private Mono<DefaultUser> getUserByNameReactive(Username name) {
         return executor.executeSingleRow(
                 getUserStatement.bind()
