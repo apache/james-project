@@ -22,12 +22,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 import java.net.InetAddress;
+import java.net.NetworkInterface;
 import java.util.Arrays;
 
 import org.apache.james.dnsservice.api.DNSService;
 import org.apache.james.dnsservice.api.InMemoryDNSService;
 import org.apache.mailet.HostAddress;
 import org.junit.jupiter.api.Test;
+import org.opentest4j.TestAbortedException;
 
 import com.google.common.collect.ImmutableList;
 
@@ -71,12 +73,103 @@ public class MXHostAddressIteratorTest {
     @Test
     void mxRecordsShouldNotBeParsedAsHostAndPort() throws Exception {
         DNSService dns = new InMemoryDNSService()
-            .registerRecord("mx.domain.tld", ImmutableList.of(InetAddress.getByName("127.0.0.1")), ImmutableList.of(), ImmutableList.of());
+            .registerRecord("mx.domain.tld", ImmutableList.of(InetAddress.getByName("192.0.2.1")), ImmutableList.of(), ImmutableList.of());
 
         assertThat(ImmutableList.copyOf(MXHostAddressIterator.forMxRecords(
                 Arrays.asList("127.0.0.1:2525/.", "mx.domain.tld:2525", "mx.domain.tld").iterator(), dns, false, false)))
             .extracting(HostAddress::getHostName, HostAddress::getPort)
             .containsExactly(tuple("mx.domain.tld", 25));
+    }
+
+    @Test
+    void mxRecordsResolvingToThisServerShouldBeIgnored() throws Exception {
+        DNSService dns = new InMemoryDNSService()
+            .registerRecord("loopback.domain.tld", ImmutableList.of(InetAddress.getByName("127.0.0.1")), ImmutableList.of(), ImmutableList.of())
+            .registerRecord("loopback6.domain.tld", ImmutableList.of(InetAddress.getByName("::1")), ImmutableList.of(), ImmutableList.of())
+            .registerRecord("wildcard.domain.tld", ImmutableList.of(InetAddress.getByName("0.0.0.0")), ImmutableList.of(), ImmutableList.of())
+            .registerRecord("mx.domain.tld", ImmutableList.of(InetAddress.getByName("192.0.2.1")), ImmutableList.of(), ImmutableList.of());
+
+        assertThat(ImmutableList.copyOf(MXHostAddressIterator.forMxRecords(
+                Arrays.asList("loopback.domain.tld", "loopback6.domain.tld", "wildcard.domain.tld", "mx.domain.tld").iterator(),
+                dns, false, false)))
+            .extracting(HostAddress::getHostName)
+            .containsExactly("mx.domain.tld");
+    }
+
+    private static InetAddress localInterfaceAddress() throws Exception {
+        return NetworkInterface.networkInterfaces()
+            .flatMap(NetworkInterface::inetAddresses)
+            .filter(address -> !address.isLoopbackAddress() && !address.isLinkLocalAddress())
+            .findFirst()
+            .orElseThrow(() -> new TestAbortedException("No non loopback local address"));
+    }
+
+    @Test
+    void mxRecordsResolvingToALocalInterfaceShouldBeIgnoredByDefault() throws Exception {
+        DNSService dns = new InMemoryDNSService()
+            .registerRecord("self.domain.tld", ImmutableList.of(localInterfaceAddress()), ImmutableList.of(), ImmutableList.of());
+
+        MXHostAddressIterator iterator = MXHostAddressIterator.forMxRecords(Arrays.asList("self.domain.tld").iterator(), dns, false, false);
+
+        assertThat(iterator.hasNext()).isFalse();
+        assertThat(iterator.resolvesOnlyToThisServer()).isTrue();
+    }
+
+    @Test
+    void mxRecordsResolvingToALocalInterfaceShouldBeKeptWhenNotSkipped() throws Exception {
+        DNSService dns = new InMemoryDNSService()
+            .registerRecord("self.domain.tld", ImmutableList.of(localInterfaceAddress()), ImmutableList.of(), ImmutableList.of());
+
+        assertThat(ImmutableList.copyOf(MXHostAddressIterator.forMxRecords(Arrays.asList("self.domain.tld").iterator(), dns, false, false, false)))
+            .extracting(HostAddress::getHostName)
+            .containsExactly("self.domain.tld");
+    }
+
+    @Test
+    void loopbackAndWildcardMxRecordsShouldBeIgnoredEvenWhenLocalInterfacesAreNotSkipped() throws Exception {
+        DNSService dns = new InMemoryDNSService()
+            .registerRecord("loopback.domain.tld", ImmutableList.of(InetAddress.getByName("127.0.0.1")), ImmutableList.of(), ImmutableList.of())
+            .registerRecord("wildcard.domain.tld", ImmutableList.of(InetAddress.getByName("0.0.0.0")), ImmutableList.of(), ImmutableList.of());
+
+        MXHostAddressIterator iterator = MXHostAddressIterator.forMxRecords(Arrays.asList("loopback.domain.tld", "wildcard.domain.tld").iterator(),
+            dns, false, false, false);
+
+        assertThat(iterator.hasNext()).isFalse();
+        assertThat(iterator.resolvesOnlyToThisServer()).isTrue();
+    }
+
+    @Test
+    void linkLocalMxRecordsShouldBeKept() throws Exception {
+        DNSService dns = new InMemoryDNSService()
+            .registerRecord("linklocal.domain.tld", ImmutableList.of(InetAddress.getByName("169.254.1.1")), ImmutableList.of(), ImmutableList.of());
+
+        assertThat(ImmutableList.copyOf(MXHostAddressIterator.forMxRecords(Arrays.asList("linklocal.domain.tld").iterator(), dns, false, false)))
+            .extracting(HostAddress::getHostName)
+            .containsExactly("linklocal.domain.tld");
+    }
+
+    @Test
+    void resolvesOnlyToThisServerShouldBeTrueWhenEveryMxRecordIsSkipped() throws Exception {
+        DNSService dns = new InMemoryDNSService()
+            .registerRecord("loopback.domain.tld", ImmutableList.of(InetAddress.getByName("127.0.0.1")), ImmutableList.of(), ImmutableList.of())
+            .registerRecord("mx.domain.tld", ImmutableList.of(InetAddress.getByName("192.0.2.1")), ImmutableList.of(), ImmutableList.of());
+
+        assertThat(MXHostAddressIterator.forMxRecords(Arrays.asList("loopback.domain.tld").iterator(), dns, false, false).resolvesOnlyToThisServer())
+            .isTrue();
+        assertThat(MXHostAddressIterator.forMxRecords(Arrays.asList("loopback.domain.tld", "mx.domain.tld").iterator(), dns, false, false).resolvesOnlyToThisServer())
+            .isFalse();
+        assertThat(MXHostAddressIterator.forMxRecords(Arrays.asList("unknown.domain.tld").iterator(), dns, false, false).resolvesOnlyToThisServer())
+            .isFalse();
+    }
+
+    @Test
+    void gatewaysMayBeThisServer() throws Exception {
+        DNSService dns = new InMemoryDNSService()
+            .registerRecord("relay.domain.tld", ImmutableList.of(InetAddress.getByName("127.0.0.1")), ImmutableList.of(), ImmutableList.of());
+
+        assertThat(ImmutableList.copyOf(new MXHostAddressIterator(Arrays.asList("relay.domain.tld").iterator(), dns, false)))
+            .extracting(HostAddress::getHostName)
+            .containsExactly("relay.domain.tld");
     }
 
     @Test

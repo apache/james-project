@@ -21,6 +21,8 @@ package org.apache.james.dnsservice.library;
 import static com.google.common.base.Preconditions.checkNotNull;
 
 import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.net.SocketException;
 import java.net.UnknownHostException;
 import java.util.Collection;
 import java.util.Iterator;
@@ -50,27 +52,41 @@ public class MXHostAddressIterator implements Iterator<HostAddress> {
     private static final Pattern HOST_NAME = Pattern.compile("[\\p{L}\\p{M}\\p{N}._-]+");
     private static final int MAX_PORT = 65535;
 
+    public static final boolean SKIP_LOCAL_INTERFACE_ADDRESSES = true;
+
     /**
      * Host names coming from MX records are not parsed as host:port: the default port of the protocol is used.
      */
     public static MXHostAddressIterator forMxRecords(Iterator<String> mxRecords, DNSService dns, boolean useSingleIP, boolean smtps) {
-        return new MXHostAddressIterator(mxRecords, dns, useSingleIP, smtps, true);
+        return forMxRecords(mxRecords, dns, useSingleIP, smtps, SKIP_LOCAL_INTERFACE_ADDRESSES);
+    }
+
+    /**
+     * @param skipLocalInterfaceAddresses whether MX addresses bound to a local interface are skipped as looping back to
+     *                                    this server. Loopback and wildcard addresses are always skipped.
+     */
+    public static MXHostAddressIterator forMxRecords(Iterator<String> mxRecords, DNSService dns, boolean useSingleIP, boolean smtps,
+                                                     boolean skipLocalInterfaceAddresses) {
+        return new MXHostAddressIterator(mxRecords, dns, useSingleIP, smtps, true, skipLocalInterfaceAddresses);
     }
 
     private final Iterator<HostAddress> addresses;
+    private final boolean resolvesOnlyToThisServer;
 
     public MXHostAddressIterator(Iterator<String> hosts, DNSService dns, boolean useSingleIP) {
         this(hosts, dns, useSingleIP, SMTP_ONLY);
     }
 
     public MXHostAddressIterator(Iterator<String> hosts, DNSService dns, boolean useSingleIP, boolean smtps) {
-        this(hosts, dns, useSingleIP, smtps, false);
+        this(hosts, dns, useSingleIP, smtps, false, false);
     }
 
-    private MXHostAddressIterator(Iterator<String> hosts, DNSService dns, boolean useSingleIP, boolean smtps, boolean mxRecords) {
+    private MXHostAddressIterator(Iterator<String> hosts, DNSService dns, boolean useSingleIP, boolean smtps, boolean mxRecords,
+                                  boolean skipLocalInterfaceAddresses) {
         checkNotNull(hosts, "Hosts is null");
         checkNotNull(dns, "Dns is null");
         final List<HostAddress> hAddresses = Lists.newArrayList();
+        boolean skippedThisServer = false;
 
         while (hosts.hasNext()) {
             String nextHostname = hosts.next();
@@ -98,6 +114,12 @@ public class MXHostAddressIterator implements Iterator<HostAddress> {
                     addrs = dns.getAllByName(hostAndPort.getKey());
                 }
                 for (InetAddress addr : addrs) {
+                    if (mxRecords && isThisServer(addr, skipLocalInterfaceAddresses)) {
+                        // Like Postfix "mail for X loops back to myself": delivering there would make the mail loop
+                        LOGGER.warn("Ignoring {} for {} as it loops back to this server", addr.getHostAddress(), hostAndPort.getKey());
+                        skippedThisServer = true;
+                        continue;
+                    }
                     if (smtps) {
                         hAddresses.add(new HostAddress(hostAndPort.getKey(),
                             "smtps://" + addr.getHostAddress() + ":" + hostAndPort.getValue().orElse("465")));
@@ -114,6 +136,34 @@ public class MXHostAddressIterator implements Iterator<HostAddress> {
             }
         }
         addresses = hAddresses.iterator();
+        resolvesOnlyToThisServer = skippedThisServer && hAddresses.isEmpty();
+    }
+
+    /**
+     * @return true when the MX records were all skipped as they resolve to this server
+     */
+    public boolean resolvesOnlyToThisServer() {
+        return resolvesOnlyToThisServer;
+    }
+
+    /**
+     * Gateways are configured by the administrator and may be local on purpose: only addresses obtained from MX
+     * records are checked. Loopback and wildcard addresses are always skipped. When enabled, any address bound to a
+     * local interface is skipped too, a link-local one included; a link-local address of another host is kept.
+     */
+    private static boolean isThisServer(InetAddress address, boolean skipLocalInterfaceAddresses) {
+        return address.isLoopbackAddress()
+            || address.isAnyLocalAddress()
+            || (skipLocalInterfaceAddresses && isLocalInterface(address));
+    }
+
+    // The usual loop: an MX resolving to the public or LAN address of this host
+    private static boolean isLocalInterface(InetAddress address) {
+        try {
+            return NetworkInterface.getByInetAddress(address) != null;
+        } catch (SocketException e) {
+            return false;
+        }
     }
 
     private static ImmutableMap.Entry<String, Optional<String>> extractHostAndPort(String nextHostname) {

@@ -29,6 +29,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.util.Collection;
 
 import jakarta.mail.Address;
@@ -36,7 +37,10 @@ import jakarta.mail.MessagingException;
 import jakarta.mail.SendFailedException;
 import jakarta.mail.internet.InternetAddress;
 
+import org.apache.james.dnsservice.api.DNSService;
+import org.apache.james.dnsservice.api.InMemoryDNSService;
 import org.apache.james.dnsservice.api.TemporaryResolutionException;
+import org.apache.james.dnsservice.library.MXHostAddressIterator;
 import org.apache.james.domainlist.api.DomainList;
 import org.apache.mailet.HostAddress;
 import org.apache.mailet.Mail;
@@ -249,6 +253,21 @@ class MailDelivrerTest {
         ExecutionResult executionResult = testee.deliver(mail);
 
         assertThat(executionResult.getExecutionState()).isEqualTo(ExecutionResult.ExecutionState.TEMPORARY_FAILURE);
+    }
+
+    @Test
+    void deliverShouldExplainWhenTheMxRecordsResolveOnlyToThisServer() throws Exception {
+        Mail mail = FakeMail.builder().name("name").recipients(MailAddressFixture.ANY_AT_JAMES, MailAddressFixture.OTHER_AT_JAMES).build();
+
+        DNSService dns = new InMemoryDNSService()
+            .registerRecord("mx.james.apache.org", ImmutableList.of(InetAddress.getByName("127.0.0.1")), ImmutableList.of(), ImmutableList.of());
+        when(dnsHelper.retrieveHostAddressIterator(MailAddressFixture.JAMES_APACHE_ORG, false))
+            .thenReturn(MXHostAddressIterator.forMxRecords(ImmutableList.of("mx.james.apache.org").iterator(), dns, false, false));
+
+        ExecutionResult executionResult = testee.deliver(mail);
+
+        assertThat(executionResult.getException())
+            .hasValueSatisfying(e -> assertThat(e.getMessage()).startsWith("MX of james.apache.org resolves only to this server"));
     }
 
     @Test

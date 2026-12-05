@@ -63,6 +63,11 @@ AUTH command. Default is not to issue the AUTH command.
 * *gatewayPassword* (required if *gatewayUsername*) is set - a String representing the password to be used
 to authenticate the user using the AUTH command.
 * *loadBalancing* (optional) - a Boolean (true/false) indicating whether load should be balanced randomly over all defined gateway server. Default is true, false leads to failover only.
+* *skipLocalInterfaceAddresses* (optional) - a Boolean (true/false). Without gateway, MX hosts resolving to an address
+bound to a local interface of this server are skipped, as delivering there would make the mail loop back to James.
+Default is true. Set it to false when another MTA listens on port 25 of a local, non loopback, address while James listens elsewhere.
+Loopback and wildcard addresses are always skipped, whatever this setting. Other mailets relying on the MX lookup of the mailet
+context always skip local interface addresses.
 * *heloName* (optional) - a String containing the name used in the SMTP HELO and EHLO commands. Default is the default domain,
 which is typically *localhost*.
 * *mail.** (optional) - Any property beginning with *mail.* described in the Javadoc for package
