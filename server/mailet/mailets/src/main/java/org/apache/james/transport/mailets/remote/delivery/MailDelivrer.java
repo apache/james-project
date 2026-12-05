@@ -41,6 +41,7 @@ import org.apache.james.lifecycle.api.LifecycleUtil;
 import org.apache.mailet.HostAddress;
 import org.apache.mailet.Mail;
 import org.apache.mailet.MailetContext;
+import org.apache.mailet.base.Converter7Bit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -88,6 +89,9 @@ public class MailDelivrer {
             return tryDeliver(mail);
         } catch (SendFailedException sfe) {
             return handleSenderFailedException(mail, sfe);
+        } catch (Converter7Bit.TooDeeplyNestedException ex) {
+            // Converting the message again would fail again
+            return logAndReturn(mail, ExecutionResult.permanentFailure(ex));
         } catch (MessagingException ex) {
             // We check whether this is a 5xx error message, which indicates a permanent failure (like account doesn't exist
             // or mailbox is full or domain is setup wrong). We fail permanently if this was a 5xx error

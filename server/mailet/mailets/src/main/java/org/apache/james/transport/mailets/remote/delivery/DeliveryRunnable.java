@@ -152,15 +152,47 @@ public class DeliveryRunnable implements Disposable {
                     return;
                 }
                 sink.error(e);
+            } catch (Throwable t) {
+                // An Error (eg an OutOfMemoryError caused by something else in the server) is not counted as a delivery
+                // retry (see above), but the mail is given back to the queue with a delay, so that the queue item gets
+                // completed and the delivery slot released without the broker redelivering the mail immediately. Errors
+                // are counted apart only to grow the delay: such a mail is never bounced.
+                LOGGER.error("Error while delivering mail {}, retrying it later", mail.getName(), t);
+                giveBackWithDelay(queueItem, mail, t);
+                // Not signaled as is: reactor rethrows fatal errors instead of propagating them
+                sink.error(new RuntimeException("Error while delivering mail " + mail.getName(), t));
             } finally {
                 LifecycleUtil.dispose(mail);
             }
         });
     }
 
+    private void giveBackWithDelay(MailQueue.MailQueueItem queueItem, Mail mail, Throwable error) {
+        try {
+            int errors = DeliveryRetriesHelper.retrieveErrors(mail);
+            if (errors < configuration.getMaxRetries()) {
+                DeliveryRetriesHelper.setErrors(mail, errors + 1);
+                queue.enQueue(mail, getNextDelay(errors + 1));
+            } else {
+                // Never bounced: the error may come from something else in the server. Retried at the longest delay.
+                LOGGER.warn("Mail {} failed with an error {} times while delivering it, retrying it at the longest delay. Last error: {}",
+                    mail.getName(), errors, error.toString());
+                queue.enQueue(mail, longestDelay());
+            }
+            queueItem.done(MailQueue.MailQueueItem.CompletionStatus.SUCCESS);
+        } catch (Throwable e) {
+            LOGGER.error("Failed to enqueue mail {} again, giving it back to the queue", mail.getName(), e);
+            try {
+                queueItem.done(MailQueue.MailQueueItem.CompletionStatus.RETRY);
+            } catch (Throwable ex) {
+                LOGGER.error("Failed to give mail {} back to the queue", mail.getName(), ex);
+            }
+        }
+    }
+
     @VisibleForTesting
     void attemptDelivery(Mail mail) throws MessagingException {
-        ExecutionResult executionResult = mailDelivrer.deliver(mail);
+        ExecutionResult executionResult = deliver(mail);
         switch (executionResult.getExecutionState()) {
             case SUCCESS:
                 outgoingMailsMetric.increment();
@@ -208,6 +240,16 @@ public class DeliveryRunnable implements Disposable {
         }
     }
 
+    private ExecutionResult deliver(Mail mail) throws MessagingException {
+        try {
+            return mailDelivrer.deliver(mail);
+        } catch (StackOverflowError e) {
+            // Specific to this mail (eg a deeply nested structure): retry it later like other delivery failures,
+            // so that it ends up bounced instead of being immediately given back to the queue again and again
+            return ExecutionResult.temporaryFailure(new Exception("Stack overflow while delivering mail " + mail.getName(), e));
+        }
+    }
+
     private void handlePermanentFailure(Mail mail, ExecutionResult executionResult) throws MessagingException {
         mail.setAttribute(new Attribute(IS_DELIVERY_PERMANENT_ERROR, AttributeValue.of(true)));
         bouncer.bounce(mail, executionResult.getException().orElse(null));
@@ -252,6 +294,12 @@ public class DeliveryRunnable implements Disposable {
             mail.setAttribute(MailPrioritySupport.LOW_PRIORITY_ATTRIBUTE);
         }
         queue.enQueue(mail, delay);
+    }
+
+    private Duration longestDelay() {
+        return configuration.getDelayTimes().stream()
+            .max(Duration::compareTo)
+            .orElse(Delay.DEFAULT_DELAY_TIME);
     }
 
     private Duration getNextDelay(int retryCount) {

@@ -45,6 +45,7 @@ import org.apache.james.domainlist.api.DomainList;
 import org.apache.mailet.HostAddress;
 import org.apache.mailet.Mail;
 import org.apache.mailet.MailetContext;
+import org.apache.mailet.base.Converter7Bit;
 import org.apache.mailet.base.MailAddressFixture;
 import org.apache.mailet.base.test.FakeMail;
 import org.apache.mailet.base.test.FakeMailetConfig;
@@ -341,6 +342,22 @@ class MailDelivrerTest {
         when(dnsHelper.retrieveHostAddressIterator(MailAddressFixture.JAMES_APACHE_ORG, false)).thenReturn(dnsEntries);
         when(mailDelivrerToHost.tryDeliveryToHost(any(Mail.class), any(Collection.class), any(HostAddress.class)))
             .thenThrow(new MessagingException("500 : Horrible way to manage Server Return code"));
+        ExecutionResult executionResult = testee.deliver(mail);
+
+        verify(mailDelivrerToHost, times(1)).tryDeliveryToHost(any(Mail.class), any(Collection.class), any(HostAddress.class));
+        assertThat(executionResult.getExecutionState()).isEqualTo(ExecutionResult.ExecutionState.PERMANENT_FAILURE);
+    }
+
+    @Test
+    void deliverShouldFailPermanentlyWhenTheMessageCannotBeConverted() throws Exception {
+        Mail mail = FakeMail.builder().name("name").recipients(MailAddressFixture.ANY_AT_JAMES, MailAddressFixture.OTHER_AT_JAMES).build();
+
+        UnmodifiableIterator<HostAddress> dnsEntries = ImmutableList.of(
+            HOST_ADDRESS_1,
+            HOST_ADDRESS_2).iterator();
+        when(dnsHelper.retrieveHostAddressIterator(MailAddressFixture.JAMES_APACHE_ORG, false)).thenReturn(dnsEntries);
+        when(mailDelivrerToHost.tryDeliveryToHost(any(Mail.class), any(Collection.class), any(HostAddress.class)))
+            .thenThrow(new Converter7Bit.TooDeeplyNestedException("too deep"));
         ExecutionResult executionResult = testee.deliver(mail);
 
         verify(mailDelivrerToHost, times(1)).tryDeliveryToHost(any(Mail.class), any(Collection.class), any(HostAddress.class));

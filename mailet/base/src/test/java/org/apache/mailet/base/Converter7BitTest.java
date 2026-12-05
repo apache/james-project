@@ -20,9 +20,12 @@
 package org.apache.mailet.base;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 
 import jakarta.mail.BodyPart;
 import jakarta.mail.internet.MimeMessage;
@@ -193,6 +196,39 @@ class Converter7BitTest {
                 }));
             }
         }
+    }
+
+    @Test
+    void convertTo7BitShouldRejectTooDeeplyNestedMultiparts() throws Exception {
+        MimeMessage mimeMessage = MimeMessageUtil.mimeMessageFromString(nestedMultiparts(5000));
+
+        assertTimeoutPreemptively(Duration.ofSeconds(30), () ->
+            assertThatThrownBy(() -> testee.convertTo7Bit(mimeMessage))
+                .isInstanceOf(Converter7Bit.TooDeeplyNestedException.class));
+    }
+
+    @Test
+    void convertTo7BitShouldConvertReasonablyNestedMultiparts() throws Exception {
+        MimeMessage mimeMessage = MimeMessageUtil.mimeMessageFromString(nestedMultiparts(10));
+
+        testee.convertTo7Bit(mimeMessage);
+
+        assertThat(MimeMessageUtil.asString(mimeMessage))
+            .contains(MESSAGE_BODY_QUOTED_PRINTABLE);
+    }
+
+    private String nestedMultiparts(int depth) {
+        StringBuilder message = new StringBuilder("Subject: nested\r\nMIME-Version: 1.0\r\n");
+        for (int i = 0; i < depth; i++) {
+            message.append("Content-Type: multipart/mixed; boundary=b").append(i).append("\r\n\r\n")
+                .append("--b").append(i).append("\r\n");
+        }
+        message.append("Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n")
+            .append(MESSAGE_BODY_8BIT).append("\r\n");
+        for (int i = depth - 1; i >= 0; i--) {
+            message.append("--b").append(i).append("--\r\n");
+        }
+        return message.toString();
     }
 
     private String fileContent(String fileName) throws IOException {
