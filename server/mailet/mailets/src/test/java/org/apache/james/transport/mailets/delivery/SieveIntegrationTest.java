@@ -27,6 +27,7 @@ import java.io.IOException;
 import java.time.ZonedDateTime;
 import java.util.Collection;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.InternetAddress;
@@ -41,6 +42,7 @@ import org.apache.james.core.builder.MimeMessageBuilder.Header;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.sieverepository.api.exception.ScriptNotFoundException;
 import org.apache.james.transport.mailets.Sieve;
+import org.apache.james.transport.mailets.jsieve.ActionUtils;
 import org.apache.james.transport.mailets.jsieve.ResourceLocator;
 import org.apache.james.transport.mailets.jsieve.delivery.SieveExecutor;
 import org.apache.james.user.api.UsersRepository;
@@ -82,6 +84,11 @@ class SieveIntegrationTest {
     private static final Attribute ATTRIBUTE_NOT_SELECTED_MAILBOX = new Attribute(ATTRIBUTE_NAME, AttributeValue.of(ImmutableList.of(AttributeValue.of(expressMailboxNameWithSlash(NOT_SELECTED_MAILBOX.getName())))));
     private static final AttributeName ATTRIBUTE_NAME_DOMAIN = AttributeName.of("DeliveryPaths_" + RECEIVER_DOMAIN_COM);
     private static final Attribute ATTRIBUTE_INBOX_DOMAIN = new Attribute(ATTRIBUTE_NAME_DOMAIN, AttributeValue.of(ImmutableList.of(AttributeValue.of(expressMailboxNameWithSlash(INBOX.getName())))));
+
+    private static final Attribute REDIRECTED_FROM_RECEIVER = new Attribute(ActionUtils.REDIRECT_HISTORY,
+        AttributeValue.of(ImmutableList.of(AttributeValue.of(RECEIVER_DOMAIN_COM))));
+
+    private static final String REDIRECT_TARGET = "redirect@apache.org";
 
     private Sieve testee;
     private UsersRepository usersRepository;
@@ -487,10 +494,59 @@ class SieveIntegrationTest {
         FakeMailContext.SentMail expectedSentMail = FakeMailContext.sentMailBuilder()
             .sender("sender@any.com")
             .recipient(new MailAddress("redirect@apache.org"))
+            .attribute(REDIRECTED_FROM_RECEIVER)
             .fromMailet()
             .build();
         assertThat(fakeMailContext.getSentMails())
             .containsExactly(expectedSentMail);
+    }
+
+    @Test
+    void redirectToSelfShouldHappenOnlyOnce() throws Exception {
+        prepareTestUsingScript("org/apache/james/transport/mailets/delivery/redirectToSelf.script");
+        FakeMail mail = createMail();
+        testee.service(mail);
+        assertThat(fakeMailContext.getSentMails()).hasSize(1);
+
+        prepareTestUsingScript("org/apache/james/transport/mailets/delivery/redirectToSelf.script");
+        FakeMail redirectedMail = createMail();
+        fakeMailContext.getSentMails().getFirst().getAttributes().values().forEach(redirectedMail::setAttribute);
+        testee.service(redirectedMail);
+
+        assertThat(fakeMailContext.getSentMails())
+            .filteredOn(sentMail -> sentMail.getAttributes().containsKey(ActionUtils.REDIRECT_HISTORY))
+            .hasSize(1);
+        assertThat(redirectedMail.getRecipients()).containsOnly(new MailAddress(RECEIVER_DOMAIN_COM));
+    }
+
+    @Test
+    void redirectShouldBeRefusedWhenTheTargetAlreadyRedirectedTheMail() throws Exception {
+        prepareTestUsingScript("org/apache/james/transport/mailets/delivery/redirect.script");
+        FakeMail mail = createMail();
+        mail.setAttribute(new Attribute(ActionUtils.REDIRECT_HISTORY,
+            AttributeValue.of(ImmutableList.of(AttributeValue.of("redirect@apache.org")))));
+
+        testee.service(mail);
+
+        assertThat(fakeMailContext.getSentMails())
+            .noneMatch(sentMail -> sentMail.getRecipients().stream().map(MailAddress::asString).anyMatch(REDIRECT_TARGET::equals));
+        assertThat(mail.getRecipients()).containsOnly(new MailAddress(RECEIVER_DOMAIN_COM));
+    }
+
+    @Test
+    void redirectShouldBeRefusedAfterTooManyRedirections() throws Exception {
+        prepareTestUsingScript("org/apache/james/transport/mailets/delivery/redirect.script");
+        FakeMail mail = createMail();
+        mail.setAttribute(new Attribute(ActionUtils.REDIRECT_HISTORY,
+            AttributeValue.of(IntStream.range(0, ActionUtils.MAX_REDIRECT_HOPS)
+                .mapToObj(i -> AttributeValue.of("user" + i + "@other.com"))
+                .collect(ImmutableList.toImmutableList()))));
+
+        testee.service(mail);
+
+        assertThat(fakeMailContext.getSentMails())
+            .noneMatch(sentMail -> sentMail.getRecipients().stream().map(MailAddress::asString).anyMatch(REDIRECT_TARGET::equals));
+        assertThat(mail.getRecipients()).containsOnly(new MailAddress(RECEIVER_DOMAIN_COM));
     }
 
     @Test
@@ -603,6 +659,7 @@ class SieveIntegrationTest {
         FakeMailContext.SentMail expectedSentMail = FakeMailContext.sentMailBuilder()
             .sender("sender@any.com")
             .recipient(new MailAddress("redirect@apache.org"))
+            .attribute(REDIRECTED_FROM_RECEIVER)
             .fromMailet()
             .build();
         assertThat(fakeMailContext.getSentMails())
