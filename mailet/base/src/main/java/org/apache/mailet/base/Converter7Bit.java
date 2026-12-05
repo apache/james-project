@@ -21,6 +21,7 @@ package org.apache.mailet.base;
 
 import java.io.IOException;
 
+import jakarta.mail.BodyPart;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.internet.MimeMultipart;
@@ -29,9 +30,18 @@ import jakarta.mail.internet.MimePart;
 import org.apache.james.javax.MultipartUtil;
 import org.apache.mailet.MailetContext;
 
-import com.github.fge.lambdas.Throwing;
-
 public class Converter7Bit {
+    /**
+     * The MIME structure is too deeply nested to be converted: this depends only on the message, converting it again
+     * fails again.
+     */
+    public static class TooDeeplyNestedException extends MessagingException {
+        public TooDeeplyNestedException(String message) {
+            super(message);
+        }
+    }
+
+    private static final int MAX_MIME_DEPTH = 32;
 
     private final MailetContext mailetContext;
 
@@ -40,11 +50,15 @@ public class Converter7Bit {
     }
 
     public void convertTo7Bit(MimeMessage mimeMessage) throws MessagingException, IOException {
-        convertPart(mimeMessage);
+        convertPart(mimeMessage, 0);
         mimeMessage.saveChanges();
     }
 
-    private void convertPart(MimePart part) throws MessagingException, IOException {
+    private void convertPart(MimePart part, int depth) throws MessagingException, IOException {
+        if (depth > MAX_MIME_DEPTH) {
+            // Checked before parsing the content: each level parses the remaining subtree
+            throw new TooDeeplyNestedException("MIME structure nested deeper than " + MAX_MIME_DEPTH + " levels, cannot convert it to 7bit");
+        }
         if ("8bit".equals(part.getEncoding())) {
             // The content may already be in encoded the form (likely with mail
             // created from a
@@ -63,8 +77,9 @@ public class Converter7Bit {
             part.addHeader("X-MIME-Autoconverted", "from 8bit to "
                 + contentTransferEncoding + " by " + mailetContext.getServerInfo());
         } else if (part.isMimeType("multipart/*")) {
-            MultipartUtil.retrieveBodyParts((MimeMultipart) part.getContent())
-                .forEach(Throwing.consumer(bodyPart -> convertPart((MimePart) bodyPart)));
+            for (BodyPart bodyPart : MultipartUtil.retrieveBodyParts((MimeMultipart) part.getContent())) {
+                convertPart((MimePart) bodyPart, depth + 1);
+            }
         }
     }
 }
