@@ -20,28 +20,19 @@ package org.apache.james.mailbox.backup.zip;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.Iterator;
 import java.util.Optional;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 public class ZipEntryIterator implements Iterator<ZipEntry>, Closeable {
     private final ZipInputStream zipInputStream;
     private Optional<ZipEntry> next;
 
-    private static final Logger LOGGER = LoggerFactory.getLogger(ZipEntryIterator.class);
-
-    public ZipEntryIterator(ZipInputStream inputStream) {
+    public ZipEntryIterator(ZipInputStream inputStream) throws IOException {
         zipInputStream = inputStream;
-        try {
-            next = Optional.ofNullable(zipInputStream.getNextEntry());
-        } catch (IOException e) {
-            LOGGER.error("Empty stream or error during reading first entry", e);
-            next = Optional.empty();
-        }
+        next = Optional.ofNullable(zipInputStream.getNextEntry());
     }
 
     @Override
@@ -67,8 +58,7 @@ public class ZipEntryIterator implements Iterator<ZipEntry>, Closeable {
         try {
             next = Optional.ofNullable(zipInputStream.getNextEntry());
         } catch (IOException e) {
-            LOGGER.error("Error when reading archive", e);
-            next = Optional.empty();
+            throw new UncheckedIOException("Error when reading archive", e);
         }
     }
 

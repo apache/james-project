@@ -19,6 +19,7 @@
 package org.apache.james.mailbox.backup.zip;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.Date;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -72,13 +73,12 @@ public class ZippedMailAccountIterator implements MailArchiveIterator {
             return true;
         }
         try {
-            closeCurrentEntryIfNeeded();
+            zipInputStream.closeEntry();
             ZipEntry nextEntry = zipInputStream.getNextEntry();
             currentEntry = Optional.ofNullable(nextEntry);
             return currentEntry.isPresent();
         } catch (IOException e) {
-            LOGGER.error("Error reading next zip entry", e);
-            return false;
+            throw new UncheckedIOException("Error reading next zip entry", e);
         }
     }
 
@@ -104,14 +104,6 @@ public class ZippedMailAccountIterator implements MailArchiveIterator {
                 from(currentElement, type)).sneakyThrow()
             )
             .orElseGet(() -> new UnknownArchiveEntry(currentElement.getName()));
-    }
-
-    private void closeCurrentEntryIfNeeded() {
-        try {
-            zipInputStream.closeEntry();
-        } catch (IOException e) {
-            LOGGER.warn("Error closing zip entry", e);
-        }
     }
 
     private Optional<SerializedMailboxId> getMailBoxId(ZipEntry entry) throws ZipException {
