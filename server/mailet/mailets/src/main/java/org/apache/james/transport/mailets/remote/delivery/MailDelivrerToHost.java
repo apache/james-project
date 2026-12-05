@@ -78,6 +78,7 @@ public class MailDelivrerToHost {
     public static final String STARTTLS = "STARTTLS";
     public static final String MT_PRIORITY = "MT-PRIORITY";
     public static final String MAIL_PRIORITY_ATTRIBUTE_NAME = "MAIL_PRIORITY";
+    private static final String SMTPS_SSL_TRUST = "mail.smtps.ssl.trust";
     // Once STARTTLS succeeded, the server no longer announces STARTTLS (RFC 3207): REQUIRETLS mail only reaches a
     // server announcing REQUIRETLS
     private static final List<String> supportedSmtpExtensionsList = List.of(MT_PRIORITY, STARTTLS, REQUIRE_TLS);
@@ -87,14 +88,20 @@ public class MailDelivrerToHost {
     private final Converter7Bit converter7Bit;
     private final ObjectPool<Session> smtpSessionPool;
     private final ObjectPool<Session> smtpsSessionPool;
+    // Left out of the SMTPS sessions and set again for each delivery, see requireValidatedTls
+    private final Optional<String> smtpsTrustedHosts;
 
     public MailDelivrerToHost(RemoteDeliveryConfiguration remoteDeliveryConfiguration, MailetContext mailetContext) {
         this.configuration = remoteDeliveryConfiguration;
         this.converter7Bit = new Converter7Bit(mailetContext);
         if (configuration.isSSLEnable()) {
+            Properties smtpsProperties = configuration.createFinalJavaxPropertiesWithSSL();
+            this.smtpsTrustedHosts = Optional.ofNullable(smtpsProperties.getProperty(SMTPS_SSL_TRUST));
+            smtpsProperties.remove(SMTPS_SSL_TRUST);
             this.smtpSessionPool = createSessionPool(configuration.createFinalJavaxProperties());
-            this.smtpsSessionPool = createSessionPool(configuration.createFinalJavaxPropertiesWithSSL());
+            this.smtpsSessionPool = createSessionPool(smtpsProperties);
         } else {
+            this.smtpsTrustedHosts = Optional.empty();
             this.smtpSessionPool = createSessionPool(configuration.createFinalJavaxProperties());
             this.smtpsSessionPool = smtpSessionPool;
         }
@@ -136,7 +143,12 @@ public class MailDelivrerToHost {
         // "mail.smtp.dsn.ret"        //default to nothing... appended as RET= after MAIL FROM line.
         // "mail.smtp.dsn.notify"     //default to nothing... appended as NOTIFY= after RCPT TO line.
 
-        boolean connectByServerName = requiresTls(mail) && requireValidatedTls(props, session, outgoingMailServer);
+        boolean connectByServerName = false;
+        if (requiresTls(mail)) {
+            connectByServerName = requireValidatedTls(props, session, outgoingMailServer);
+        } else {
+            restoreSmtpsTrustedHosts(props, session);
+        }
 
         SMTPTransport transport = null;
         try {
@@ -336,8 +348,10 @@ public class MailDelivrerToHost {
         props.put(inContext(session, "mail.smtp.starttls.enable"), "true");
         String serverName = getHostName(outgoingMailServer);
         String trustedHosts = Optional.ofNullable(props.getProperty(inContext(session, "mail.smtp.ssl.trust")))
+            .or(() -> smtpsTrustedHosts.filter(trusted -> isSmtps(session)))
             .orElse(props.getProperty("mail.smtp.ssl.trust"));
         if (isExplicitlyTrusted(trustedHosts, serverName)) {
+            restoreSmtpsTrustedHosts(props, session);
             return false;
         }
         props.put(inContext(session, "mail.smtp.ssl.checkserveridentity"), "true");
@@ -346,13 +360,20 @@ public class MailDelivrerToHost {
             return true;
         }
         if (isSmtps(session)) {
-            // Takes precedence over mail.smtps.ssl.trust. TLS from the start: the name is the one connected to.
+            // mail.smtps.ssl.trust is left unset: for TLS from the start, Angus would use it instead of this factory.
+            // TLS from the start: the name is the one connected to.
             props.put(inContext(session, "mail.smtp.ssl.socketFactory"), VALIDATING_SOCKET_FACTORY);
             return true;
         }
         // Takes precedence over mail.smtp.ssl.trust. STARTTLS keeps the address our DNS resolved, but checks the name.
         props.put(inContext(session, "mail.smtp.ssl.socketFactory"), new ServerNameSSLSocketFactory(VALIDATING_SOCKET_FACTORY, serverName));
         return false;
+    }
+
+    private void restoreSmtpsTrustedHosts(Properties props, Session session) {
+        if (isSmtps(session)) {
+            smtpsTrustedHosts.ifPresent(trustedHosts -> props.put(SMTPS_SSL_TRUST, trustedHosts));
+        }
     }
 
     @VisibleForTesting

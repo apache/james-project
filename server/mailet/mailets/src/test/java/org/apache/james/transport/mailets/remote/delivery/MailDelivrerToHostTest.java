@@ -20,6 +20,7 @@
 package org.apache.james.transport.mailets.remote.delivery;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -27,18 +28,29 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.InetAddress;
 import java.net.Socket;
+import java.security.KeyStore;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLServerSocket;
+import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
 import jakarta.mail.Address;
 import jakarta.mail.Message;
+import jakarta.mail.MessagingException;
 import jakarta.mail.Provider;
 import jakarta.mail.Session;
 import jakarta.mail.URLName;
@@ -288,6 +300,88 @@ class MailDelivrerToHostTest {
             .containsEntry(CHECK_SERVER_IDENTITY, "false")
             .doesNotContainKey(SOCKET_FACTORY);
         assertThat(TlsSessionTransport.CONNECTED_HOSTS).containsExactly("192.0.2.1");
+    }
+
+    private static SSLServerSocket selfSignedTlsServer() throws Exception {
+        KeyStore keyStore = KeyStore.getInstance("JKS");
+        try (InputStream keyStoreContent = MailDelivrerToHostTest.class.getClassLoader().getResourceAsStream("keystore")) {
+            keyStore.load(keyStoreContent, "james72laBalle".toCharArray());
+        }
+        KeyManagerFactory keyManagerFactory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        keyManagerFactory.init(keyStore, "james72laBalle".toCharArray());
+        SSLContext sslContext = SSLContext.getInstance("TLS");
+        sslContext.init(keyManagerFactory.getKeyManagers(), null, null);
+        return (SSLServerSocket) sslContext.getServerSocketFactory().createServerSocket(0, 1, InetAddress.getLoopbackAddress());
+    }
+
+    private static CompletableFuture<Boolean> acceptOneHandshake(SSLServerSocket serverSocket) {
+        CompletableFuture<Boolean> handshakeCompleted = new CompletableFuture<>();
+        Thread server = new Thread(() -> {
+            try (SSLSocket socket = (SSLSocket) serverSocket.accept()) {
+                socket.setSoTimeout(10000);
+                socket.startHandshake();
+                handshakeCompleted.complete(true);
+            } catch (IOException e) {
+                handshakeCompleted.complete(false);
+            } catch (Throwable e) {
+                handshakeCompleted.completeExceptionally(e);
+            }
+        });
+        server.setDaemon(true);
+        server.start();
+        return handshakeCompleted;
+    }
+
+    private static MailDelivrerToHost smtpsDelivrerTrustingAllHosts() {
+        RemoteDeliveryConfiguration configuration = new RemoteDeliveryConfiguration(FakeMailetConfig.builder()
+            .setProperty(RemoteDeliveryConfiguration.HELO_NAME, "james.example.com")
+            .setProperty(RemoteDeliveryConfiguration.SSL_ENABLE, "true")
+            .setProperty(RemoteDeliveryConfiguration.VERIFY_SERVER_IDENTITY, "false")
+            .setProperty("mail.smtps.ssl.trust", "*")
+            .setProperty("mail.smtps.timeout", "10000")
+            .build(),
+            mock(DomainList.class));
+        return new MailDelivrerToHost(configuration, mock(MailetContext.class));
+    }
+
+    @Test
+    void requireTlsMailShouldValidateTheCertificateOverSmtpsEvenWhenAllHostsAreTrusted() throws Exception {
+        try (SSLServerSocket serverSocket = selfSignedTlsServer()) {
+            CompletableFuture<Boolean> handshakeCompleted = acceptOneHandshake(serverSocket);
+
+            assertThatThrownBy(() -> smtpsDelivrerTrustingAllHosts().tryDeliveryToHost(requireTlsMail(),
+                List.of(new InternetAddress("recipient@example.org")),
+                new HostAddress("localhost", "smtps://127.0.0.1:" + serverSocket.getLocalPort())))
+                .isInstanceOf(MessagingException.class);
+            assertThat(handshakeCompleted.get(10, TimeUnit.SECONDS)).isFalse();
+        }
+    }
+
+    @Test
+    void otherMailsShouldKeepTrustingAllHostsOverSmtps() throws Exception {
+        Mail mail = FakeMail.builder()
+            .name("mail")
+            .sender("sender@example.com")
+            .recipient("recipient@example.org")
+            .mimeMessage(MimeMessageBuilder.mimeMessageBuilder().setText("body"))
+            .build();
+        MailDelivrerToHost testee = smtpsDelivrerTrustingAllHosts();
+
+        // The first delivery goes without the trust of the other mails, the session is then given back to the pool
+        try (SSLServerSocket serverSocket = selfSignedTlsServer()) {
+            acceptOneHandshake(serverSocket);
+            assertThatThrownBy(() -> testee.tryDeliveryToHost(requireTlsMail(), List.of(new InternetAddress("recipient@example.org")),
+                new HostAddress("localhost", "smtps://127.0.0.1:" + serverSocket.getLocalPort())))
+                .isInstanceOf(MessagingException.class);
+        }
+
+        try (SSLServerSocket serverSocket = selfSignedTlsServer()) {
+            CompletableFuture<Boolean> handshakeCompleted = acceptOneHandshake(serverSocket);
+            assertThatThrownBy(() -> testee.tryDeliveryToHost(mail, List.of(new InternetAddress("recipient@example.org")),
+                new HostAddress("localhost", "smtps://127.0.0.1:" + serverSocket.getLocalPort())))
+                .isInstanceOf(MessagingException.class);
+            assertThat(handshakeCompleted.get(10, TimeUnit.SECONDS)).isTrue();
+        }
     }
 
     @Test
