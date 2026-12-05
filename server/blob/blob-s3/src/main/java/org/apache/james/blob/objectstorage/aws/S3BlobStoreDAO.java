@@ -490,7 +490,9 @@ public class S3BlobStoreDAO implements BlobStoreDAO {
 
     @Override
     public Publisher<Void> delete(BucketName bucketName, Collection<BlobId> blobIds) {
-        return deleteObjects(bucketName,
+        BucketName resolvedBucketName = bucketNameResolver.resolve(bucketName);
+
+        return deleteObjects(resolvedBucketName,
             blobIds.stream()
                 .map(BlobId::asString)
                 .map(id -> ObjectIdentifier.builder().key(id).build())
@@ -557,7 +559,9 @@ public class S3BlobStoreDAO implements BlobStoreDAO {
 
     @Override
     public Publisher<BlobId> listBlobs(BucketName bucketName) {
-        return Flux.from(client.listObjectsV2Paginator(builder -> builder.bucket(bucketName.asString())))
+        BucketName resolvedBucketName = bucketNameResolver.resolve(bucketName);
+
+        return Flux.from(client.listObjectsV2Paginator(builder -> builder.bucket(resolvedBucketName.asString())))
             .flatMapIterable(ListObjectsV2Response::contents)
             .map(S3Object::key)
             .map(blobIdFactory::parse)
