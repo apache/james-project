@@ -78,6 +78,8 @@ public class RabbitMQConnectionFactory {
                 .setConnectionTimeout(rabbitMQConfiguration.getConnectionTimeoutInMs());
             connectionFactory
                 .setNetworkRecoveryInterval(rabbitMQConfiguration.getNetworkRecoveryIntervalInMs());
+            connectionFactory
+                .setMaxInboundMessageBodySize(rabbitMQConfiguration.getMaxInboundMessageSizeInBytes());
 
             connectionFactory
                 .setUsername(rabbitMQConfiguration.getManagementCredentials().getUser());

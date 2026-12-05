@@ -35,7 +35,6 @@ import org.apache.james.metrics.api.MetricFactory;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.ImmutableSet;
 
 import reactor.core.publisher.Mono;
 import reactor.rabbitmq.Sender;
@@ -62,7 +61,6 @@ public class RabbitMQEventBus implements EventBus, Startable {
         }
     }
 
-    private static final Set<RegistrationKey> NO_KEY = ImmutableSet.of();
     private static final String NOT_RUNNING_ERROR_MESSAGE = "Event Bus is not running";
     static final String EVENT_BUS_ID = "eventBusId";
 
@@ -209,7 +207,7 @@ public class RabbitMQEventBus implements EventBus, Startable {
             That's why it is special, and we need to check event type before processing further.
             */
             if (group instanceof DispatchingFailureGroup) {
-                return eventDispatcher.dispatch(event, NO_KEY);
+                return eventDispatcher.reDispatch(event);
             }
             return groupRegistrationHandler.retrieveGroupRegistration(group).reDeliver(event);
         }
