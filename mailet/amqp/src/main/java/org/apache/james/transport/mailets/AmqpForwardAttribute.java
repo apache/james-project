@@ -76,7 +76,8 @@ import reactor.rabbitmq.Sender;
  * where the byte[] content is issued from a MimeBodyPart.
  * It is typically generated from the StripAttachment mailet.</li>
  * <li>uri (mandatory): AMQP URI defining the server where to send the attachment. High availability is supported with a
- * coma separated list of uris, whost and credentials are taken from the first URI specified.</li>
+ * coma separated list of uris, whost and credentials are taken from the first URI specified. All the uris use the same
+ * scheme: amqp, or amqps to connect with TLS, validating the server certificate (port 5671 by default).</li>
  * <li>exchange (mandatory): name of the AMQP exchange.</li>
  * <li>exchange_type (optional, default to "direct"): type of the exchange. Valid values are: direct, fanout, topic, headers.</li>
  * <li>routing_key (optional, default to empty string): name of the routing key on this exchange.</li>
@@ -107,6 +108,10 @@ public class AmqpForwardAttribute extends GenericMailet {
     public static final String ATTRIBUTE_PARAMETER_NAME = "attribute";
 
     public static final String ROUTING_KEY_DEFAULT_VALUE = "";
+
+    private static final String AMQP_SCHEME = "amqp";
+    private static final String AMQPS_SCHEME = "amqps";
+    private static final int DEFAULT_AMQPS_PORT = 5671;
 
     private final MetricFactory metricFactory;
 
@@ -149,12 +154,27 @@ public class AmqpForwardAttribute extends GenericMailet {
     }
 
     private RabbitMQConfiguration rabbitMQConfiguration() throws MailetException {
-        List<URI> uris = getUris();
+        return rabbitMQConfiguration(getUris());
+    }
+
+    @VisibleForTesting
+    RabbitMQConfiguration rabbitMQConfiguration(List<URI> uris) throws MailetException {
         URI amqpUri = uris.get(0);
+        if (uris.stream().anyMatch(uri -> !AMQP_SCHEME.equalsIgnoreCase(uri.getScheme()) && !isAmqps(uri))) {
+            throw new MailetException("The URIs of the " + URI_PARAMETER_NAME + " parameter should use the amqp or amqps scheme, got "
+                + uris.stream().map(URI::getScheme).toList());
+        }
+        if (uris.stream().anyMatch(uri -> isAmqps(uri) != isAmqps(amqpUri))) {
+            // TLS is enabled for every host or for none
+            throw new MailetException("All the URIs of the " + URI_PARAMETER_NAME + " parameter should use the same scheme, "
+                + "either amqp or amqps, got " + uris.stream().map(URI::getScheme).toList());
+        }
         RabbitMQConfiguration rabbitMQConfiguration = RabbitMQConfiguration.builder()
             .amqpUri(amqpUri)
             .managementUri(amqpUri)
             .managementCredentials(retrieveCredentials(amqpUri))
+            // Without it, the AMQP client would accept any server certificate for an amqps URI
+            .useSsl(isAmqps(amqpUri))
             .maxRetries(MAX_THREE_RETRIES)
             .minDelayInMs(MIN_DELAY_OF_TEN_MILLISECONDS)
             .connectionTimeoutInMs(CONNECTION_TIMEOUT_OF_ONE_HUNDRED_MILLISECOND)
@@ -172,9 +192,15 @@ public class AmqpForwardAttribute extends GenericMailet {
     private static Host asHost(URI aUri) {
         if (aUri.getPort() > 0) {
             return Host.from(aUri.getHost(), aUri.getPort());
+        } else if (isAmqps(aUri)) {
+            return Host.from(aUri.getHost(), DEFAULT_AMQPS_PORT);
         } else {
             return Host.from(aUri.getHost(), RabbitMQConfiguration.Builder.DEFAULT_PORT);
         }
+    }
+
+    private static boolean isAmqps(URI aUri) {
+        return AMQPS_SCHEME.equalsIgnoreCase(aUri.getScheme());
     }
 
     private List<URI> getUris() throws MailetException {
