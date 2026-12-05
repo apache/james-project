@@ -19,6 +19,7 @@
 
 package org.apache.james.server.core;
 
+import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -43,7 +44,8 @@ public class SubmittedHeaderFields {
     public enum Violation {
         SEVERAL_FROM("More than one From field"),
         SEVERAL_SENDER("More than one Sender field"),
-        INVALID_FIELD_NAME("Invalid header field name");
+        INVALID_FIELD_NAME("Invalid header field name"),
+        BARE_CARRIAGE_RETURN("Bare CR in the header block");
 
         private final String description;
 
@@ -60,6 +62,11 @@ public class SubmittedHeaderFields {
      * @return why the message is refused, if it is
      */
     public static Optional<Violation> violation(MimeMessage message) throws MessagingException {
+        // Jakarta Mail ends a header line at a bare CR while mime4j does not: the fields checked below could differ
+        // from the ones shown to recipients, or even be hidden when the bare CRs make Jakarta Mail read an empty line
+        if (holdsABareCarriageReturn(message)) {
+            return Optional.of(Violation.BARE_CARRIAGE_RETURN);
+        }
         if (count(message, "From") > 1) {
             return Optional.of(Violation.SEVERAL_FROM);
         }
@@ -72,6 +79,14 @@ public class SubmittedHeaderFields {
             }
         }
         return Optional.empty();
+    }
+
+    private static boolean holdsABareCarriageReturn(MimeMessage message) throws MessagingException {
+        try {
+            return MimeMessageUtil.headerBlockHoldsABareCarriageReturn(message);
+        } catch (IOException e) {
+            throw new MessagingException("Unable to read the header block", e);
+        }
     }
 
     private static int count(MimeMessage message, String name) throws MessagingException {
