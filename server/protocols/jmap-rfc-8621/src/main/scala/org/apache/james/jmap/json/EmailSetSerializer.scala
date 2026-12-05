@@ -174,7 +174,7 @@ class EmailSetSerializer @Inject()(messageIdFactory: MessageId.Factory, mailboxI
   }
 
   private implicit val mailboxIdsMapReads: Reads[Map[MailboxId, Boolean]] =
-    Reads.mapReads[MailboxId, Boolean] {s => Try(mailboxIdFactory.fromString(s)).fold(e => JsError(e.getMessage), JsSuccess(_)) } (mapMarkerReads)
+    accumulatingMapReads[MailboxId, Boolean] {s => Try(mailboxIdFactory.fromString(s)).fold(e => JsError(e.getMessage), JsSuccess(_)) } (mapMarkerReads)
 
   private implicit val mailboxIdsReads: Reads[MailboxIds] = jsValue => mailboxIdsMapReads.reads(jsValue).map(
     mailboxIdsMap => MailboxIds(mailboxIdsMap.keys.toList))
@@ -185,12 +185,12 @@ class EmailSetSerializer @Inject()(messageIdFactory: MessageId.Factory, mailboxI
   }
 
   private implicit val updatesMapReads: Reads[Map[UnparsedMessageId, JsObject]] =
-    Reads.mapReads[UnparsedMessageId, JsObject] {string => refineV[IdConstraint](string)
+    accumulatingMapReads[UnparsedMessageId, JsObject] {string => refineV[IdConstraint](string)
       .fold(e => JsError(s"messageId needs to match id constraints: $e"),
         id => JsSuccess(UnparsedMessageId(id))) }
 
   private implicit val createsMapReads: Reads[Map[EmailCreationId, JsObject]] =
-    Reads.mapReads[EmailCreationId, JsObject] {s => refineV[IdConstraint](s)
+    accumulatingMapReads[EmailCreationId, JsObject] {s => refineV[IdConstraint](s)
       .fold(e => JsError(s"email creationId needs to match id constraints: $e"),
         id => JsSuccess(EmailCreationId(id))) }
 
@@ -202,7 +202,7 @@ class EmailSetSerializer @Inject()(messageIdFactory: MessageId.Factory, mailboxI
   }
 
   private implicit val keywordsMapReads: Reads[Map[Keyword, Boolean]] =
-    Reads.mapReads[Keyword, Boolean] {string => Keyword.parse(string).fold(JsError(_), JsSuccess(_)) } (mapMarkerReads)
+    accumulatingMapReads[Keyword, Boolean] {string => Keyword.parse(string).fold(JsError(_), JsSuccess(_)) } (mapMarkerReads)
   private implicit val keywordsReads: Reads[Keywords] = jsValue => keywordsMapReads.reads(jsValue).flatMap(
     keywordsMap => STRICT_KEYWORDS_FACTORY.fromSet(keywordsMap.keys.toSet)
       .fold(e => JsError(e.getMessage), keywords => JsSuccess(keywords)))
@@ -333,7 +333,7 @@ class EmailSetSerializer @Inject()(messageIdFactory: MessageId.Factory, mailboxI
   }
 
   private implicit val bodyValuesReads: Reads[Map[ClientPartId, ClientEmailBodyValue]] =
-    Reads.mapReads[ClientPartId, ClientEmailBodyValue] {
+    accumulatingMapReads[ClientPartId, ClientEmailBodyValue] {
       s => Id.validate(s).fold(
         e => JsError(e.getMessage),
         partId => JsSuccess(ClientPartId(partId)))
@@ -491,7 +491,7 @@ class EmailSetSerializer @Inject()(messageIdFactory: MessageId.Factory, mailboxI
   }
   private implicit val emailImportReads: Reads[EmailImport] = Json.reads[EmailImport]
   private implicit val importMapRead: Reads[Map[EmailCreationId, EmailImport]] =
-    Reads.mapReads[EmailCreationId, EmailImport]{s => refineV[IdConstraint](s)
+    accumulatingMapReads[EmailCreationId, EmailImport]{s => refineV[IdConstraint](s)
       .fold(e => JsError(s"email creationId needs to match id constraints: $e"),
         id => JsSuccess(EmailCreationId(id))) } (emailImportReads)
   private implicit val emailImportRequestReads: Reads[EmailImportRequest] = Json.reads[EmailImportRequest]
