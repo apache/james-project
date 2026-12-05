@@ -114,6 +114,21 @@ class CapabilityTest {
     }
 
     @Test
+    void shouldCloseIdleConnectionAfterConnectionTimeout() throws Exception {
+        HierarchicalConfiguration<ImmutableNode> configuration = FileConfigurationProvider.getConfig(
+            ClassLoader.getSystemResourceAsStream("managesieveserver.xml"));
+        configuration.setProperty("connectiontimeout", 1);
+        this.testSystem.setUp(configuration);
+
+        ManageSieveClient client = new ManageSieveClient();
+        client.connect(this.testSystem.getBindedIP(), this.testSystem.getBindedPort());
+        client.readResponse();
+        client.setSoTimeout(10_000);
+
+        assertThatThrownBy(client::readResponse).isInstanceOf(EOFException.class);
+    }
+
+    @Test
     void shouldNotAnnounceOrAcceptStartTlsWhenTlsIsUnavailable() throws Exception {
         this.testSystem.setUp();
 
