@@ -31,8 +31,10 @@ import java.util.Optional;
 
 import jakarta.mail.MessagingException;
 
+import org.apache.james.backends.rabbitmq.RabbitMQConfiguration;
 import org.apache.james.backends.rabbitmq.RabbitMQConfiguration.ManagementCredentials;
 import org.apache.james.metrics.tests.RecordingMetricFactory;
+import org.apache.james.util.Host;
 import org.apache.mailet.Attribute;
 import org.apache.mailet.AttributeName;
 import org.apache.mailet.AttributeValue;
@@ -47,6 +49,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.Logger;
+
+import com.google.common.collect.ImmutableList;
 
 class AmqpForwardAttributeTest {
 
@@ -183,6 +187,43 @@ class AmqpForwardAttributeTest {
             .setProperty("attribute", MAIL_ATTRIBUTE.asString())
             .build()))
             .doesNotThrowAnyException();
+    }
+
+    @Test
+    void anAmqpsUriShouldUseSslWithTheDefaultValidation() throws Exception {
+        RabbitMQConfiguration configuration = mailet.rabbitMQConfiguration(ImmutableList.of(new URI("amqps://user:pass@host")));
+
+        assertThat(configuration.useSsl()).isTrue();
+        assertThat(configuration.getSslConfiguration().getStrategy()).isEqualTo(RabbitMQConfiguration.SSLConfiguration.SSLValidationStrategy.DEFAULT);
+        assertThat(configuration.getSslConfiguration().getHostNameVerifier()).isEqualTo(RabbitMQConfiguration.SSLConfiguration.HostNameVerifier.DEFAULT);
+        assertThat(configuration.rabbitMQHosts()).containsExactly(Host.from("host", 5671));
+    }
+
+    @Test
+    void urisWithAnotherSchemeShouldBeRejected() {
+        assertThatThrownBy(() -> mailet.rabbitMQConfiguration(ImmutableList.of(new URI("http://user:pass@host1"))))
+            .isInstanceOf(MailetException.class);
+    }
+
+    @Test
+    void schemesShouldBeCaseInsensitive() throws Exception {
+        RabbitMQConfiguration configuration = mailet.rabbitMQConfiguration(ImmutableList.of(new URI("AMQPS://user:pass@host")));
+
+        assertThat(configuration.useSsl()).isTrue();
+    }
+
+    @Test
+    void urisMixingAmqpAndAmqpsShouldBeRejected() {
+        assertThatThrownBy(() -> mailet.rabbitMQConfiguration(ImmutableList.of(new URI("amqp://user:pass@host1"), new URI("amqps://user:pass@host2"))))
+            .isInstanceOf(MailetException.class);
+    }
+
+    @Test
+    void anAmqpUriShouldNotUseSsl() throws Exception {
+        RabbitMQConfiguration configuration = mailet.rabbitMQConfiguration(ImmutableList.of(new URI("amqp://user:pass@host")));
+
+        assertThat(configuration.useSsl()).isFalse();
+        assertThat(configuration.rabbitMQHosts()).containsExactly(Host.from("host", 5672));
     }
 
     @Nested
