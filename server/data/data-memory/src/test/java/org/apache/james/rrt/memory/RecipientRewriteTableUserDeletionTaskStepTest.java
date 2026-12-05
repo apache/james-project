@@ -96,6 +96,26 @@ class RecipientRewriteTableUserDeletionTaskStepTest {
     }
 
     @Test
+    void shouldDeleteAliasMappingWhenDestination() throws Exception {
+        rrt.addAliasMapping(MappingSource.fromUser("alias", "domain.tld"), BOB.asString());
+
+        Mono.from(testee.deleteUserData(BOB)).block();
+
+        assertThat(rrt.getAllMappings())
+            .isEmpty();
+    }
+
+    @Test
+    void shouldDeleteAddressMappingWhenDestination() throws Exception {
+        rrt.addAddressMapping(MappingSource.fromUser("alice", "domain.tld"), BOB.asString());
+
+        Mono.from(testee.deleteUserData(BOB)).block();
+
+        assertThat(rrt.getAllMappings())
+            .isEmpty();
+    }
+
+    @Test
     void shouldDeleteAddressMapping() throws Exception {
         rrt.addAddressMapping(MappingSource.fromUser(BOB), "alice@domain.tld");
 
