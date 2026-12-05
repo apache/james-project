@@ -485,6 +485,14 @@ public abstract class AbstractMailboxProcessor<R extends ImapRequest> extends Ab
             .orElse(false);
     }
 
+    /**
+     * Like delegation settings, sharing is managed by the account owner only: a delegated session can not change the
+     * rights of a mailbox. Extensions may allow some delegated sessions to.
+     */
+    protected boolean mayChangeRights(ImapSession session) {
+        return !isDelegated(session.getMailboxSession());
+    }
+
     protected static Optional<MailboxId> selectedMailboxId(ImapSession session) {
         return Optional.ofNullable(session.getSelected())
             .map(SelectedMailbox::getMailboxId);
