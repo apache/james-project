@@ -386,6 +386,29 @@ class JMAPApiRoutesTest extends AnyFlatSpec with BeforeAndAfter with Matchers {
         .body("detail", equalTo("The request was successfully parsed as JSON but did not match the type signature of the Request object: {\"errors\":[{\"path\":\"obj.methodCalls\",\"messages\":[\"error.expected.jsarray\"]}]}"))
   }
 
+  "RFC-8621 version, POST, with many invalid capabilities" should "be rejected quickly with a bounded detail" in {
+    val headers: Headers = Headers.headers(
+      new Header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER),
+      new Header("Authorization", s"Basic ${userBase64String}")
+    )
+    val start = System.nanoTime()
+
+    val detail: String = RestAssured
+      .`given`()
+        .headers(headers)
+        .body(s"""{"using": [${Seq.fill(100000)("0").mkString(",")}], "methodCalls": []}""")
+      .when()
+        .post
+      .`then`
+        .statusCode(HttpStatus.SC_BAD_REQUEST)
+        .body("type", equalTo(RequestLevelErrorType.NOT_REQUEST.value))
+      .extract()
+        .path("detail")
+
+    java.time.Duration.ofNanos(System.nanoTime() - start).toSeconds should be < 5L
+    detail.length should be < 20000
+  }
+
   "RFC-8621 version, POST, with not json request body" should "return 400 status" in {
     val headers: Headers = Headers.headers(
       new Header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER),
