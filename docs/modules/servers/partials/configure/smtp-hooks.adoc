@@ -542,6 +542,18 @@ Example XML configuration:
 
 include::partial$configure/smtp-limitation-hook.adoc[]
 
+== RelayLimitMessageHook
+
+This optional hook refuses, with `554 5.4.6`, a mail carrying at least `limit` `Received` headers (default: 30), the
+one added by this server included: such a mail is likely looping (RFC 5321 section 6.3). This is the condition of the
+`RelayLimit` matcher. It is not enabled by default as that matcher already handles this in the mailet container.
+
+....
+<handler class="org.apache.james.smtpserver.RelayLimitMessageHook">
+    <limit>30</limit>
+</handler>
+....
+
 == ConfigurationAuthHook
 
 Declarative authentication.
