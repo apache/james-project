@@ -27,6 +27,12 @@ endif::[]
 
 | jmx.port
 | The port number the MBean Server will bind/listen to.
+
+ifndef::no-guice-jmx[]
+| jmx.authentication.disabled
+| Boolean. Allows the JMX server to start without authentication when neither `jmxremote.password` nor
+`jmxremote.access` exists. Defaults to `false`: the JMX server then refuses to start without them. See JMX Security below.
+endif::[]
 |===
 
 To access from a remote location, it has been reported that `-Dcom.sun.management.jmxremote.ssl=false` is needed as
@@ -62,7 +68,13 @@ james-admin readwrite
 
 ifndef::no-guice-jmx[]
 When James runs with option `-Djames.jmx.credential.generation=true`, James will automatically generate `jmxremote.password` if the file does not exist.
-Then the default username is `james-admin` and a random password. This option defaults to true.
+Then the default username is `james-admin` and a random password. This option defaults to true (false on Windows).
+
+The JMX server does not start, and logs an error, when:
+
+- only one of `jmxremote.password` and `jmxremote.access` exists;
+- none of them exists and credential generation is disabled, unless `jmx.authentication.disabled=true` is set
+in `jmx.properties`. In that case the JMX server runs without authentication: any local process can then manage James.
 endif::[]
 
 === James-cli

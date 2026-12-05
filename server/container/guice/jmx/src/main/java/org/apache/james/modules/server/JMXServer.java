@@ -134,11 +134,15 @@ public class JMXServer implements Startable {
                 LOGGER.error("The JMX connector is not started: its password file could not be created");
                 return;
             }
+            if (!canStartWithTheCredentialFiles()) {
+                return;
+            }
             restrictingRMISocketFactory = new RestrictingRMISocketFactory(hostName);
             registrySocketFactory = new ReadOnlyRegistrySocketFactory(hostName);
 
             if (!existJmxPasswordFile()) {
-                LOGGER.warn("No authentication setted up for the JMX component. This expose you to local privilege escalation attacks risk.");
+                LOGGER.warn("No authentication set up for the JMX component as {} is true: any local process can manage James.",
+                    JmxConfiguration.AUTHENTICATION_DISABLED_PROPERTY_KEY);
             }
 
             Map<String, Object> environment = Optional.of(existJmxPasswordFile())
@@ -171,6 +175,24 @@ public class JMXServer implements Startable {
             isStarted = false;
             throw new RuntimeException(e);
         }
+    }
+
+    private boolean canStartWithTheCredentialFiles() {
+        boolean passwordFileExists = Files.exists(Path.of(jmxPasswordFilePath));
+        boolean accessFileExists = Files.exists(Path.of(jmxAccessFilePath));
+        if (passwordFileExists != accessFileExists) {
+            LOGGER.error("The JMX connector is not started: {} and {} must be provided together, but only {} exists",
+                jmxPasswordFilePath, jmxAccessFilePath, passwordFileExists ? jmxPasswordFilePath : jmxAccessFilePath);
+            return false;
+        }
+        if (!passwordFileExists && !jmxConfiguration.isAuthenticationDisabled()) {
+            LOGGER.error("The JMX connector is not started: {} and {} do not exist and {} is false. Provide them, " +
+                    "or set {}=true in jmx.properties to run the JMX connector without authentication",
+                jmxPasswordFilePath, jmxAccessFilePath, JMX_CREDENTIAL_GENERATION_ENABLE_PROPERTY_KEY,
+                JmxConfiguration.AUTHENTICATION_DISABLED_PROPERTY_KEY);
+            return false;
+        }
+        return true;
     }
 
     /**
