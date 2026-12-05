@@ -67,6 +67,11 @@ public class MemoryUsersDAO implements UsersDAO, Configurable {
     }
 
     @Override
+    public Optional<Algorithm> passwordAlgorithm() {
+        return Optional.of(algo.forNewDigests());
+    }
+
+    @Override
     public void updateUser(User user) throws UsersRepositoryException {
         getUserByName(user.getUserName())
             .orElseThrow(() -> new UsersRepositoryException("Please provide an existing user to update"));
