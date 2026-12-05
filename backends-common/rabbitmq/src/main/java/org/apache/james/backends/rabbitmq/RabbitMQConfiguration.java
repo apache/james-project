@@ -392,6 +392,7 @@ public class RabbitMQConfiguration {
         static final int DEFAULT_SHUTDOWN_TIMEOUT = 10_000;
         static final int DEFAULT_NETWORK_RECOVERY_INTERVAL = 100;
         public static final int DEFAULT_PORT = 5672;
+        public static final int DEFAULT_AMQPS_PORT = 5671;
         static final Duration DEFAULT_TASK_QUEUE_CONSUMER_TIMEOUT = Duration.ofDays(1);
 
         private final URI amqpUri;
@@ -620,13 +621,14 @@ public class RabbitMQConfiguration {
 
         private int resolvePort() {
             if (amqpUri.getPort() == -1) {
-                return DEFAULT_PORT;
+                return defaultPort(amqpUri);
             }
             return amqpUri.getPort();
         }
     }
 
     private static final String URI_PROPERTY_NAME = "uri";
+    private static final String AMQPS_SCHEME = "amqps";
     private static final String MANAGEMENT_URI_PROPERTY_NAME = "management.uri";
     private static final boolean FALLBACK_CLASSIC_QUEUES_VERSION_1 = Boolean.parseBoolean(System.getProperty("fallback.classic.queues.v1", "false"));
 
@@ -653,7 +655,7 @@ public class RabbitMQConfiguration {
 
         List<Host> hosts = Optional.ofNullable(configuration.getList(String.class, HOSTS))
             .map(hostList -> hostList.stream()
-                .map(string -> Host.parseConfString(string, DEFAULT_PORT))
+                .map(string -> Host.parseConfString(string, defaultPort(amqpUri)))
                 .collect(ImmutableList.toImmutableList()))
             .orElse(ImmutableList.of());
 
@@ -688,6 +690,17 @@ public class RabbitMQConfiguration {
             .vhost(vhost)
             .taskQueueConsumerTimeout(taskQueueConsumerTimeout)
             .build();
+    }
+
+    public static boolean isAmqps(URI uri) {
+        return AMQPS_SCHEME.equalsIgnoreCase(uri.getScheme());
+    }
+
+    private static int defaultPort(URI amqpUri) {
+        if (isAmqps(amqpUri)) {
+            return Builder.DEFAULT_AMQPS_PORT;
+        }
+        return DEFAULT_PORT;
     }
 
     private static URI checkURI(String uri) {
