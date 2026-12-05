@@ -1759,7 +1759,8 @@ public class SMTPServerTest {
     @ValueSource(strings = {
         "From: test_user_smtp@example.local\r\nFrom: other@example.local\r\n",
         "From: test_user_smtp@example.local\r\nSender: test_user_smtp@example.local\r\nSender: other@example.local\r\n",
-        "From: test_user_smtp@example.local\r\nFrom(x): other@example.local\r\n"})
+        "From: test_user_smtp@example.local\r\nFrom(x): other@example.local\r\n",
+        "From: test_user_smtp@example.local\r\nX-A: b\r\r\r\nFrom: other@example.local\r\n"})
     public void testAuthShouldRejectAmbiguousSenderFields(String headers) throws Exception {
         smtpConfiguration.setAuthorizedAddresses("128.0.0.1/8");
         smtpConfiguration.setAuthorizingAnnounce();

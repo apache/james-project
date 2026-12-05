@@ -73,6 +73,38 @@ class SubmittedHeaderFieldsTest {
     }
 
     @Test
+    void aSenderFieldHiddenByABareCarriageReturnShouldBeRefused() throws Exception {
+        MimeMessage message = new MimeMessageWrapper(MimeMessageInputStreamSource.create("test", new ByteArrayInputStream((
+            "To: carol@other.tld\r\nFrom: bob@domain.tld\r\nX-Note: a\r\r\nSender: eve@other.tld\r\nSubject: hello\r\n\r\nhi\r\n")
+            .getBytes(UTF_8))));
+
+        assertThat(SubmittedHeaderFields.violation(message))
+            .contains(SubmittedHeaderFields.Violation.BARE_CARRIAGE_RETURN);
+    }
+
+    @Test
+    void aBareCarriageReturnShouldBeRefusedOnceTheMessageIsParsed() throws Exception {
+        MimeMessageWrapper message = new MimeMessageWrapper(MimeMessageInputStreamSource.create("test", new ByteArrayInputStream((
+            "To: carol@other.tld\r\nFrom: bob@domain.tld\r\nX-Note: a\r\r\nSender: eve@other.tld\r\nSubject: hello\r\n\r\nhi\r\n")
+            .getBytes(UTF_8))));
+        message.getContent();
+
+        assertThat(SubmittedHeaderFields.violation(message))
+            .contains(SubmittedHeaderFields.Violation.BARE_CARRIAGE_RETURN);
+    }
+
+    @Test
+    void aBareCarriageReturnRemovedWithItsHeaderShouldBeAccepted() throws Exception {
+        MimeMessageWrapper message = new MimeMessageWrapper(MimeMessageInputStreamSource.create("test", new ByteArrayInputStream((
+            "To: carol@other.tld\r\nFrom: bob@domain.tld\r\nX-Note: a\r b\r\nSubject: hello\r\n\r\nhi\r\n")
+            .getBytes(UTF_8))));
+        message.removeHeader("X-Note");
+
+        assertThat(SubmittedHeaderFields.violation(message))
+            .isEmpty();
+    }
+
+    @Test
     void aSingleFromAndSenderShouldBeAccepted() throws Exception {
         assertThat(SubmittedHeaderFields.violation(message("From: bob@domain.tld\r\nSender: bob@domain.tld\r\nX-Custom_Header.1: value\r\n")))
             .isEmpty();
