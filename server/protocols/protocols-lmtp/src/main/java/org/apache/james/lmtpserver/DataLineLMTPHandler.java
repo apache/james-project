@@ -39,9 +39,11 @@ import org.apache.james.protocols.smtp.core.AbstractHookableCmdHandler;
 import org.apache.james.protocols.smtp.dsn.DSNStatus;
 import org.apache.james.server.core.MimeMessageInputStreamSource;
 import org.apache.james.smtpserver.DataLineJamesMessageHookHandler;
+import org.apache.james.smtpserver.JamesMessageHook;
 import org.apache.mailet.Mail;
 
 import com.github.fge.lambdas.Throwing;
+import com.google.common.collect.ImmutableList;
 
 /**
  * Handler which takes care of deliver the mail to the recipients INBOX
@@ -53,8 +55,21 @@ public class DataLineLMTPHandler extends DataLineJamesMessageHookHandler {
 
     @Override
     protected Response processExtensions(SMTPSession session, Mail mail, MimeMessageInputStreamSource mmiss) {
+        try {
+            SMTPResponse hookResponse = executeMessageHooks(session, mail, mmiss);
+            if (hookResponse != null) {
+                return LMTPMultiResponse.of(mail.getRecipients().stream()
+                    .map(recipient -> (Response) hookResponse)
+                    .collect(ImmutableList.toImmutableList()));
+            }
+            return deliver(session, mail);
+        } finally {
+            session.resetState();
+        }
+    }
+
+    private Response deliver(SMTPSession session, Mail mail) {
         LMTPMultiResponse mResponse = null;
-        executeJamesMessageHooks(session, mail);
 
         // build a wrapper around the Mail
         final ReadOnlyMailEnvelope env = new ReadOnlyMailEnvelope(mail);
@@ -82,7 +97,7 @@ public class DataLineLMTPHandler extends DataLineJamesMessageHookHandler {
 
     @Override
     public List<Class<?>> getMarkerInterfaces() {
-        List<Class<?>> markers = new ArrayList<>();
+        List<Class<?>> markers = new ArrayList<>(super.getMarkerInterfaces());
         markers.add(DeliverToRecipientHook.class);
         return markers;
     }
@@ -92,6 +107,9 @@ public class DataLineLMTPHandler extends DataLineJamesMessageHookHandler {
     public void wireExtensions(Class<?> interfaceName, List<?> extension) throws WiringException {
         if (interfaceName.equals(DeliverToRecipientHook.class)) {
             handlers.addAll((Collection<? extends DeliverToRecipientHook>) extension);
+        } else if (!interfaceName.equals(JamesMessageHook.class) || !extension.isEmpty()) {
+            // Delivery is done by the DeliverToRecipientHooks: JamesMessageHooks are optional here
+            super.wireExtensions(interfaceName, extension);
         }
     }
 

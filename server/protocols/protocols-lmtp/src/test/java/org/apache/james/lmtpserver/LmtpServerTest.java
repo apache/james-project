@@ -241,6 +241,93 @@ class LmtpServerTest {
     }
 
     @Nested
+    class RefusingMessageHookTest {
+        private RecordingMailProcessor recordingMailProcessor;
+
+        @BeforeEach
+        void setUp()  throws Exception {
+            recordingMailProcessor = new RecordingMailProcessor();
+            lmtpServerFactory = createLMTPServer(createMockProtocolHandlerLoaderBase()
+                .put(binder -> binder.bind(MailProcessor.class).toInstance(recordingMailProcessor))
+                .build(), "lmtpmailetrefusinghook.xml");
+        }
+
+        @Test
+        void refusingHookShouldAnswerOncePerRecipientAndSkipTheMailProcessing() throws Exception {
+            SocketChannel server = SocketChannel.open();
+            server.connect(new InetSocketAddress(LOCALHOST_IP, getLmtpPort(lmtpServerFactory)));
+            readBytes(server);
+
+            server.write(ByteBuffer.wrap(("LHLO " + DOMAIN + "\r\n").getBytes(StandardCharsets.UTF_8)));
+            readBytes(server);
+            server.write(ByteBuffer.wrap(("MAIL FROM: <bob@" + DOMAIN + ">\r\n").getBytes(StandardCharsets.UTF_8)));
+            readBytes(server);
+            server.write(ByteBuffer.wrap(("RCPT TO: <bob@examplebis.local>\r\n").getBytes(StandardCharsets.UTF_8)));
+            readBytes(server);
+            server.write(ByteBuffer.wrap(("RCPT TO: <cedric@examplebis.local>\r\n").getBytes(StandardCharsets.UTF_8)));
+            readBytes(server);
+            server.write(ByteBuffer.wrap(("DATA\r\n").getBytes(StandardCharsets.UTF_8)));
+            readBytes(server); // needed to synchronize
+            server.write(ByteBuffer.wrap(("header:value\r\n\r\nbody\r\n.\r\n").getBytes(StandardCharsets.UTF_8)));
+            byte[] dataResponse = readBytes(server);
+            server.write(ByteBuffer.wrap(("MAIL FROM: <bob@" + DOMAIN + ">\r\n").getBytes(StandardCharsets.UTF_8)));
+            byte[] mailResponse = readBytes(server);
+            server.write(ByteBuffer.wrap(("QUIT\r\n").getBytes(StandardCharsets.UTF_8)));
+
+            assertThat(new String(dataResponse, StandardCharsets.UTF_8).trim())
+                .isEqualTo("554 5.7.1 Refused by hook\r\n554 5.7.1 Refused by hook");
+            assertThat(new String(mailResponse, StandardCharsets.UTF_8))
+                .startsWith("250");
+            assertThat(recordingMailProcessor.getMails()).isEmpty();
+        }
+    }
+
+    @Nested
+    class MaxMessageSizeTest {
+        private InMemoryMailboxManager mailboxManager;
+
+        @BeforeEach
+        void setUp()  throws Exception {
+            mailboxManager = InMemoryIntegrationResources.defaultResources().getMailboxManager();
+
+            lmtpServerFactory = createLMTPServer(createMockProtocolHandlerLoaderBase()
+                .put(binder -> binder.bind(MailboxManager.class).annotatedWith(Names.named("mailboxmanager")).toInstance(mailboxManager))
+                .build(), "lmtpsmallsize.xml");
+        }
+
+        @Test
+        void oversizedMessageShouldNotBeDeliveredAndAnsweredOncePerRecipient() throws Exception {
+            SocketChannel server = SocketChannel.open();
+            server.connect(new InetSocketAddress(LOCALHOST_IP, getLmtpPort(lmtpServerFactory)));
+            readBytes(server);
+
+            server.write(ByteBuffer.wrap(("LHLO " + DOMAIN + "\r\n").getBytes(StandardCharsets.UTF_8)));
+            readBytes(server);
+            server.write(ByteBuffer.wrap(("MAIL FROM: <bob@" + DOMAIN + ">\r\n").getBytes(StandardCharsets.UTF_8)));
+            readBytes(server);
+            server.write(ByteBuffer.wrap(("RCPT TO: <bob@examplebis.local>\r\n").getBytes(StandardCharsets.UTF_8)));
+            readBytes(server);
+            server.write(ByteBuffer.wrap(("RCPT TO: <cedric@examplebis.local>\r\n").getBytes(StandardCharsets.UTF_8)));
+            readBytes(server);
+            server.write(ByteBuffer.wrap(("DATA\r\n").getBytes(StandardCharsets.UTF_8)));
+            readBytes(server); // needed to synchronize
+            server.write(ByteBuffer.wrap(("header:value\r\n\r\n" + "body line\r\n".repeat(200) + ".\r\n").getBytes(StandardCharsets.UTF_8)));
+            byte[] dataResponse = readBytes(server);
+            server.write(ByteBuffer.wrap(("QUIT\r\n").getBytes(StandardCharsets.UTF_8)));
+
+            assertThat(new String(dataResponse, StandardCharsets.UTF_8).trim())
+                .matches("552 5\\.3\\.4 [^\r\n]*\r\n552 5\\.3\\.4 [^\r\n]*");
+            for (String user : List.of("bob@examplebis.local", "cedric@examplebis.local")) {
+                Username username = Username.of(user);
+                MailboxSession systemSession = mailboxManager.createSystemSession(username);
+                assertThat(Mono.from(mailboxManager.mailboxExists(MailboxPath.inbox(username), systemSession)).block())
+                    .as("no INBOX is created as nothing is delivered")
+                    .isFalse();
+            }
+        }
+    }
+
+    @Nested
     class DSNTest {
         private RecordingMailProcessor recordingMailProcessor;
 
