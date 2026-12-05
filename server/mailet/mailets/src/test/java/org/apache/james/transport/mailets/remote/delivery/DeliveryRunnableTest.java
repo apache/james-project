@@ -25,7 +25,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -46,6 +48,8 @@ import org.apache.mailet.base.test.FakeMail;
 import org.apache.mailet.base.test.FakeMailetConfig;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import reactor.core.publisher.Flux;
 
 public class DeliveryRunnableTest {
 
@@ -274,5 +278,84 @@ public class DeliveryRunnableTest {
                 .build(),
             Duration.ofSeconds(1));
         verifyNoMoreInteractions(mailQueue);
+    }
+
+    @Test
+    void anErrorWhileDeliveringShouldBeRetriedLaterWithoutCountingARetryAndLetTheNextMailThrough() throws Exception {
+        FakeMail failingMail = FakeMail.builder().name("failing").state(Mail.DEFAULT).build();
+        FakeMail nextMail = FakeMail.builder().name("next").state(Mail.DEFAULT).build();
+        MailQueue.MailQueueItem failingItem = queueItem(failingMail);
+        MailQueue.MailQueueItem nextItem = queueItem(nextMail);
+        when(mailDelivrer.deliver(failingMail)).thenThrow(new OutOfMemoryError());
+        when(mailDelivrer.deliver(nextMail)).thenReturn(ExecutionResult.success());
+        when(mailQueue.deQueue()).thenReturn(Flux.just(failingItem, nextItem));
+
+        testee.start();
+        try {
+            verify(failingItem, timeout(10000)).done(MailQueue.MailQueueItem.CompletionStatus.SUCCESS);
+            verify(mailQueue, timeout(10000)).enQueue(failingMail, Duration.ofSeconds(1));
+            verify(nextItem, timeout(10000)).done(MailQueue.MailQueueItem.CompletionStatus.SUCCESS);
+            assertThat(DeliveryRetriesHelper.retrieveRetries(failingMail)).isZero();
+            assertThat(failingMail.getState()).isEqualTo(Mail.DEFAULT);
+            assertThat(DeliveryRetriesHelper.retrieveErrors(failingMail)).isEqualTo(1);
+        } finally {
+            testee.dispose();
+        }
+    }
+
+    @Test
+    void aMailFailingWithAnErrorTooManyTimesShouldBeRetriedAtTheLongestDelayAndNotBounced() throws Exception {
+        FakeMail failingMail = FakeMail.builder().name("failing").state(Mail.DEFAULT).build();
+        DeliveryRetriesHelper.setErrors(failingMail, 5);
+        MailQueue.MailQueueItem failingItem = queueItem(failingMail);
+        when(mailDelivrer.deliver(failingMail)).thenThrow(new OutOfMemoryError());
+        when(mailQueue.deQueue()).thenReturn(Flux.just(failingItem));
+
+        testee.start();
+        try {
+            verify(mailQueue, timeout(10000)).enQueue(failingMail, Duration.ofSeconds(5));
+            verify(failingItem, timeout(10000)).done(MailQueue.MailQueueItem.CompletionStatus.SUCCESS);
+            verifyNoMoreInteractions(bouncer);
+        } finally {
+            testee.dispose();
+        }
+    }
+
+    @Test
+    void anErrorWhileHandlingTheFailureShouldStillCompleteTheQueueItem() throws Exception {
+        FakeMail failingMail = FakeMail.builder().name("failing").state(Mail.DEFAULT).build();
+        MailQueue.MailQueueItem failingItem = queueItem(failingMail);
+        when(mailDelivrer.deliver(failingMail)).thenReturn(ExecutionResult.temporaryFailure(new Exception()));
+        doThrow(new OutOfMemoryError()).when(mailQueue).enQueue(any(Mail.class), any(Duration.class));
+        when(mailQueue.deQueue()).thenReturn(Flux.just(failingItem));
+
+        testee.start();
+        try {
+            verify(failingItem, timeout(10000)).done(MailQueue.MailQueueItem.CompletionStatus.RETRY);
+        } finally {
+            testee.dispose();
+        }
+    }
+
+    @Test
+    void aStackOverflowWhileDeliveringShouldBeATemporaryFailure() throws Exception {
+        FakeMail failingMail = FakeMail.builder().name("failing").state(Mail.DEFAULT).build();
+        MailQueue.MailQueueItem failingItem = queueItem(failingMail);
+        when(mailDelivrer.deliver(failingMail)).thenThrow(new StackOverflowError());
+        when(mailQueue.deQueue()).thenReturn(Flux.just(failingItem));
+
+        testee.start();
+        try {
+            verify(failingItem, timeout(10000)).done(MailQueue.MailQueueItem.CompletionStatus.SUCCESS);
+            verify(mailQueue, timeout(10000)).enQueue(any(Mail.class), eq(Duration.ofSeconds(1)));
+        } finally {
+            testee.dispose();
+        }
+    }
+
+    private MailQueue.MailQueueItem queueItem(Mail mail) {
+        MailQueue.MailQueueItem item = mock(MailQueue.MailQueueItem.class);
+        when(item.getMail()).thenReturn(mail);
+        return item;
     }
 }
