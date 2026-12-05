@@ -279,16 +279,13 @@ public class SMIMECheckSignature extends GenericMailet {
 
     /**
      * RFC 8550 section 3: the signer certificate names the sender, the From or the Sender of the message. A
-     * certificate naming no e-mail address is accepted: the check applies only when it names some.
+     * certificate naming no e-mail address is accepted: the check applies only when it names some, even when none
+     * of them can be read.
      */
     private List<SMIMESignerInfo> senderSigners(List<SMIMESignerInfo> signers, MimeMessage message) {
         List<MailAddress> senders = senders(message);
         return signers.stream()
-            .filter(info -> {
-                List<MailAddress> signerAddresses = SignerAddresses.of(info.getSignerCertificate());
-                return signerAddresses.isEmpty() || signerAddresses.stream()
-                    .anyMatch(signerAddress -> senders.stream().anyMatch(sender -> SignerAddresses.sameAddress(signerAddress, sender)));
-            })
+            .filter(info -> SignerAddresses.of(info.getSignerCertificate()).matchesOneOf(senders))
             .toList();
     }
 

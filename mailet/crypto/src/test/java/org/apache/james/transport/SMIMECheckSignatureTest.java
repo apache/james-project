@@ -50,6 +50,11 @@ import org.apache.mailet.AttributeName;
 import org.apache.mailet.Mail;
 import org.apache.mailet.base.test.FakeMail;
 import org.apache.mailet.base.test.FakeMailetConfig;
+import org.bouncycastle.asn1.ASN1Encodable;
+import org.bouncycastle.asn1.ASN1ObjectIdentifier;
+import org.bouncycastle.asn1.DERSequence;
+import org.bouncycastle.asn1.DERTaggedObject;
+import org.bouncycastle.asn1.DERUTF8String;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.asn1.x509.BasicConstraints;
 import org.bouncycastle.asn1.x509.ExtendedKeyUsage;
@@ -129,12 +134,23 @@ class SMIMECheckSignatureTest {
     }
 
     static Identity mailSigner(String email, KeyPurposeId purpose) throws Exception {
+        return mailSigner(new GeneralNames(new GeneralName(GeneralName.rfc822Name, email)), purpose);
+    }
+
+    static Identity smtpUtf8MailboxSigner(String email) throws Exception {
+        DERSequence otherName = new DERSequence(new ASN1Encodable[] {
+            new ASN1ObjectIdentifier("1.3.6.1.5.5.7.8.9"),
+            new DERTaggedObject(true, 0, new DERUTF8String(email))});
+        return mailSigner(new GeneralNames(new GeneralName(GeneralName.otherName, otherName)), KeyPurposeId.id_kp_emailProtection);
+    }
+
+    static Identity mailSigner(GeneralNames subjectAltNames, KeyPurposeId purpose) throws Exception {
         KeyPair keyPair = KeyStoreHolderTest.keyPair();
         JcaX509v3CertificateBuilder builder = new JcaX509v3CertificateBuilder(new X500Name("CN=Root"), BigInteger.valueOf(System.nanoTime()),
             new Date(System.currentTimeMillis() - 3_600_000), new Date(System.currentTimeMillis() + 3_600_000),
             new X500Name("CN=Mail signer"), keyPair.getPublic());
         builder.addExtension(Extension.basicConstraints, true, new BasicConstraints(false));
-        builder.addExtension(Extension.subjectAlternativeName, false, new GeneralNames(new GeneralName(GeneralName.rfc822Name, email)));
+        builder.addExtension(Extension.subjectAlternativeName, false, subjectAltNames);
         builder.addExtension(Extension.extendedKeyUsage, false, new ExtendedKeyUsage(purpose));
         builder.addExtension(Extension.keyUsage, true, new KeyUsage(KeyUsage.digitalSignature));
         X509Certificate certificate = new JcaX509CertificateConverter().setProvider(BouncyCastleProvider.PROVIDER_NAME)
@@ -320,6 +336,30 @@ class SMIMECheckSignatureTest {
     void aCertificateNamingNoAddressShouldBeAccepted() throws Exception {
         // RFC 8550 section 3: receivers accept certificates with no e-mail address
         Identity signer = signer("CN=Signer");
+        Mail mail = mail(KeyStoreHolderTest.signedContent(signer, ImmutableList.of(signer.certificate(), root.certificate())), "signer@domain.tld");
+
+        assertThat(status(mail)).isEqualTo("Good signature");
+    }
+
+    @Test
+    void aCertificateNamingOnlyUnreadableAddressesShouldBeASignerMismatch() throws Exception {
+        Identity signer = mailSigner("a\\,b@other.example", KeyPurposeId.id_kp_emailProtection);
+        Mail mail = mail(KeyStoreHolderTest.signedContent(signer, ImmutableList.of(signer.certificate(), root.certificate())), "victim@domain.tld");
+
+        assertThat(status(mail)).isEqualTo("Signer mismatch");
+    }
+
+    @Test
+    void aCertificateNamingAnotherSmtpUtf8MailboxShouldBeASignerMismatch() throws Exception {
+        Identity signer = smtpUtf8MailboxSigner("other@domain.tld");
+        Mail mail = mail(KeyStoreHolderTest.signedContent(signer, ImmutableList.of(signer.certificate(), root.certificate())), "victim@domain.tld");
+
+        assertThat(status(mail)).isEqualTo("Signer mismatch");
+    }
+
+    @Test
+    void aCertificateNamingTheSenderAsSmtpUtf8MailboxShouldBeGood() throws Exception {
+        Identity signer = smtpUtf8MailboxSigner("signer@domain.tld");
         Mail mail = mail(KeyStoreHolderTest.signedContent(signer, ImmutableList.of(signer.certificate(), root.certificate())), "signer@domain.tld");
 
         assertThat(status(mail)).isEqualTo("Good signature");
