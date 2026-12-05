@@ -21,6 +21,7 @@ package org.apache.james.rrt.lib;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
@@ -35,7 +36,6 @@ import org.apache.james.rrt.api.RecipientRewriteTable;
 import org.apache.james.util.ReactorUtils;
 
 import com.github.fge.lambdas.Throwing;
-import com.google.common.base.Preconditions;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -121,15 +121,20 @@ public class AliasReverseResolverImpl implements AliasReverseResolver {
     private Flux<Pair<Domain, Integer>> fetchDomains(Domain domain) {
         Pair<Domain, Integer> domainWithDepth = Pair.of(domain, 0);
         Flux<Pair<Domain, Integer>> flux = Flux.just(domainWithDepth);
-        return expandDomains(flux);
+        return expandDomains(flux, domain);
     }
 
-    private Flux<Pair<Domain, Integer>> expandDomains(Flux<Pair<Domain, Integer>> flux) {
+    private Flux<Pair<Domain, Integer>> expandDomains(Flux<Pair<Domain, Integer>> flux, Domain domain) {
+        Set<Domain> visited = ConcurrentHashMap.newKeySet();
+        visited.add(domain);
         return flux.expand(value -> {
-                Preconditions.checkArgument(value.getRight() < getMappingLimit());
+                if (!isWithinMappingLimit(value.getRight() + 1)) {
+                    return Flux.empty();
+                }
                 return recipientRewriteTable.listSourcesReactive(Mapping.domainAlias(value.getKey()))
                     .map(MappingSource::asDomain)
                     .handle(ReactorUtils.publishIfPresent())
+                    .filter(visited::add)
                     .map(u -> Pair.of(u, value.getRight() + 1));
             });
     }
