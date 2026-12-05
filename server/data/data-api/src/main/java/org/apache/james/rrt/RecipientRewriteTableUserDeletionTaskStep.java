@@ -56,7 +56,9 @@ public class RecipientRewriteTableUserDeletionTaskStep implements DeleteUserData
     public Publisher<Void> deleteUserData(Username username) {
         return deleteRRT(username)
             .then(deleteForwards(username))
-            .then(deleteGroup(username));
+            .then(deleteGroup(username))
+            .then(deleteSource(Mapping.alias(username.asString())))
+            .then(deleteSource(Mapping.address(username.asString())));
     }
 
     private Flux<Void> deleteRRT(Username username) {
