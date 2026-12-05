@@ -84,7 +84,8 @@ public class RabbitMQConnectionFactory {
             connectionFactory.setPassword(
                 String.valueOf(rabbitMQConfiguration.getManagementCredentials().getPassword()));
 
-            if (configuration.useSsl()) {
+            // For an amqps URI, setUri alone neither checks the host name nor applies the ssl.* settings
+            if (configuration.useSsl() || RabbitMQConfiguration.isAmqps(rabbitMQConfiguration.getUri())) {
                 setupSslConfiguration(connectionFactory);
             }
 
