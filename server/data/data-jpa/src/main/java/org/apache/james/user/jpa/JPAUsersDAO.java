@@ -39,6 +39,7 @@ import org.apache.james.user.api.UsersRepositoryException;
 import org.apache.james.user.api.model.User;
 import org.apache.james.user.jpa.model.JPAUser;
 import org.apache.james.user.lib.UsersDAO;
+import org.apache.james.user.lib.model.Algorithm;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -71,6 +72,12 @@ public class JPAUsersDAO implements UsersDAO, Configurable {
 
     public void init() {
         EntityManagerUtils.safelyClose(createEntityManager());
+    }
+
+    @Override
+    public Optional<Algorithm> passwordAlgorithm() {
+        // Only PBKDF2 hashing takes long, other algorithms are hashed with JPA specific functions
+        return Optional.ofNullable(algo).map(Algorithm::of).filter(Algorithm::isPBKDF2);
     }
 
     /**

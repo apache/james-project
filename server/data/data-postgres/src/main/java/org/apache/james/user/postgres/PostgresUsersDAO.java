@@ -75,6 +75,11 @@ public class PostgresUsersDAO implements UsersDAO {
         return getUserByNameReactive(name).blockOptional();
     }
 
+    @Override
+    public Optional<Algorithm> passwordAlgorithm() {
+        return Optional.of(algorithm.forNewDigests());
+    }
+
     private Mono<DefaultUser> getUserByNameReactive(Username name) {
         return postgresExecutor.executeRow(dsl -> Mono.from(dsl.selectFrom(TABLE_NAME)
                 .where(USERNAME.eq(name.asString()))))
