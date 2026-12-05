@@ -67,8 +67,7 @@ public class DeleteACLProcessor extends AbstractMailboxProcessor<DeleteACLReques
 
     @Override
     protected Mono<Void> processRequestReactive(DeleteACLRequest request, ImapSession session, Responder responder) {
-        if (isDelegated(session.getMailboxSession())) {
-            // Like delegation settings, sharing is managed by the account owner only
+        if (!mayChangeRights(session)) {
             no(request, responder, HumanReadableText.DELEGATED_SESSION_CANNOT_CHANGE_ACL);
             return Mono.empty();
         }
