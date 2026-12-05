@@ -81,6 +81,13 @@ public abstract class MailboxAnnotation implements ImapTestConstants {
     }
 
     @Test
+    public void testMetadataUtf8SizeLimit() throws Exception {
+        simpleScriptedTestProtocol
+            .withLocale(Locale.US)
+            .run("MetadataUtf8SizeLimit");
+    }
+
+    @Test
     public void testMetadataWithBinaryValue() throws Exception {
         simpleScriptedTestProtocol
             .withLocale(Locale.US)

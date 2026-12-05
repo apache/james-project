@@ -43,3 +43,24 @@ S: a4 NO \[METADATA TOOMANY\] SETMETADATA too many annotations.
 
 C: a5 SETMETADATA INBOX (/private/comment1 "My comment")
 S: a5 OK SETMETADATA completed.
+
+# A refused SETMETADATA stores none of its entries
+C: a6 SETMETADATA TRASK (/private/first "Small" /private/second {1025}
+S: \+ Ok
+C: AnyValueaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+C: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+C: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+C: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+C: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaEnd)
+S: a6 NO \[METADATA MAXSIZE 1024\] SETMETADATA annotation too big.
+
+C: a7 SETMETADATA TRASK (/private/c1 "x" /private/c2 "x" /private/c3 "x" /private/c4 "x" /private/c5 "x" /private/c6 "x" /private/c7 "x" /private/c8 "x" /private/c9 "x" /private/c10 "x")
+S: a7 NO \[METADATA TOOMANY\] SETMETADATA too many annotations.
+
+C: a8 GETMETADATA TRASK (DEPTH infinity) (/private /shared)
+S: \* METADATA "TRASK" \(\/private\/comment "My comment"\)
+S: a8 OK GETMETADATA completed.
+
+# The limit applies once the whole command is applied: removing an entry makes room for another
+C: a9 SETMETADATA INBOX (/private/comment2 NIL /private/other "My comment")
+S: a9 OK SETMETADATA completed.
