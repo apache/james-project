@@ -53,14 +53,27 @@ public class AliasReverseResolverImpl implements AliasReverseResolver {
         CanSendFromImpl.DomainFetcher domains = domainFetcher();
 
         return relatedAliases(user)
-            .flatMap(allowedUser -> allowedUser.getDomainPart()
-                .map(domain -> Flux.concat(
-                    Flux.just(allowedUser),
-                    domains.fetch(domain).map(allowedUser::withOtherDomain)
-                        .filterWhen(aliasDomainAddress -> resolvesTo(aliasDomainAddress, allowedUser))))
-                .orElseGet(() -> Flux.just(allowedUser)))
+            .flatMap(aliasWithDepth -> {
+                Username allowedUser = aliasWithDepth.getLeft();
+                return allowedUser.getDomainPart()
+                    .map(domain -> Flux.concat(
+                        Flux.just(allowedUser),
+                        domains.fetch(domain)
+                            .filter(domainWithDepth -> isWithinMappingLimit(aliasWithDepth.getRight() + domainWithDepth.getRight()))
+                            .map(domainWithDepth -> allowedUser.withOtherDomain(domainWithDepth.getLeft()))
+                            .filterWhen(aliasDomainAddress -> resolvesTo(aliasDomainAddress, allowedUser))))
+                    .orElseGet(() -> Flux.just(allowedUser));
+            })
             .map(Throwing.function(Username::asMailAddress).sneakyThrow())
             .distinct();
+    }
+
+    /**
+     * Delivery to an address that is {@code depth} rewrites away from the user also looks up the mappings of the
+     * user itself, hence it needs {@code depth + 1} mapping loops.
+     */
+    private boolean isWithinMappingLimit(int depth) {
+        return depth + 1 <= getMappingLimit();
     }
 
     /**
@@ -75,25 +88,25 @@ public class AliasReverseResolverImpl implements AliasReverseResolver {
                 .anyMatch(address -> address.asString().equalsIgnoreCase(user.asString())));
     }
 
-    private Flux<Username> relatedAliases(Username user) {
+    private Flux<Pair<Username, Integer>> relatedAliases(Username user) {
         Pair<Username, Integer> userWithDepth = Pair.of(user, 0);
         return Flux.just(userWithDepth)
             .expand(value -> {
-                if (value.getRight() >= getMappingLimit()) {
+                if (!isWithinMappingLimit(value.getRight() + 1)) {
                     return Flux.empty();
                 }
                 return recipientRewriteTable.listSourcesReactive(Mapping.alias(value.getLeft().asString()))
                     .map(MappingSource::asUsername)
                     .handle(ReactorUtils.publishIfPresent())
                     .map(u -> Pair.of(u, value.getRight() + 1));
-            }).map(Pair::getLeft);
+            });
     }
 
     private CanSendFromImpl.DomainFetcher domainFetcher() {
         return new CanSendFromImpl.DomainFetcher() {
-            private final Map<Domain, List<Domain>> memoized = new ConcurrentHashMap<>();
+            private final Map<Domain, List<Pair<Domain, Integer>>> memoized = new ConcurrentHashMap<>();
             @Override
-            public Flux<Domain> fetch(Domain domain) {
+            public Flux<Pair<Domain, Integer>> fetch(Domain domain) {
                 if (memoized.containsKey(domain)) {
                     return Flux.fromIterable(memoized.get(domain));
                 }
@@ -105,20 +118,20 @@ public class AliasReverseResolverImpl implements AliasReverseResolver {
         };
     }
 
-    private Flux<Domain> fetchDomains(Domain domain) {
+    private Flux<Pair<Domain, Integer>> fetchDomains(Domain domain) {
         Pair<Domain, Integer> domainWithDepth = Pair.of(domain, 0);
         Flux<Pair<Domain, Integer>> flux = Flux.just(domainWithDepth);
         return expandDomains(flux);
     }
 
-    private Flux<Domain> expandDomains(Flux<Pair<Domain, Integer>> flux) {
+    private Flux<Pair<Domain, Integer>> expandDomains(Flux<Pair<Domain, Integer>> flux) {
         return flux.expand(value -> {
                 Preconditions.checkArgument(value.getRight() < getMappingLimit());
                 return recipientRewriteTable.listSourcesReactive(Mapping.domainAlias(value.getKey()))
                     .map(MappingSource::asDomain)
                     .handle(ReactorUtils.publishIfPresent())
                     .map(u -> Pair.of(u, value.getRight() + 1));
-            }).map(Pair::getLeft);
+            });
     }
 
     private long getMappingLimit() {
