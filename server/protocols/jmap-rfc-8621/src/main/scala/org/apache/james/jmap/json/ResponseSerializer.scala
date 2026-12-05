@@ -44,7 +44,7 @@ object ResponseSerializer {
     mapWrites[ClientId, ServerId](_.value.value, serverIdFormat)
 
   private implicit val createdIdsIdRead: Reads[Map[ClientId, ServerId]] =
-    Reads.mapReads[ClientId, ServerId] { clientIdString => refineV[IdConstraint](clientIdString).fold(JsError(_), id => JsSuccess(ClientId(id)))}
+    accumulatingMapReads[ClientId, ServerId] { clientIdString => refineV[IdConstraint](clientIdString).fold(JsError(_), id => JsSuccess(ClientId(id)))}
   private implicit val createdIdsFormat: Format[CreatedIds] = Json.valueFormat[CreatedIds]
 
   // Invocation
@@ -75,6 +75,8 @@ object ResponseSerializer {
     Reads.StringReads.reads(jsValue).flatMap(string => knownCapabilityIdentifiers.get(string)
       .map(JsSuccess(_))
       .getOrElse(refineV[Uri](string).fold(JsError(_), JsSuccess(_)))))
+  private implicit val capabilityIdentifiersReads: Reads[Set[CapabilityIdentifier]] = accumulatingSeqReads[CapabilityIdentifier].map(_.toSet)
+  private implicit val invocationsReads: Reads[Seq[Invocation]] = accumulatingSeqReads[Invocation].map(_.toSeq)
   private implicit val requestObjectRead: Format[RequestObject] = Json.format[RequestObject]
 
   // ResponseObject

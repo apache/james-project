@@ -73,13 +73,13 @@ object IdentitySerializer {
   private implicit val identityChangesReads: Reads[IdentityChangesRequest] = Json.reads[IdentityChangesRequest]
 
   private implicit val mapCreationRequestByIdentityCreationId: Reads[Map[IdentityCreationId, JsObject]] =
-    Reads.mapReads[IdentityCreationId, JsObject] {string => refineV[IdConstraint](string)
+    accumulatingMapReads[IdentityCreationId, JsObject] {string => refineV[IdConstraint](string)
       .fold(e => JsError(s"identity creationId needs to match id constraints: $e"),
         id => JsSuccess(IdentityCreationId(id)))
     }
 
   private implicit val mapUnparsedIdentitySetIdAndRequest: Reads[Map[UnparsedIdentityId, JsObject]] =
-    Reads.mapReads[UnparsedIdentityId, JsObject] {string => refineV[IdConstraint](string)
+    accumulatingMapReads[UnparsedIdentityId, JsObject] {string => refineV[IdConstraint](string)
       .fold(e => JsError(s"Identity Id needs to match id constraints: $e"),
         id => JsSuccess(UnparsedIdentityId(id)))
     }

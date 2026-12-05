@@ -127,6 +127,17 @@ class RequestObjectSerializationTest extends AnyWordSpec with Matchers {
       result.asInstanceOf[JsError].errors.flatMap(_._2).flatMap(_.messages) should contain(expectedMessage)
     }
 
+    "report every invalid capability in a time proportional to their count" in {
+      val count = 100000
+      val start = System.nanoTime()
+
+      val result = ResponseSerializer.deserializeRequestObject(
+        s"""{"using": [${Seq.fill(count)("0").mkString(",")}], "methodCalls": []}""")
+
+      java.time.Duration.ofNanos(System.nanoTime() - start).toSeconds should be < 5L
+      result.asInstanceOf[JsError].errors.size should be(count)
+    }
+
     "fail when a capability is not a string" in {
       ResponseSerializer
         .deserializeRequestObject(
@@ -136,6 +147,36 @@ class RequestObjectSerializationTest extends AnyWordSpec with Matchers {
             |  "methodCalls": []
             |}
             |""".stripMargin).isError should be(true)
+    }
+  }
+
+  "Deserialize RequestObject with malformed createdIds" should {
+    Seq(
+      "an array" -> "[]",
+      "an invalid client ID" -> """{"bad id": "server"}""",
+      "an invalid server ID" -> """{"client": "bad id"}""")
+      .foreach { case (scenario, createdIds) =>
+        s"fail with $scenario" in {
+          ResponseSerializer.deserializeRequestObject(
+            s"""{
+               |  "using": ["urn:ietf:params:jmap:core"],
+               |  "createdIds": $createdIds,
+               |  "methodCalls": []
+               |}""".stripMargin).isError should be(true)
+        }
+      }
+  }
+
+  "Deserialize RequestObject with many invalid createdIds" should {
+    "report every invalid entry in a time proportional to their count" in {
+      val count = 100000
+      val start = System.nanoTime()
+
+      val result = ResponseSerializer.deserializeRequestObject(
+        s"""{"using": [], "methodCalls": [], "createdIds": {${(0 until count).map(i => "\"c" + i + "\": 0").mkString(",")}}}""")
+
+      java.time.Duration.ofNanos(System.nanoTime() - start).toSeconds should be < 5L
+      result.asInstanceOf[JsError].errors.size should be(count)
     }
   }
 

@@ -65,13 +65,13 @@ class PushSubscriptionSerializer @Inject()(typeStateFactory: TypeStateFactory) {
   implicit val pushSubscriptionCreationRequest: Reads[PushSubscriptionCreationRequest] = Json.reads[PushSubscriptionCreationRequest]
 
   private implicit val mapCreationRequestByPushSubscriptionCreationId: Reads[Map[PushSubscriptionCreationId, JsObject]] =
-    Reads.mapReads[PushSubscriptionCreationId, JsObject] {string => refineV[IdConstraint](string)
+    accumulatingMapReads[PushSubscriptionCreationId, JsObject] {string => refineV[IdConstraint](string)
       .fold(e => JsError(s"mailbox creationId needs to match id constraints: $e"),
         id => JsSuccess(PushSubscriptionCreationId(id)))
     }
 
   private implicit val mapUpdateRequestByPushSubscriptionCreationId: Reads[Map[UnparsedPushSubscriptionId, PushSubscriptionPatchObject]] =
-    Reads.mapReads[UnparsedPushSubscriptionId, PushSubscriptionPatchObject] {string => refineV[IdConstraint](string)
+    accumulatingMapReads[UnparsedPushSubscriptionId, PushSubscriptionPatchObject] {string => refineV[IdConstraint](string)
       .fold(e => JsError(s"PushSubscription Id needs to match id constraints: $e"),
         id => JsSuccess(UnparsedPushSubscriptionId(id)))
     }

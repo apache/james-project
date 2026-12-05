@@ -128,12 +128,12 @@ class MailboxSerializer @Inject()(mailboxIdFactory: MailboxId.Factory) {
   private implicit val mailboxPatchObject: Reads[MailboxPatchObject] = Json.valueReads[MailboxPatchObject]
 
   private implicit val mapPatchObjectByMailboxIdReads: Reads[Map[UnparsedMailboxId, MailboxPatchObject]] =
-    Reads.mapReads[UnparsedMailboxId, MailboxPatchObject] {string =>refineV[IdConstraint](string)
+    accumulatingMapReads[UnparsedMailboxId, MailboxPatchObject] {string =>refineV[IdConstraint](string)
       .fold(e => JsError(s"mailboxId needs to match id contraints: $e"),
         id => JsSuccess(UnparsedMailboxId(id))) }
 
   private implicit val mapCreationRequestByMailBoxCreationId: Reads[Map[MailboxCreationId, JsObject]] =
-    Reads.mapReads[MailboxCreationId, JsObject] {string => refineV[IdConstraint](string)
+    accumulatingMapReads[MailboxCreationId, JsObject] {string => refineV[IdConstraint](string)
       .fold(e => JsError(s"mailbox creationId needs to match id contraints: $e"),
         id => JsSuccess(MailboxCreationId(id))) }
 

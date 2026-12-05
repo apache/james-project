@@ -41,9 +41,10 @@ import org.apache.james.jmap.core.Invocation.MethodName
 import org.apache.james.jmap.core.ResponseObject.SESSION_STATE
 import org.apache.james.jmap.core.{DefaultCapabilities, JmapRfc8621Configuration, MaxSizeRequest, RequestLevelErrorType}
 import org.apache.james.jmap.http.{Authenticator, BasicAuthenticationStrategy, UserProvisioning}
-import org.apache.james.jmap.method.{CoreEchoMethod, Method}
+import org.apache.james.jmap.method.{CoreEchoMethod, InvocationWithContext, Method}
 import org.apache.james.jmap.routes.JMAPApiRoutesTest._
 import org.apache.james.jmap.{JMAPConfiguration, JMAPRoutesHandler, JMAPServer, Version, VersionParser}
+import org.apache.james.mailbox.MailboxSession
 import org.apache.james.mailbox.extension.PreDeletionHook
 import org.apache.james.mailbox.inmemory.{InMemoryMailboxManager, MemoryMailboxManagerProvider}
 import org.apache.james.metrics.tests.RecordingMetricFactory
@@ -51,11 +52,12 @@ import org.apache.james.user.memory.MemoryUsersRepository
 import org.hamcrest
 import org.hamcrest.Matchers.equalTo
 import org.mockito.ArgumentMatchers.any
-import org.mockito.Mockito.{doReturn, mock, when}
+import org.mockito.Mockito.{doReturn, mock, spy, when}
+import org.reactivestreams.Publisher
 import org.scalatest.BeforeAndAfter
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
-import reactor.core.scala.publisher.SFlux
+import reactor.core.scala.publisher.{SFlux, SMono}
 
 object JMAPApiRoutesTest {
   private val TEST_CONFIGURATION: JMAPConfiguration = JMAPConfiguration.builder().enable().randomPort().build()
@@ -76,6 +78,14 @@ object JMAPApiRoutesTest {
   private val AUTHENTICATOR: Authenticator = Authenticator.of(new RecordingMetricFactory, authenticationStrategy)
 
   private val userProvisionner: UserProvisioning = new UserProvisioning(usersRepository, new RecordingMetricFactory)
+  private[routes] def newServer(methods: Set[Method]): JMAPServer = {
+    val configuration = JmapRfc8621Configuration("http://127.0.0.1", "ws://127.0.0.1")
+    val api = new JMAPApi(methods, DefaultCapabilities.supported(configuration).map(_.id()), configuration)
+    val apiRoute = new JMAPApiRoutes(AUTHENTICATOR, userProvisionner, api)
+    val routesHandler = ImmutableSet.of(new JMAPRoutesHandler(Version.RFC8621, apiRoute))
+    val versionParser = new VersionParser(SUPPORTED_VERSIONS, JMAPConfiguration.DEFAULT)
+    new JMAPServer(TEST_CONFIGURATION, routesHandler, versionParser)
+  }
   private val JMAP_METHODS: Set[Method] = Set(new CoreEchoMethod)
 
   private val configuration: JmapRfc8621Configuration = JmapRfc8621Configuration("http://127.0.0.1", "ws://127.0.0.1")
@@ -465,6 +475,43 @@ class JMAPApiRoutesTest extends AnyFlatSpec with BeforeAndAfter with Matchers {
         .asString()
 
     assertThatJson(response).isEqualTo(SERVER_FAIL_RESPONSE_OBJECT)
+  }
+
+  "RFC-8621 version, POST, a /set call with more objects than maxObjectsInSet" should "be rejected before its arguments are read" in {
+    val setMethod: Method = new Method {
+      override val methodName: MethodName = MethodName("Core/set")
+      override val requiredCapabilities: Set[CapabilityIdentifier] = Set(JMAP_CORE)
+      override def process(capabilities: Set[CapabilityIdentifier], invocation: InvocationWithContext, mailboxSession: MailboxSession): Publisher[InvocationWithContext] =
+        SMono.just(invocation)
+    }
+    jmapServer.stop()
+    jmapServer = newServer(Set(setMethod))
+    jmapServer.start()
+    RestAssured.requestSpecification = new RequestSpecBuilder()
+      .setContentType(ContentType.JSON)
+      .setAccept(ContentType.JSON)
+      .setConfig(newConfig.encoderConfig(encoderConfig.defaultContentCharset(StandardCharsets.UTF_8)))
+      .setPort(jmapServer.getPort.getValue)
+      .setBasePath(JMAP)
+      .build
+
+    val destroyed = (0 to 500).map(i => "\"id" + i + "\"").mkString(",")
+    val response = RestAssured
+      .`given`()
+        .headers(Headers.headers(
+          new Header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER),
+          new Header("Authorization", s"Basic ${userBase64String}")))
+        .body(s"""{"using": ["urn:ietf:params:jmap:core"], "methodCalls": [["Core/set", {"destroy": [$destroyed]}, "c1"]]}""")
+      .when()
+        .post()
+      .`then`
+        .statusCode(HttpStatus.SC_OK)
+      .extract()
+        .body()
+        .asString()
+
+    assertThatJson(response).inPath("methodResponses[0]")
+      .isEqualTo("""["error", {"type": "requestTooLarge", "description": "Too many items in a set request. Got 501 items instead of maximum 500."}, "c1"]""")
   }
 
   "RFC-8621 version, POST, with an oversized chunked body" should "be rejected while reading it" in {
