@@ -30,10 +30,14 @@ import org.apache.commons.configuration2.HierarchicalConfiguration;
 import org.apache.commons.configuration2.plist.PropertyListConfiguration;
 import org.apache.commons.configuration2.tree.ImmutableNode;
 import org.apache.james.core.MailAddress;
+import org.apache.james.core.MaybeSender;
 import org.apache.james.core.Username;
 import org.apache.james.user.ldap.DockerLdapSingleton;
 import org.apache.james.user.ldap.LdapGenericContainer;
 import org.apache.james.user.ldap.LdapRepositoryConfiguration;
+import org.apache.mailet.Attribute;
+import org.apache.mailet.AttributeValue;
+import org.apache.mailet.Mail;
 import org.apache.mailet.base.test.FakeMail;
 import org.apache.mailet.base.test.FakeMatcherConfig;
 import org.junit.jupiter.api.AfterAll;
@@ -68,6 +72,26 @@ class SenderIsInLDAPGroupTest {
         Collection<MailAddress> matched = testee.match(FakeMail.builder()
             .name("default-id")
             .sender(sender)
+            .recipient(recipient)
+            .build());
+
+        assertThat(matched).containsOnly(recipient);
+    }
+
+    @Test
+    void shouldMatchNullSenderMailOfAnAuthenticatedGroupMember() throws Exception {
+        SenderIsInLDAPGroup testee = new SenderIsInLDAPGroup(LdapRepositoryConfiguration.from(ldapRepositoryConfigurationWithVirtualHosting(ldapContainer)));
+        FakeMatcherConfig matcherConfig = FakeMatcherConfig.builder()
+            .matcherName("SenderIsInLDAPGroup")
+            .condition("cn=mygroup,ou=groups, dc=james,dc=org")
+            .build();
+        testee.init(matcherConfig);
+
+        MailAddress recipient = new MailAddress("rcpt@james.org");
+        Collection<MailAddress> matched = testee.match(FakeMail.builder()
+            .name("default-id")
+            .sender(MaybeSender.nullSender())
+            .attribute(new Attribute(Mail.SMTP_AUTH_USER, AttributeValue.of("james-user@james.org")))
             .recipient(recipient)
             .build());
 

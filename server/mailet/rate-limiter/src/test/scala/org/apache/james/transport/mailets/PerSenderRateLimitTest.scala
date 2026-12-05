@@ -19,10 +19,10 @@
 
 package org.apache.james.transport.mailets
 
-import org.apache.james.core.MailAddress
+import org.apache.james.core.{MailAddress, MaybeSender}
 import org.apache.james.rate.limiter.memory.MemoryRateLimiterFactory
 import org.apache.mailet.base.test.{FakeMail, FakeMailetConfig}
-import org.apache.mailet.{Mail, MailetConfig}
+import org.apache.mailet.{Attribute, AttributeValue, Mail, MailetConfig}
 import org.assertj.core.api.Assertions.{assertThat, assertThatCode, assertThatThrownBy}
 import org.assertj.core.api.SoftAssertions
 import org.junit.jupiter.api.{Nested, Test}
@@ -98,6 +98,83 @@ class PerSenderRateLimitTest {
     SoftAssertions.assertSoftly(softly => {
       softly.assertThat(mail1.getState).isEqualTo("transport")
       softly.assertThat(mail2.getState).isEqualTo("tooMuchMails")
+    })
+  }
+
+  @Test
+  def nullSenderShouldBeLimitedAsTheAuthenticatedUser(): Unit = {
+    val mailet = testee(FakeMailetConfig.builder()
+      .mailetName("PerSenderRateLimit")
+      .setProperty("duration", "20s")
+      .setProperty("precision", "1s")
+      .setProperty("count", "1")
+      .setProperty("exceededProcessor", "tooMuchMails")
+      .build())
+
+    val mail1: Mail = FakeMail.builder()
+      .name("mail1")
+      .sender("alice@domain.tld")
+      .recipients("rcpt1@linagora.com")
+      .state("transport")
+      .build()
+
+    val mail2: Mail = FakeMail.builder()
+      .name("mail2")
+      .sender(MaybeSender.nullSender())
+      .attribute(new Attribute(Mail.SMTP_AUTH_USER, AttributeValue.of("alice@domain.tld")))
+      .recipients("rcpt1@linagora.com")
+      .state("transport")
+      .build()
+
+    val mail3: Mail = FakeMail.builder()
+      .name("mail3")
+      .sender(MaybeSender.nullSender())
+      .attribute(new Attribute(Mail.SMTP_AUTH_USER, AttributeValue.of("bob@domain.tld")))
+      .recipients("rcpt1@linagora.com")
+      .state("transport")
+      .build()
+
+    mailet.service(mail1)
+    mailet.service(mail2)
+    mailet.service(mail3)
+
+    SoftAssertions.assertSoftly(softly => {
+      softly.assertThat(mail1.getState).isEqualTo("transport")
+      softly.assertThat(mail2.getState).isEqualTo("tooMuchMails")
+      softly.assertThat(mail3.getState).isEqualTo("transport")
+    })
+  }
+
+  @Test
+  def nullSendersWithoutAuthenticatedUserShouldNotBeRateLimited(): Unit = {
+    val mailet = testee(FakeMailetConfig.builder()
+      .mailetName("PerSenderRateLimit")
+      .setProperty("duration", "20s")
+      .setProperty("precision", "1s")
+      .setProperty("count", "1")
+      .setProperty("exceededProcessor", "tooMuchMails")
+      .build())
+
+    val mail1: Mail = FakeMail.builder()
+      .name("mail1")
+      .sender(MaybeSender.nullSender())
+      .recipients("rcpt1@linagora.com")
+      .state("transport")
+      .build()
+
+    val mail2: Mail = FakeMail.builder()
+      .name("mail2")
+      .sender(MaybeSender.nullSender())
+      .recipients("rcpt2@linagora.com")
+      .state("transport")
+      .build()
+
+    mailet.service(mail1)
+    mailet.service(mail2)
+
+    SoftAssertions.assertSoftly(softly => {
+      softly.assertThat(mail1.getState).isEqualTo("transport")
+      softly.assertThat(mail2.getState).isEqualTo("transport")
     })
   }
 
