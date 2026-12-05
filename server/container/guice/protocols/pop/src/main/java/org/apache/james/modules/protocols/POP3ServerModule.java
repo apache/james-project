@@ -71,9 +71,8 @@ public class POP3ServerModule extends AbstractModule {
     @Provides
     @Singleton
     @Pop3DefaultSaslMechanismFactories
-    ImmutableList<SaslMechanismFactory> provideDefaultPop3SaslMechanismFactories(OauthBearerSaslMechanismFactory oauthBearer,
-                                                                                 XOauth2SaslMechanismFactory xoauth2) {
-        return ImmutableList.of(new PlainSaslMechanismFactory(), oauthBearer, xoauth2);
+    ImmutableList<SaslMechanismFactory> provideDefaultPop3SaslMechanismFactories() {
+        return ImmutableList.of(new PlainSaslMechanismFactory(), new OauthBearerSaslMechanismFactory(true), new XOauth2SaslMechanismFactory(true));
     }
 
     @Provides

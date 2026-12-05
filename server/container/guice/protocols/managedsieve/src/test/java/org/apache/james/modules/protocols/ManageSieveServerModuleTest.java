@@ -21,6 +21,8 @@ package org.apache.james.modules.protocols;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.apache.commons.configuration2.BaseHierarchicalConfiguration;
+import org.apache.james.protocols.api.sasl.SaslMechanism;
 import org.apache.james.protocols.sasl.OauthBearerSaslMechanismFactory;
 import org.apache.james.protocols.sasl.PlainSaslMechanismFactory;
 import org.apache.james.protocols.sasl.XOauth2SaslMechanismFactory;
@@ -31,13 +33,20 @@ class ManageSieveServerModuleTest {
 
     @Test
     void provideDefaultManageSieveSaslMechanismFactoriesShouldPreserveManageSieveDefaults() {
-        assertThat(testee.provideDefaultManageSieveSaslMechanismFactories(
-                new OauthBearerSaslMechanismFactory(),
-                new XOauth2SaslMechanismFactory()))
+        assertThat(testee.provideDefaultManageSieveSaslMechanismFactories())
             .map(factory -> factory.getClass().getSimpleName())
             .containsExactly(
                 PlainSaslMechanismFactory.class.getSimpleName(),
                 OauthBearerSaslMechanismFactory.class.getSimpleName(),
                 XOauth2SaslMechanismFactory.class.getSimpleName());
+    }
+
+    @Test
+    void defaultPlainMechanismShouldRequireTlsWhenRequireSslIsAbsent() throws Exception {
+        SaslMechanism plain = testee.provideDefaultManageSieveSaslMechanismFactories().getFirst()
+            .create(new BaseHierarchicalConfiguration());
+
+        assertThat(plain.isAvailableOnTransport(false)).isFalse();
+        assertThat(plain.isAvailableOnTransport(true)).isTrue();
     }
 }
