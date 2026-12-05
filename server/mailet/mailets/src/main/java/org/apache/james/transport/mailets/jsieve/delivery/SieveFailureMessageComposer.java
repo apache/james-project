@@ -20,13 +20,13 @@
 package org.apache.james.transport.mailets.jsieve.delivery;
 
 import java.util.List;
-import java.util.Optional;
 
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeBodyPart;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.internet.MimeMultipart;
 
+import org.apache.james.transport.util.MimeFileNames;
 import org.apache.mailet.Mail;
 
 public class SieveFailureMessageComposer {
@@ -55,10 +55,7 @@ public class SieveFailureMessageComposer {
 
         MimeBodyPart originalPart = new MimeBodyPart();
         originalPart.setContent(originalMessage, "message/rfc822");
-        String subject = Optional.ofNullable(originalMessage.getSubject())
-            .map(String::trim)
-            .filter(value -> !value.isEmpty())
-            .orElse("No Subject");
+        String subject = MimeFileNames.fromSubject(originalMessage.getSubject());
         originalPart.setFileName(subject);
         originalPart.setDisposition(MimeBodyPart.INLINE);
         multipart.addBodyPart(originalPart);

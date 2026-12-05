@@ -60,6 +60,7 @@ import org.apache.james.transport.mailets.redirect.RedirectNotify;
 import org.apache.james.transport.mailets.redirect.SpecialAddress;
 import org.apache.james.transport.mailets.redirect.TypeCode;
 import org.apache.james.transport.mailets.utils.MimeMessageUtils;
+import org.apache.james.transport.util.MimeFileNames;
 import org.apache.james.transport.util.Patterns;
 import org.apache.james.transport.util.RecipientsUtils;
 import org.apache.james.transport.util.ReplyToUtils;
@@ -588,11 +589,7 @@ public class DSNBounce extends GenericMailet implements RedirectNotify {
             part.setContent(originalMessage, "message/rfc822");
         }
 
-        if ((originalMessage.getSubject() != null) && (originalMessage.getSubject().trim().length() > 0)) {
-            part.setFileName(originalMessage.getSubject().trim());
-        } else {
-            part.setFileName("No Subject");
-        }
+        part.setFileName(MimeFileNames.fromSubject(originalMessage.getSubject()));
         part.setDisposition("Attachment");
         return part;
     }
