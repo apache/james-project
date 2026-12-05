@@ -892,7 +892,54 @@ class RemoteDeliveryConfigurationTest {
                 MapEntry.entry("mail.smtp.timeout", "180000"),
                 MapEntry.entry("mail.debug", "false"),
                 MapEntry.entry("mail.smtp.starttls.enable", "true"),
+                MapEntry.entry("mail.smtp.starttls.required", "true"),
                 MapEntry.entry("mail.smtp.auth", "true"));
+    }
+
+    @Test
+    void createFinalJavaxPropertiesShouldKeepAnExplicitStartTlsRequiredWithGateway() {
+        FakeMailetConfig mailetConfig = FakeMailetConfig.builder()
+            .setProperty(RemoteDeliveryConfiguration.START_TLS, "true")
+            .setProperty(RemoteDeliveryConfiguration.HELO_NAME, "domain.com")
+            .setProperty(RemoteDeliveryConfiguration.GATEWAY, "gateway.domain.com")
+            .setProperty(RemoteDeliveryConfiguration.GATEWAY_USERNAME, "user")
+            .setProperty(RemoteDeliveryConfiguration.GATEWAY_PASSWORD, "password")
+            .setProperty("mail.smtp.starttls.required", "false")
+            .build();
+
+        Properties properties = new RemoteDeliveryConfiguration(mailetConfig, mock(DomainList.class)).createFinalJavaxProperties();
+
+        assertThat(properties).containsEntry("mail.smtp.starttls.required", "false");
+    }
+
+    @Test
+    void createFinalJavaxPropertiesShouldRequireStartTlsWithGatewayWhenEnabledByAJavaxProperty() {
+        FakeMailetConfig mailetConfig = FakeMailetConfig.builder()
+            .setProperty(RemoteDeliveryConfiguration.HELO_NAME, "domain.com")
+            .setProperty(RemoteDeliveryConfiguration.GATEWAY, "gateway.domain.com")
+            .setProperty(RemoteDeliveryConfiguration.GATEWAY_USERNAME, "user")
+            .setProperty(RemoteDeliveryConfiguration.GATEWAY_PASSWORD, "password")
+            .setProperty("mail.smtp.starttls.enable", "true")
+            .build();
+
+        Properties properties = new RemoteDeliveryConfiguration(mailetConfig, mock(DomainList.class)).createFinalJavaxProperties();
+
+        assertThat(properties).containsEntry("mail.smtp.starttls.required", "true");
+    }
+
+    @Test
+    void createFinalJavaxPropertiesShouldNotRequireStartTlsWithGatewayWhenStartTlsIsDisabled() {
+        FakeMailetConfig mailetConfig = FakeMailetConfig.builder()
+            .setProperty(RemoteDeliveryConfiguration.START_TLS, "false")
+            .setProperty(RemoteDeliveryConfiguration.HELO_NAME, "domain.com")
+            .setProperty(RemoteDeliveryConfiguration.GATEWAY, "gateway.domain.com")
+            .setProperty(RemoteDeliveryConfiguration.GATEWAY_USERNAME, "user")
+            .setProperty(RemoteDeliveryConfiguration.GATEWAY_PASSWORD, "password")
+            .build();
+
+        Properties properties = new RemoteDeliveryConfiguration(mailetConfig, mock(DomainList.class)).createFinalJavaxProperties();
+
+        assertThat(properties).doesNotContainKey("mail.smtp.starttls.required");
     }
 
     @Test
