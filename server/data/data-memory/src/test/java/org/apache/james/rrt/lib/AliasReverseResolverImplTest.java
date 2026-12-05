@@ -19,6 +19,8 @@
 
 package org.apache.james.rrt.lib;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 import org.apache.james.UserEntityValidator;
@@ -28,10 +30,12 @@ import org.apache.james.dnsservice.api.DNSService;
 import org.apache.james.domainlist.lib.DomainListConfiguration;
 import org.apache.james.domainlist.memory.MemoryDomainList;
 import org.apache.james.rrt.api.AliasReverseResolver;
+import org.apache.james.rrt.api.RecipientRewriteTable;
 import org.apache.james.rrt.api.RecipientRewriteTableConfiguration;
 import org.apache.james.rrt.memory.MemoryRecipientRewriteTable;
 import org.apache.james.user.memory.MemoryUsersRepository;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 public class AliasReverseResolverImplTest implements AliasReverseResolverContract {
 
@@ -73,5 +77,23 @@ public class AliasReverseResolverImplTest implements AliasReverseResolverContrac
     @Override
     public void addGroupMapping(String group, Username user) throws Exception {
         recipientRewriteTable.addGroupMapping(MappingSource.fromUser(Username.of(group)), user.asString());
+    }
+
+    @Test
+    void listAddressesShouldAgreeWithDeliveryOnTheMappingLimit() throws Exception {
+        int recursionLevel = 10;
+        redirectUser(USER_ALIAS).to(USER);
+        for (int i = 0; i < recursionLevel - 1; i++) {
+            Username to = i == 0 ? USER_ALIAS : Username.of("alias" + (i - 1) + "@" + DOMAIN.asString());
+            redirectUser(Username.of("alias" + i + "@" + DOMAIN.asString())).to(to);
+        }
+        redirectDomain(OTHER_DOMAIN).to(DOMAIN);
+
+        assertThat(recipientRewriteTable.getResolvedMappings("alias7", DOMAIN)).isNotEmpty();
+        assertThat(recipientRewriteTable.getResolvedMappings("alias6", OTHER_DOMAIN)).isNotEmpty();
+        assertThatThrownBy(() -> recipientRewriteTable.getResolvedMappings("alias8", DOMAIN))
+            .isInstanceOf(RecipientRewriteTable.TooManyMappingException.class);
+        assertThatThrownBy(() -> recipientRewriteTable.getResolvedMappings("alias7", OTHER_DOMAIN))
+            .isInstanceOf(RecipientRewriteTable.TooManyMappingException.class);
     }
 }
