@@ -41,6 +41,41 @@ mail: bob@james.org
 userPassword: secret
 description: Extra user
 
+dn: uid=nomail, ou=people, dc=james,dc=org
+objectClass: inetOrgPerson
+uid: nomail
+cn: nomail
+sn: nomail
+userPassword: secret
+
+dn: uid=badmail, ou=people, dc=james,dc=org
+objectClass: inetOrgPerson
+uid: badmail
+cn: badmail
+sn: badmail
+mail: bad..mail@james.org
+userPassword: secret
+
+dn: uid=outsider, ou=whatever, dc=james,dc=org
+objectClass: inetOrgPerson
+uid: outsider
+cn: outsider
+sn: outsider
+mail: outsider@james.org
+userPassword: secret
+
+dn: cn=severalmembers,ou=groups, dc=james,dc=org
+objectclass: top
+objectclass: groupofnames
+member: uid=james-user,ou=people,dc=james,dc=org
+member: uid=nomail,ou=people,dc=james,dc=org
+member: uid=badmail,ou=people,dc=james,dc=org
+member: uid=not-found,ou=people,dc=james,dc=org
+member: uid=bob,ou=people,dc=james,dc=org
+member: uid=outsider,ou=whatever,dc=james,dc=org
+cn: severalmembers
+ou: groups
+
 dn: cn=mygroup,ou=groups, dc=james,dc=org
 objectclass: top
 objectclass: groupofnames
