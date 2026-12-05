@@ -73,6 +73,44 @@ class IsInLDAPGroupTest {
     }
 
     @Test
+    void shouldMatchAGroupMemberThatIsNotTheFirstOne() throws Exception {
+        IsInLDAPGroup testee = new IsInLDAPGroup(LdapRepositoryConfiguration.from(ldapRepositoryConfigurationWithVirtualHosting(ldapContainer)));
+        FakeMatcherConfig matcherConfig = FakeMatcherConfig.builder()
+            .matcherName("IsInLDAPGroup")
+            .condition("cn=severalmembers,ou=groups, dc=james,dc=org")
+            .build();
+        testee.init(matcherConfig);
+
+        MailAddress first = new MailAddress("james-user@james.org");
+        MailAddress last = new MailAddress("bob@james.org");
+        MailAddress other = new MailAddress("james-user1@james.org");
+        Collection<MailAddress> matched = testee.match(FakeMail.builder()
+            .name("default-id")
+            .recipients(first, last, other)
+            .build());
+
+        assertThat(matched).containsOnly(first, last);
+    }
+
+    @Test
+    void shouldMatchAGroupMemberOutsideOfTheUserBase() throws Exception {
+        IsInLDAPGroup testee = new IsInLDAPGroup(LdapRepositoryConfiguration.from(ldapRepositoryConfigurationWithVirtualHosting(ldapContainer)));
+        FakeMatcherConfig matcherConfig = FakeMatcherConfig.builder()
+            .matcherName("IsInLDAPGroup")
+            .condition("cn=severalmembers,ou=groups, dc=james,dc=org")
+            .build();
+        testee.init(matcherConfig);
+
+        MailAddress recipient = new MailAddress("outsider@james.org");
+        Collection<MailAddress> matched = testee.match(FakeMail.builder()
+            .name("default-id")
+            .recipient(recipient)
+            .build());
+
+        assertThat(matched).containsOnly(recipient);
+    }
+
+    @Test
     void shouldNotMatchNotGroupMember() throws Exception {
         IsInLDAPGroup testee = new IsInLDAPGroup(LdapRepositoryConfiguration.from(ldapRepositoryConfigurationWithVirtualHosting(ldapContainer)));
         FakeMatcherConfig matcherConfig = FakeMatcherConfig.builder()
