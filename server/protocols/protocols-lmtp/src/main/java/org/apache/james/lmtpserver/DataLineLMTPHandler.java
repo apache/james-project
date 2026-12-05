@@ -22,12 +22,16 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 
 import jakarta.mail.internet.MimeMessage;
 
 import org.apache.james.core.MailAddress;
+import org.apache.james.protocols.api.ProtocolSession;
 import org.apache.james.protocols.api.Response;
 import org.apache.james.protocols.api.handler.WiringException;
 import org.apache.james.protocols.lmtp.LMTPMultiResponse;
@@ -55,44 +59,62 @@ public class DataLineLMTPHandler extends DataLineJamesMessageHookHandler {
 
     @Override
     protected Response processExtensions(SMTPSession session, Mail mail, MimeMessageInputStreamSource mmiss) {
+        List<MailAddress> acceptedRecipients = acceptedRecipients(session);
         try {
             SMTPResponse hookResponse = executeMessageHooks(session, mail, mmiss);
             if (hookResponse != null) {
-                return LMTPMultiResponse.of(mail.getRecipients().stream()
-                    .map(recipient -> (Response) hookResponse)
-                    .collect(ImmutableList.toImmutableList()));
+                return replyPerAcceptedRecipient(acceptedRecipients, recipient -> hookResponse);
             }
-            return deliver(session, mail);
+
+            // build a wrapper around the Mail
+            ReadOnlyMailEnvelope env = new ReadOnlyMailEnvelope(mail);
+            Map<MailAddress, Response> responses = new HashMap<>();
+            return replyPerAcceptedRecipient(acceptedRecipients,
+                recipient -> responses.computeIfAbsent(recipient, any -> deliver(session, recipient, env)));
         } finally {
             session.resetState();
         }
     }
 
-    private Response deliver(SMTPSession session, Mail mail) {
-        LMTPMultiResponse mResponse = null;
+    @Override
+    protected Response transactionFailed(SMTPSession session, SMTPResponse response) {
+        return replyPerAcceptedRecipient(acceptedRecipients(session), recipient -> response);
+    }
 
-        // build a wrapper around the Mail
-        final ReadOnlyMailEnvelope env = new ReadOnlyMailEnvelope(mail);
+    /**
+     * The successful RCPT commands, in their order, a repeated recipient included. To be read before any processing:
+     * LMTP replies, and the deliveries of this handler and of the split execution of {@link MailetContainerHandler},
+     * follow this list. Recipient changes made by JamesMessageHooks do not change them.
+     */
+    static List<MailAddress> acceptedRecipients(SMTPSession session) {
+        return session.getAttachment(SMTPSession.RCPT_LIST, ProtocolSession.State.Transaction)
+            .map(ImmutableList::copyOf)
+            .orElse(ImmutableList.of());
+    }
 
-        for (MailAddress recipient : mail.getRecipients()) {
-            Response response = null;
-            for (DeliverToRecipientHook handler : handlers) {
-                response = AbstractHookableCmdHandler.calcDefaultSMTPResponse(handler.deliver(session, recipient, env));
-                if (response != null) {
-                    break;
-                }
-            }
-            if (response == null) {
-                // Add some default response for not handled responses
-                response = new SMTPResponse(SMTPRetCode.LOCAL_ERROR, DSNStatus.getStatus(DSNStatus.TRANSIENT, DSNStatus.UNDEFINED_STATUS) + "Temporary error deliver message to " + recipient);
-            }
-            if (mResponse == null) {
-                mResponse = new LMTPMultiResponse(response);
-            } else {
-                mResponse.addResponse(response);
+    /**
+     * RFC 2033 section 4.2: one reply per successful RCPT command, in their order, even when a recipient is repeated.
+     * The mail holds each recipient once.
+     */
+    static Response replyPerAcceptedRecipient(List<MailAddress> acceptedRecipients, Function<MailAddress, Response> responseOf) {
+        if (acceptedRecipients.isEmpty()) {
+            // DATA is only accepted after a successful RCPT
+            return new SMTPResponse(SMTPRetCode.BAD_SEQUENCE, DSNStatus.getStatus(DSNStatus.PERMANENT, DSNStatus.DELIVERY_OTHER) + " No recipients");
+        }
+        return LMTPMultiResponse.of(acceptedRecipients.stream()
+            .map(responseOf)
+            .collect(ImmutableList.toImmutableList()));
+    }
+
+    private Response deliver(SMTPSession session, MailAddress recipient, ReadOnlyMailEnvelope env) {
+        for (DeliverToRecipientHook handler : handlers) {
+            Response response = AbstractHookableCmdHandler.calcDefaultSMTPResponse(handler.deliver(session, recipient, env));
+            if (response != null) {
+                return response;
             }
         }
-        return mResponse;
+        // Add some default response for not handled responses
+        return new SMTPResponse(SMTPRetCode.LOCAL_ERROR, DSNStatus.getStatus(DSNStatus.TRANSIENT, DSNStatus.UNDEFINED_STATUS) + "Temporary error deliver message to " + recipient);
     }
 
     @Override
