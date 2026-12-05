@@ -1832,7 +1832,7 @@ Resource name `usernameToBeUsed` should be an existing user. The request body mu
 Response codes:
 
 * 201: Success. Corresponding task id is returned
-* 400: The request body is empty
+* 400: The request body is empty or is not a ZIP archive
 * 404: The user name does not exist
 
 The scheduled task will have the following type `MailboxesRestoreTask`
@@ -1848,7 +1848,8 @@ and the following `additionalInformation`:
 
 Note: The account must be empty for the restore to succeed. If the user already has mailboxes, the task will fail.
 If you wish to really force the restoration on a non-empty user, you can add the `?force=true` query parameter.
-It will delete existing data of the user before proceeding with the restoration.
+It will delete existing data of the user before proceeding with the restoration. Existing data is kept, and the task fails,
+when the archive cannot be read entirely.
 
 endif::[]
 === ReIndexing a user mails
