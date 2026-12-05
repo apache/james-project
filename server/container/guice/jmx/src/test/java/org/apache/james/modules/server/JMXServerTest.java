@@ -22,6 +22,7 @@ package org.apache.james.modules.server;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
@@ -91,10 +92,71 @@ class JMXServerTest {
     }
 
     private JMXServer startServer(Path confDirectory, int port) {
-        jmxServer = new JMXServer(new JmxConfiguration(JmxConfiguration.ENABLED, Optional.of(Host.from("127.0.0.1", port))),
+        return startServer(confDirectory, port, !JmxConfiguration.AUTHENTICATION_DISABLED);
+    }
+
+    private JMXServer startServer(Path confDirectory, int port, boolean authenticationDisabled) {
+        jmxServer = new JMXServer(new JmxConfiguration(JmxConfiguration.ENABLED, Optional.of(Host.from("127.0.0.1", port)), authenticationDisabled),
             directoriesProvider(confDirectory));
         jmxServer.start();
         return jmxServer;
+    }
+
+    private JMXServer startServerWithoutCredentialGeneration(Path confDirectory, int port, boolean authenticationDisabled) {
+        String previousValue = System.getProperty(JmxConfiguration.JMX_CREDENTIAL_GENERATION_ENABLE_PROPERTY_KEY);
+        System.setProperty(JmxConfiguration.JMX_CREDENTIAL_GENERATION_ENABLE_PROPERTY_KEY, "false");
+        try {
+            return startServer(confDirectory, port, authenticationDisabled);
+        } finally {
+            if (previousValue == null) {
+                System.clearProperty(JmxConfiguration.JMX_CREDENTIAL_GENERATION_ENABLE_PROPERTY_KEY);
+            } else {
+                System.setProperty(JmxConfiguration.JMX_CREDENTIAL_GENERATION_ENABLE_PROPERTY_KEY, previousValue);
+            }
+        }
+    }
+
+    private static JMXConnector connectWithoutCredentials(int port) throws Exception {
+        return JMXConnectorFactory.connect(new JMXServiceURL("service:jmx:rmi:///jndi/rmi://127.0.0.1:" + port + "/jmxrmi"));
+    }
+
+    @Test
+    void connectorShouldNotStartWhenOnlyThePasswordFileExists(@TempDir Path confDirectory) throws Exception {
+        Files.writeString(confDirectory.resolve(JmxConfiguration.PASSWORD_FILE_NAME), "james-admin secret\n");
+        int port = freePort();
+        startServerWithoutCredentialGeneration(confDirectory, port, !JmxConfiguration.AUTHENTICATION_DISABLED);
+
+        assertThatThrownBy(() -> connectWithoutCredentials(port))
+            .isInstanceOf(IOException.class);
+    }
+
+    @Test
+    void connectorShouldNotStartWhenOnlyTheAccessFileExistsEvenWithAuthenticationDisabled(@TempDir Path confDirectory) throws Exception {
+        Files.writeString(confDirectory.resolve(JmxConfiguration.ACCESS_FILE_NAME), "james-admin readwrite\n");
+        int port = freePort();
+        startServerWithoutCredentialGeneration(confDirectory, port, JmxConfiguration.AUTHENTICATION_DISABLED);
+
+        assertThatThrownBy(() -> connectWithoutCredentials(port))
+            .isInstanceOf(IOException.class);
+    }
+
+    @Test
+    void connectorShouldNotStartWithoutCredentialFilesWhenGenerationIsOff(@TempDir Path confDirectory) throws Exception {
+        int port = freePort();
+        startServerWithoutCredentialGeneration(confDirectory, port, !JmxConfiguration.AUTHENTICATION_DISABLED);
+
+        assertThatThrownBy(() -> connectWithoutCredentials(port))
+            .isInstanceOf(IOException.class);
+    }
+
+    @Test
+    void connectorShouldStartWithoutAuthenticationWhenExplicitlyDisabled(@TempDir Path confDirectory) throws Exception {
+        int port = freePort();
+        startServerWithoutCredentialGeneration(confDirectory, port, JmxConfiguration.AUTHENTICATION_DISABLED);
+
+        try (JMXConnector connector = connectWithoutCredentials(port)) {
+            assertThat(connector.getMBeanServerConnection().getMBeanCount()).isPositive();
+        }
     }
 
     private static String[] credentials(Path confDirectory) throws Exception {

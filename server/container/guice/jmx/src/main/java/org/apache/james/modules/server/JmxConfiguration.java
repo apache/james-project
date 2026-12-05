@@ -40,6 +40,8 @@ public class JmxConfiguration {
     public static final String PASSWORD_FILE_NAME = "jmxremote.password";
     public static final String ACCESS_FILE_NAME = "jmxremote.access";
     public static final String JAMES_ADMIN_USER_DEFAULT = "james-admin";
+    public static final String AUTHENTICATION_DISABLED_PROPERTY_KEY = "jmx.authentication.disabled";
+    public static final boolean AUTHENTICATION_DISABLED = true;
 
     public static final JmxConfiguration DEFAULT_CONFIGURATION = new JmxConfiguration(ENABLED, Optional.of(Host.from(LOCALHOST, DEFAULT_PORT)));
     public static final JmxConfiguration DISABLED = new JmxConfiguration(!ENABLED, Optional.empty());
@@ -52,17 +54,25 @@ public class JmxConfiguration {
 
         String address = configuration.getString("jmx.address", LOCALHOST);
         int port = configuration.getInt("jmx.port", DEFAULT_PORT);
-        return new JmxConfiguration(ENABLED, Optional.of(Host.from(address, port)));
+        boolean authenticationDisabled = configuration.getBoolean(AUTHENTICATION_DISABLED_PROPERTY_KEY, !AUTHENTICATION_DISABLED);
+        return new JmxConfiguration(ENABLED, Optional.of(Host.from(address, port)), authenticationDisabled);
     }
 
     private final boolean enabled;
     private final Optional<Host> host;
+    private final boolean authenticationDisabled;
 
     @VisibleForTesting
     JmxConfiguration(boolean enabled, Optional<Host> host) {
+        this(enabled, host, !AUTHENTICATION_DISABLED);
+    }
+
+    @VisibleForTesting
+    JmxConfiguration(boolean enabled, Optional<Host> host, boolean authenticationDisabled) {
         Preconditions.checkArgument(disabledOrHasHost(enabled, host), "Specifying a host is compulsory when JMX is enabled");
         this.enabled = enabled;
         this.host = host;
+        this.authenticationDisabled = authenticationDisabled;
     }
 
     private boolean disabledOrHasHost(boolean enabled, Optional<Host> host) {
@@ -71,6 +81,14 @@ public class JmxConfiguration {
 
     public boolean isEnabled() {
         return enabled;
+    }
+
+    /**
+     * @return true when the JMX connector may run without authentication, that is without the
+     * jmxremote.password and jmxremote.access files
+     */
+    public boolean isAuthenticationDisabled() {
+        return authenticationDisabled;
     }
 
     public Host getHost() {
@@ -84,20 +102,22 @@ public class JmxConfiguration {
             JmxConfiguration that = (JmxConfiguration) o;
 
             return Objects.equals(this.host, that.host)
-                && Objects.equals(this.enabled, that.enabled);
+                && Objects.equals(this.enabled, that.enabled)
+                && Objects.equals(this.authenticationDisabled, that.authenticationDisabled);
         }
         return false;
     }
 
     @Override
     public final int hashCode() {
-        return Objects.hash(host, enabled);
+        return Objects.hash(host, enabled, authenticationDisabled);
     }
 
     @Override
     public String toString() {
         return MoreObjects.toStringHelper(this)
             .add("host", host)
+            .add("authenticationDisabled", authenticationDisabled)
             .toString();
     }
 }

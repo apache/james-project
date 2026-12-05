@@ -90,7 +90,7 @@
                 <configuration>
                     <reuseForks>false</reuseForks>
                     <systemPropertyVariables>
-                        <!-- The servers of these tests have no conf directory to hold a generated JMX password file -->
+                        <!-- The servers of these tests have no conf directory to hold a generated JMX password file: jmx.properties disables JMX authentication -->
                         <james.jmx.credential.generation>false</james.jmx.credential.generation>
                     </systemPropertyVariables>
                 </configuration>
