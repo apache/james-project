@@ -34,7 +34,6 @@ import org.apache.james.protocols.smtp.core.QuitCmdHandler;
 import org.apache.james.protocols.smtp.core.ReceivedDataLineFilter;
 import org.apache.james.protocols.smtp.core.RsetCmdHandler;
 import org.apache.james.protocols.smtp.core.VrfyCmdHandler;
-import org.apache.james.protocols.smtp.core.esmtp.MailSizeEsmtpExtension;
 import org.apache.james.protocols.smtp.core.esmtp.SMTPUTF8Extension;
 import org.apache.james.protocols.smtp.core.esmtp.StartTlsCmdHandler;
 import org.apache.james.protocols.smtp.core.log.HookResultLogger;
@@ -62,7 +61,7 @@ public class CoreCmdHandlerLoader implements HandlersPackage {
             ValidRcptHandler.class.getName(),
             RsetCmdHandler.class.getName(),
             VrfyCmdHandler.class.getName(),
-            MailSizeEsmtpExtension.class.getName(),
+            LMTPMailSizeEsmtpExtension.class.getName(),
             SMTPUTF8Extension.class.getName(),
             StartTlsCmdHandler.class.getName(),
             AuthRequiredToRelayRcptHook.class.getName(),
