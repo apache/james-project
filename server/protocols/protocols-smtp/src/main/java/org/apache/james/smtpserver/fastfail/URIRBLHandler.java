@@ -57,6 +57,11 @@ public class URIRBLHandler implements JamesMessageHook, ProtocolHandler {
     /** This log is the fall back shared by all instances */
     private static final Logger LOGGER = LoggerFactory.getLogger(URIRBLHandler.class);
 
+    // Bounds of the scan of a single message
+    private static final int MAX_DOMAINS = 1000;
+    private static final int MAX_SCANNED_LENGTH = 1024 * 1024;
+    private static final int MAX_MULTIPART_DEPTH = 10;
+
     private static final ProtocolSession.AttachmentKey<String> LISTED_DOMAIN = ProtocolSession.AttachmentKey.of("LISTED_DOMAIN", String.class);
 
     private static final ProtocolSession.AttachmentKey<String> URBLSERVER = ProtocolSession.AttachmentKey.of("URBL_SERVER", String.class);
@@ -144,45 +149,60 @@ public class URIRBLHandler implements JamesMessageHook, ProtocolHandler {
     }
 
     /**
-     * Recursively scans all MimeParts of an email for domain strings. Domain
-     * strings that are found are added to the supplied HashSet.
-     * 
+     * Bounds the work done on a single message, whatever its number of parts.
+     */
+    private static class ScanBudget {
+        private final HashSet<String> domains = new HashSet<>();
+        private int remainingScannedLength = MAX_SCANNED_LENGTH;
+
+        boolean isSpent() {
+            return remainingScannedLength <= 0 || domains.size() >= MAX_DOMAINS;
+        }
+
+        void scan(String content) {
+            String scanned = content.substring(0, Math.min(content.length(), remainingScannedLength));
+            remainingScannedLength -= scanned.length();
+            URIScanner.scanContentForDomains(domains, scanned)
+                .stream()
+                .limit(MAX_DOMAINS - domains.size())
+                .forEach(domains::add);
+        }
+    }
+
+    /**
+     * Recursively scans the MimeParts of an email for domain strings, within the given budget.
+     * Domain strings that are found are added to the budget.
+     *
      * @param part
      *            MimePart to scan
-     * @param session
-     *            not null
-     * @return domains The HashSet that contains the domains which were
-     *         extracted
+     * @param depth
+     *            the multipart nesting depth of this part
+     * @param budget
+     *            the domains found so far and the remaining scan allowance
      */
-    private HashSet<String> scanMailForDomains(MimePart part, SMTPSession session) throws MessagingException, IOException {
-        HashSet<String> domains = new HashSet<>();
+    private void scanMailForDomains(MimePart part, int depth, ScanBudget budget) throws MessagingException, IOException {
+        if (budget.isSpent()) {
+            return;
+        }
         LOGGER.debug("mime type is: \"{}\"", part.getContentType());
 
         if (part.isMimeType("text/plain") || part.isMimeType("text/html")) {
-            LOGGER.debug("scanning: \"{}\"", part.getContent());
-            HashSet<String> newDom = URIScanner.scanContentForDomains(domains, part.getContent().toString());
-
-            // Check if new domains are found and add the domains
-            if (newDom != null && newDom.size() > 0) {
-                domains.addAll(newDom);
-            }
+            budget.scan(part.getContent().toString());
         } else if (part.isMimeType("multipart/*")) {
+            if (depth >= MAX_MULTIPART_DEPTH) {
+                LOGGER.debug("Not scanning multipart nested deeper than {}", MAX_MULTIPART_DEPTH);
+                return;
+            }
             MimeMultipart multipart = (MimeMultipart) part.getContent();
             int count = multipart.getCount();
             LOGGER.debug("multipart count is: {}", count);
 
-            for (int index = 0; index < count; index++) {
+            for (int index = 0; index < count && !budget.isSpent(); index++) {
                 LOGGER.debug("recursing index: {}", index);
                 MimeBodyPart mimeBodyPart = (MimeBodyPart) multipart.getBodyPart(index);
-                HashSet<String> newDomains = scanMailForDomains(mimeBodyPart, session);
-
-                // Check if new domains are found and add the domains
-                if (newDomains != null && newDomains.size() > 0) {
-                    domains.addAll(newDomains);
-                }
+                scanMailForDomains(mimeBodyPart, depth + 1, budget);
             }
         }
-        return domains;
     }
 
     /**
@@ -194,7 +214,9 @@ public class URIRBLHandler implements JamesMessageHook, ProtocolHandler {
         try {
             message = mail.getMessage();
 
-            HashSet<String> domains = scanMailForDomains(message, session);
+            ScanBudget budget = new ScanBudget();
+            scanMailForDomains(message, 0, budget);
+            HashSet<String> domains = budget.domains;
 
             for (String domain : domains) {
                 Iterator<String> uRbl = uriRbl.iterator();

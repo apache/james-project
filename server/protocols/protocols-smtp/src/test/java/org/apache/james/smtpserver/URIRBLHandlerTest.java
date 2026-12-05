@@ -28,6 +28,9 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.AddressException;
@@ -226,6 +229,35 @@ class URIRBLHandlerTest {
         HookResult response = handler.onMessage(session, mockedMail);
 
         assertThat(HookReturnCode.deny()).describedAs("Email was rejected").isEqualTo(response.getResult());
+    }
+
+    @Test
+    void lookupsShouldBeBoundedForTheWholeMessage() throws Exception {
+        AtomicInteger lookups = new AtomicInteger();
+        DNSService countingDnsService = new MockDNSService() {
+            @Override
+            public InetAddress getByName(String host) throws UnknownHostException {
+                lookups.incrementAndGet();
+                throw new UnknownHostException();
+            }
+        };
+        MimeMessageBuilder.BodyPartBuilder[] parts = IntStream.range(0, 5)
+            .mapToObj(part -> MimeMessageBuilder.bodyPartBuilder()
+                .data(IntStream.range(0, 1000)
+                    .mapToObj(index -> "http://www.domain" + part + "x" + index + ".com/")
+                    .collect(Collectors.joining(" "))))
+            .toArray(MimeMessageBuilder.BodyPartBuilder[]::new);
+        Mail mail = setupMockedMail(MimeMessageBuilder.mimeMessageBuilder()
+            .setMultipartWithBodyParts(parts)
+            .build());
+
+        URIRBLHandler handler = new URIRBLHandler();
+        handler.setDNSService(countingDnsService);
+        handler.setUriRblServer(List.of(URISERVER));
+        HookResult response = handler.onMessage(setupMockedSMTPSession(mail), mail);
+
+        assertThat(response.getResult()).isEqualTo(HookReturnCode.declined());
+        assertThat(lookups.get()).isEqualTo(1000);
     }
 
     /*
