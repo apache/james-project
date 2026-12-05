@@ -92,9 +92,21 @@ public class MailetContainerHandler extends DataLineJamesMessageHookHandler {
 
     @Override
     protected Response processExtensions(SMTPSession session, Mail mail, MimeMessageInputStreamSource mmiss) {
-        Collection<MailAddress> recipients = ImmutableList.copyOf(mail.getRecipients());
-        executeJamesMessageHooks(session, mail);
+        try {
+            Collection<MailAddress> recipients = ImmutableList.copyOf(mail.getRecipients());
+            SMTPResponse hookResponse = executeMessageHooks(session, mail, mmiss);
+            if (hookResponse != null) {
+                return LMTPMultiResponse.of(recipients.stream()
+                    .map(recipient -> (Response) hookResponse)
+                    .collect(ImmutableList.toImmutableList()));
+            }
+            return deliver(mail, recipients);
+        } finally {
+            session.resetState();
+        }
+    }
 
+    private Response deliver(Mail mail, Collection<MailAddress> recipients) {
         if (recipients.isEmpty()) {
             // Return 503 see https://datatracker.ietf.org/doc/html/rfc2033#section-4.2
             AbstractHookableCmdHandler.calcDefaultSMTPResponse(HookResult.builder()
