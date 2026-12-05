@@ -65,10 +65,11 @@ public class RspamdListener implements SpamEventListener, EventListener.Reactive
     }
 
     public static class RspamdListenerConfiguration {
-        public static final RspamdListenerConfiguration DEFAULT = new RspamdListenerConfiguration(true);
+        // Learning every message added to the INBOX as ham lets any sender feed the shared classifier: opt-in only
+        public static final RspamdListenerConfiguration DEFAULT = new RspamdListenerConfiguration(false);
 
         public static RspamdListenerConfiguration from(HierarchicalConfiguration<ImmutableNode> configuration) {
-            return new RspamdListenerConfiguration(configuration.getBoolean("reportAdded", true));
+            return new RspamdListenerConfiguration(configuration.getBoolean("reportAdded", false));
         }
 
         private final boolean reportAdded;

@@ -82,11 +82,13 @@ class SpamAssassinListenerTest {
     MailboxId trashMailboxId;
     MailboxSessionMapperFactory mapperFactory;
     Mailbox mailbox2;
+    StoreMailboxManager mailboxManager;
+    SystemMailboxesProviderImpl systemMailboxesProvider;
 
     @BeforeEach
     void setup() throws Exception {
-        StoreMailboxManager mailboxManager = spy(InMemoryIntegrationResources.defaultResources().getMailboxManager());
-        SystemMailboxesProviderImpl systemMailboxesProvider = new SystemMailboxesProviderImpl(mailboxManager);
+        mailboxManager = spy(InMemoryIntegrationResources.defaultResources().getMailboxManager());
+        systemMailboxesProvider = new SystemMailboxesProviderImpl(mailboxManager);
         when(mailboxManager.createSystemSession(USER))
             .thenReturn(MAILBOX_SESSION);
 
@@ -242,7 +244,26 @@ class SpamAssassinListenerTest {
     }
 
     @Test
-    void eventShouldCallSpamAssassinHamLearningWhenTheMessageIsAddedInInbox() throws Exception {
+    void eventShouldNotCallSpamAssassinHamLearningWhenTheMessageIsAddedInInboxByDefault() throws Exception {
+        SimpleMailboxMessage message = createMessage(inbox);
+
+        Added addedEvent = EventFactory.added()
+            .randomEventId()
+            .mailboxSession(MAILBOX_SESSION)
+            .mailbox(inbox)
+            .addMetaData(message.metaData())
+            .isDelivery(IS_DELIVERY)
+            .isAppended(!IS_APPENDED)
+            .build();
+
+        listener.event(addedEvent);
+
+        verifyNoMoreInteractions(spamAssassinLearner);
+    }
+
+    @Test
+    void eventShouldCallSpamAssassinHamLearningWhenTheMessageIsAddedInInboxAndReportAddedIsEnabled() throws Exception {
+        listener = new SpamAssassinListener(spamAssassinLearner, systemMailboxesProvider, mailboxManager, mapperFactory, EventListener.ExecutionMode.SYNCHRONOUS, true);
         SimpleMailboxMessage message = createMessage(inbox);
 
         Added addedEvent = EventFactory.added()
