@@ -294,6 +294,13 @@ public class RemoteDeliveryConfiguration {
             props.put("mail." + protocol + ".auth", "true");
         }
         props.putAll(javaxAdditionalProperties);
+        String startTlsRequired = "mail." + protocol + ".starttls.required";
+        if (authUser != null
+            && Boolean.parseBoolean(props.getProperty("mail." + protocol + ".starttls.enable"))
+            && !props.containsKey(startTlsRequired)) {
+            // The gateway credentials should not be sent over a connection on which STARTTLS did not succeed
+            props.put(startTlsRequired, "true");
+        }
         return props;
     }
 

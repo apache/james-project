@@ -96,6 +96,8 @@ You can also control ciphersuites and protocols via *mail.smtps.ssl.ciphersuites
 StartTLS can alternatively be enabled upon sending a mail. For this, use the *startTls* parameter, serving as a shortcut for the
 javax *mail.smtp.starttls.enable* property. Depending on how strict your security policy is, you might consider
 *mail.smtp.starttls.required* as well. Be aware that configuring trust will then be required.
+When gateway credentials are configured with *startTls*, *mail.smtp.starttls.required* defaults to true so that they are
+not sent over a connection on which STARTTLS did not succeed.
 You can also use other javax properties for StartTLS, but their property prefix must be *mail.smtp.ssl.* in this case. 
 
 James enables server identity verification by default. In certain rare edge cases you might disable it via the *verifyServerIdentity* and *sslTrustAllCerts* parameters,
