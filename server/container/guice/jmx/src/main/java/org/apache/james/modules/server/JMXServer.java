@@ -26,7 +26,9 @@ import static org.apache.james.modules.server.JmxConfiguration.PASSWORD_FILE_NAM
 
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
+import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -35,6 +37,8 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.rmi.registry.LocateRegistry;
+import java.rmi.registry.Registry;
+import java.rmi.server.UnicastRemoteObject;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
@@ -43,8 +47,9 @@ import java.util.Set;
 import javax.management.MBeanServer;
 import javax.management.ObjectName;
 import javax.management.remote.JMXConnectorServer;
-import javax.management.remote.JMXConnectorServerFactory;
 import javax.management.remote.JMXServiceURL;
+import javax.management.remote.rmi.RMIConnectorServer;
+import javax.management.remote.rmi.RMIJRMPServerImpl;
 
 import jakarta.annotation.PreDestroy;
 import jakarta.inject.Inject;
@@ -64,6 +69,9 @@ import com.google.common.collect.ImmutableMap;
 
 public class JMXServer implements Startable {
     private static final Logger LOGGER = LoggerFactory.getLogger(JMXServer.class);
+    static final String JMX_RMI_REGISTRY_ENTRY = "jmxrmi";
+    private static final int ANONYMOUS_PORT = 0;
+    private static final String RMI_SERVER_HOSTNAME_PROPERTY = "java.rmi.server.hostname";
     private static final Set<PosixFilePermission> OWNER_ONLY = Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE);
 
     private final JmxConfiguration jmxConfiguration;
@@ -74,6 +82,9 @@ public class JMXServer implements Startable {
     private JMXConnectorServer jmxConnectorServer;
     private boolean isStarted;
     private RestrictingRMISocketFactory restrictingRMISocketFactory;
+    private ReadOnlyRegistrySocketFactory registrySocketFactory;
+    private Registry registry;
+    private boolean rmiServerHostnameSet;
 
     @Inject
     public JMXServer(JmxConfiguration jmxConfiguration, JamesDirectoriesProvider directoriesProvider) {
@@ -118,35 +129,75 @@ public class JMXServer implements Startable {
 
     private void doStart() {
         try {
-            String serviceURL = "service:jmx:rmi://" + jmxConfiguration.getHost().getHostName()
-                + "/jndi/rmi://" + jmxConfiguration.getHost().getHostName()
-                + ":" + jmxConfiguration.getHost().getPort() + "/jmxrmi";
+            String hostName = jmxConfiguration.getHost().getHostName();
             if (!generateJMXPasswordFileIfNeed()) {
                 LOGGER.error("The JMX connector is not started: its password file could not be created");
                 return;
             }
-            restrictingRMISocketFactory = new RestrictingRMISocketFactory(jmxConfiguration.getHost().getHostName());
-            LocateRegistry.createRegistry(jmxConfiguration.getHost().getPort(), restrictingRMISocketFactory, restrictingRMISocketFactory);
+            restrictingRMISocketFactory = new RestrictingRMISocketFactory(hostName);
+            registrySocketFactory = new ReadOnlyRegistrySocketFactory(hostName);
 
             if (!existJmxPasswordFile()) {
                 LOGGER.warn("No authentication setted up for the JMX component. This expose you to local privilege escalation attacks risk.");
             }
 
-            Map<String, String> environment = Optional.of(existJmxPasswordFile())
+            Map<String, Object> environment = Optional.of(existJmxPasswordFile())
                 .filter(FunctionalUtils.identityPredicate())
-                .map(hasJmxPasswordFile -> ImmutableMap.of("jmx.remote.x.password.file", jmxPasswordFilePath,
+                .map(hasJmxPasswordFile -> ImmutableMap.<String, Object>of("jmx.remote.x.password.file", jmxPasswordFilePath,
                     "jmx.remote.x.access.file", jmxAccessFilePath,
-                    "jmx.remote.rmi.server.credentials.filter.pattern", "java.lang.String;!*"))
-                .orElse(ImmutableMap.of("jmx.remote.rmi.server.credentials.filter.pattern", "java.lang.String;!*"));
+                    "jmx.remote.rmi.server.credentials.filter.pattern", "java.lang.String;!*",
+                    RMIConnectorServer.RMI_SERVER_SOCKET_FACTORY_ATTRIBUTE, restrictingRMISocketFactory))
+                .orElse(ImmutableMap.of("jmx.remote.rmi.server.credentials.filter.pattern", "java.lang.String;!*",
+                    RMIConnectorServer.RMI_SERVER_SOCKET_FACTORY_ATTRIBUTE, restrictingRMISocketFactory));
 
-            jmxConnectorServer = JMXConnectorServerFactory.newJMXConnectorServer(new JMXServiceURL(serviceURL),
-                environment,
-                ManagementFactory.getPlatformMBeanServer());
-
+            // The connector objects only listen on the configured address, which their stubs thus need to advertise
+            advertiseConnectorAddress(hostName);
+            RMIJRMPServerImpl rmiServer = new RMIJRMPServerImpl(ANONYMOUS_PORT, null, restrictingRMISocketFactory, environment);
+            jmxConnectorServer = new RMIConnectorServer(new JMXServiceURL("service:jmx:rmi://" + hostName),
+                environment, rmiServer, ManagementFactory.getPlatformMBeanServer());
             jmxConnectorServer.start();
+
+            // Created once the connector is started, so that clients can never find another entry: the registry
+            // then refuses any bind, rebind or unbind coming from a client
+            registry = LocateRegistry.createRegistry(jmxConfiguration.getHost().getPort(), null, registrySocketFactory);
+            registry.bind(JMX_RMI_REGISTRY_ENTRY, rmiServer.toStub());
             LOGGER.info("JMX server started");
         } catch (Exception e) {
+            try {
+                releaseConnector();
+            } catch (Exception releaseError) {
+                e.addSuppressed(releaseError);
+            }
+            isStarted = false;
             throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * The stubs of RMI objects advertise the host of java.rmi.server.hostname, or the local host name. As the connector
+     * only listens on the configured address, James sets this JVM wide property to it when starting the connector,
+     * unless the operator already set it or the address is a wildcard one. The property is cleared on stop, but RMI
+     * keeps advertising the last host it read for the rest of the JVM life.
+     */
+    private void advertiseConnectorAddress(String hostName) {
+        if (System.getProperty(RMI_SERVER_HOSTNAME_PROPERTY) == null && !isWildcardAddress(hostName)) {
+            System.setProperty(RMI_SERVER_HOSTNAME_PROPERTY, hostName);
+            rmiServerHostnameSet = true;
+        }
+    }
+
+    private void restoreRmiServerHostname() {
+        if (rmiServerHostnameSet) {
+            System.clearProperty(RMI_SERVER_HOSTNAME_PROPERTY);
+            rmiServerHostnameSet = false;
+        }
+    }
+
+    private static boolean isWildcardAddress(String hostName) {
+        try {
+            return InetAddress.getByName(hostName).isAnyLocalAddress();
+        } catch (UnknownHostException e) {
+            return false;
         }
     }
 
@@ -155,16 +206,45 @@ public class JMXServer implements Startable {
             MBeanServer mBeanServer = ManagementFactory.getPlatformMBeanServer();
             registeredKeys.forEach(Throwing.consumer(key -> mBeanServer.unregisterMBean(new ObjectName(key))));
             registeredKeys.clear();
-            if (jmxConnectorServer == null) {
-                return;
+            if (releaseConnector()) {
+                LOGGER.info("JMX server stopped");
             }
-            jmxConnectorServer.stop();
-            restrictingRMISocketFactory.getSockets()
-                .forEach(Throwing.consumer(ServerSocket::close)
-                    .sneakyThrow());
-            LOGGER.info("JMX server stopped");
         } catch (Exception e) {
             throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * Stops the connector, the registry and their sockets, whatever their state.
+     *
+     * @return true when a connector had been created
+     */
+    private boolean releaseConnector() throws Exception {
+        try {
+            if (registry != null) {
+                UnicastRemoteObject.unexportObject(registry, true);
+                registry = null;
+            }
+            boolean hadConnector = jmxConnectorServer != null;
+            if (hadConnector) {
+                jmxConnectorServer.stop();
+                jmxConnectorServer = null;
+            }
+            if (restrictingRMISocketFactory != null) {
+                restrictingRMISocketFactory.getSockets()
+                    .forEach(Throwing.consumer(ServerSocket::close)
+                        .sneakyThrow());
+                restrictingRMISocketFactory = null;
+            }
+            if (registrySocketFactory != null) {
+                registrySocketFactory.getSockets()
+                    .forEach(Throwing.consumer(ServerSocket::close)
+                        .sneakyThrow());
+                registrySocketFactory = null;
+            }
+            return hadConnector;
+        } finally {
+            restoreRmiServerHostname();
         }
     }
 
