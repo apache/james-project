@@ -37,6 +37,23 @@ import org.junit.jupiter.api.Test;
 class RemoteDeliveryConfigurationTest {
 
     @Test
+    void skipLocalInterfaceAddressesShouldBeTrueByDefault() {
+        FakeMailetConfig mailetConfig = FakeMailetConfig.builder()
+            .build();
+
+        assertThat(new RemoteDeliveryConfiguration(mailetConfig, mock(DomainList.class)).isSkipLocalInterfaceAddresses()).isTrue();
+    }
+
+    @Test
+    void skipLocalInterfaceAddressesShouldBeFalseIfSpecified() {
+        FakeMailetConfig mailetConfig = FakeMailetConfig.builder()
+            .setProperty(RemoteDeliveryConfiguration.SKIP_LOCAL_INTERFACE_ADDRESSES, "false")
+            .build();
+
+        assertThat(new RemoteDeliveryConfiguration(mailetConfig, mock(DomainList.class)).isSkipLocalInterfaceAddresses()).isFalse();
+    }
+
+    @Test
     void isDebugShouldBeFalseByDefault() {
         FakeMailetConfig mailetConfig = FakeMailetConfig.builder()
             .build();
