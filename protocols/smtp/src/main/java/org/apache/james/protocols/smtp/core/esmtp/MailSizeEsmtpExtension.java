@@ -24,6 +24,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
+import org.apache.james.core.MailAddress;
 import org.apache.james.core.MaybeSender;
 import org.apache.james.protocols.api.ProtocolSession;
 import org.apache.james.protocols.api.ProtocolSession.State;
@@ -42,6 +43,8 @@ import org.apache.james.protocols.smtp.hook.MailParametersHook;
 import org.apache.james.protocols.smtp.hook.MessageHook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import com.google.common.collect.ImmutableList;
 
 /**
  * Handle the ESMTP SIZE extension.
@@ -69,7 +72,14 @@ public class MailSizeEsmtpExtension implements MailParametersHook, EhloExtension
             .build();
     }
 
-    private static String quotaExceededDescription(SMTPSession session) {
+    /**
+     * The reply to the end of the data of an oversized message. LMTP answers it once per recipient.
+     */
+    protected Response quotaExceededReply(SMTPSession session, List<MailAddress> recipients) {
+        return new SMTPResponse(SMTPRetCode.QUOTA_EXCEEDED, quotaExceededDescription(session));
+    }
+
+    protected static String quotaExceededDescription(SMTPSession session) {
         return DSNStatus.getStatus(DSNStatus.PERMANENT, DSNStatus.SYSTEM_MSG_TOO_BIG)
             + " " + session.getConfiguration().errorMessages().oversizedMailMessage();
     }
@@ -149,12 +159,21 @@ public class MailSizeEsmtpExtension implements MailParametersHook, EhloExtension
         // wait for a CRLF.CRLF to be sent by the client.
         if (failed) {
             if (isDataTerminated(line)) {
+                // Read before the downstream handlers reset the transaction
+                List<MailAddress> recipients = session.getAttachment(SMTPSession.RCPT_LIST, State.Transaction)
+                    .map(ImmutableList::copyOf)
+                    .orElse(ImmutableList.of());
                 Response downstream = next.onLine(session, line);
                 if (downstream != null && downstream.isEndSession()) {
                     // Downstream rejected the line (eg. not CRLF terminated): honor the session closure
                     return downstream;
                 }
-                return new SMTPResponse(SMTPRetCode.QUOTA_EXCEEDED, quotaExceededDescription(session));
+                if (downstream != null && downstream.getRetCode().startsWith("5")) {
+                    // Downstream already refused the message permanently (eg. for its size): keep its reply, eg. LMTP
+                    // answering once per recipient
+                    return downstream;
+                }
+                return quotaExceededReply(session, recipients);
             } else {
                 // The discarded lines do not reach the downstream CRLF check
                 return DataCmdHandler.rejectLineNotEndingWithCrlf(session, line).orElse(null);

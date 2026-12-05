@@ -22,14 +22,34 @@ package org.apache.james.protocols.smtp.core.esmtp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
 
+import org.apache.james.protocols.api.Response;
 import org.apache.james.protocols.smtp.SMTPConfiguration;
 import org.apache.james.protocols.smtp.SMTPConfigurationImpl;
+import org.apache.james.protocols.smtp.SMTPResponse;
+import org.apache.james.protocols.smtp.SMTPRetCode;
 import org.apache.james.protocols.smtp.utils.BaseFakeSMTPSession;
 import org.junit.jupiter.api.Test;
 
 class MailSizeEsmtpExtensionTest {
     private static final long FOUR_GIB = 4L * 1024 * 1024 * 1024;
+
+    private static BaseFakeSMTPSession failedSession() {
+        BaseFakeSMTPSession session = new BaseFakeSMTPSession() {
+            @Override
+            public SMTPConfiguration getConfiguration() {
+                return new SMTPConfigurationImpl();
+            }
+
+            @Override
+            public <T> Optional<T> getAttachment(AttachmentKey<T> key, State state) {
+                return Optional.empty();
+            }
+        };
+        session.setMessageFailed(true);
+        return session;
+    }
 
     @Test
     void theMessageSizeShouldNotWrapAroundPastTwoGiB() {
@@ -51,5 +71,25 @@ class MailSizeEsmtpExtensionTest {
 
         assertThat(session.messageFailed()).isTrue();
         assertThat(session.currentMessageSize()).isEqualTo(FOUR_GIB + 6);
+    }
+
+    @Test
+    void thePermanentRefusalOfTheDownstreamHandlerShouldBeKept() {
+        BaseFakeSMTPSession session = failedSession();
+        Response downstream = new SMTPResponse(SMTPRetCode.QUOTA_EXCEEDED, "5.3.4 one reply per recipient");
+
+        Response response = new MailSizeEsmtpExtension().onLine(session, ".\r\n".getBytes(StandardCharsets.US_ASCII), (s, line) -> downstream);
+
+        assertThat(response).isSameAs(downstream);
+    }
+
+    @Test
+    void aTemporaryFailureOfTheDownstreamHandlerShouldBeAnsweredAsOversized() {
+        BaseFakeSMTPSession session = failedSession();
+        Response downstream = new SMTPResponse(SMTPRetCode.LOCAL_ERROR, "4.0.0 temporary failure");
+
+        Response response = new MailSizeEsmtpExtension().onLine(session, ".\r\n".getBytes(StandardCharsets.US_ASCII), (s, line) -> downstream);
+
+        assertThat(response.getRetCode()).isEqualTo(SMTPRetCode.QUOTA_EXCEEDED);
     }
 }
