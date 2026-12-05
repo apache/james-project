@@ -121,6 +121,10 @@ import com.google.common.collect.ImmutableMap;
  * AUTH command. Default is not to issue the AUTH command.
  * <li><b>gatewayPassword</b> (required if <code>gatewayUsername</code>) is set - a String representing the password to be used
  * to authenticate the user using the AUTH command.
+ * <li><b>skipLocalInterfaceAddresses</b> (optional) - a Boolean (true/false). Without gateway, MX hosts resolving to an
+ * address bound to a local interface are skipped as the mail would loop back to this server. Default is true. Set it to
+ * false when another MTA listens on port 25 of a local, non loopback, address. Loopback and wildcard addresses are always
+ * skipped, whatever this setting.</li>
  * <li><b>heloName</b> (optional) - a String containing the name used in the SMTP HELO and EHLO commands. Default is the default domain,
  * which is typically <code>localhost</code>.</li>
  * <li><b>mail.*</b> (optional) - Any property beginning with <code>mail.</code> described in the Javadoc for package
