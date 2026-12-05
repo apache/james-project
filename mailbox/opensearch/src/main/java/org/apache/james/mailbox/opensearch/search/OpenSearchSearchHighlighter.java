@@ -38,6 +38,7 @@ import org.apache.james.mailbox.store.StoreMailboxManager;
 import org.opensearch.client.opensearch.core.search.Hit;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.google.common.collect.ImmutableList;
 
 import reactor.core.publisher.Flux;
 
@@ -71,11 +72,33 @@ public class OpenSearchSearchHighlighter implements SearchHighlighter {
 
         return storeMailboxManager.getInMailboxIds(expression, session)
             .collectList()
-            .flatMapMany(mailboxIds -> highlightSearch(mailboxIds, expression.getSearchQuery(), messageIds.size()));
+            .flatMapMany(mailboxIds -> {
+                if (mailboxIds.isEmpty()) {
+                    return Flux.empty();
+                }
+                return highlightSearch(mailboxIds, restrictToMessageIds(expression.getSearchQuery(), messageIds));
+            })
+            .filter(searchSnippet -> messageIds.contains(searchSnippet.messageId()))
+            // A message in several mailboxes yields one hit per mailbox
+            .distinct(SearchSnippet::messageId);
     }
 
-    private Flux<SearchSnippet> highlightSearch(List<MailboxId> mailboxIds, SearchQuery query, int limit) {
-        return openSearchSearcher.search(mailboxIds, query, Optional.of(limit), SNIPPET_FIELDS, OpenSearchSearcher.SEARCH_HIGHLIGHT)
+    private SearchQuery restrictToMessageIds(SearchQuery query, List<MessageId> messageIds) {
+        SearchQuery.Criterion messageIdsCriterion = new SearchQuery.ConjunctionCriterion(SearchQuery.Conjunction.OR,
+            messageIds.stream()
+                .map(SearchQuery::hasMessageId)
+                .collect(ImmutableList.toImmutableList()));
+        return SearchQuery.builder()
+            .andCriteria(query.getCriteria())
+            .andCriteria(messageIdsCriterion)
+            .sorts(query.getSorts())
+            .addRecentMessageUids(query.getRecentMessageUids())
+            .build();
+    }
+
+    private Flux<SearchSnippet> highlightSearch(List<MailboxId> mailboxIds, SearchQuery query) {
+        // No limit: the query is restricted to the requested messages, which can each yield several hits
+        return openSearchSearcher.search(mailboxIds, query, Optional.empty(), SNIPPET_FIELDS, OpenSearchSearcher.SEARCH_HIGHLIGHT)
             .map(this::buildSearchSnippet);
     }
 
