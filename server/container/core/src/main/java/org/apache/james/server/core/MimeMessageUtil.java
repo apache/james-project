@@ -299,8 +299,8 @@ public class MimeMessageUtil {
     }
 
     /**
-     * Reads the header block as it will be transmitted and stored: the raw bytes received as long as the message is
-     * not modified. A CR is only allowed as part of a CRLF (RFC 5322 section 2.2).
+     * Reads the header block as it will be transmitted and stored: as received while the headers are not modified,
+     * even once the message is parsed. A CR is only allowed as part of a CRLF (RFC 5322 section 2.2).
      *
      * Jakarta Mail ends a header line at a bare CR while mime4j does not: such a header block can be read differently
      * by the checks and by the recipients.
@@ -331,10 +331,12 @@ public class MimeMessageUtil {
         }
     }
 
-    private static InputStream rawHeaderStream(MimeMessage message) throws MessagingException {
-        if (message instanceof MimeMessageWrapper wrapper) {
-            return wrapper.getMessageInputStream();
+    private static InputStream rawHeaderStream(MimeMessage message) throws MessagingException, IOException {
+        if (message instanceof MimeMessageWrapper wrapper && wrapper.source != null && !wrapper.isHeaderModified()) {
+            // Headers as received, even once the message is parsed: Jakarta Mail splits the header lines at bare CRs
+            return wrapper.source.getInputStream();
         }
+        // Modified headers are written as Jakarta Mail reads them
         return new InternetHeadersInputStream(message.getAllHeaderLines());
     }
 
