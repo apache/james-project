@@ -33,12 +33,12 @@ import scala.util.Try
 
 class EmailSubmissionSetSerializer @Inject()(messageIdFactory: MessageId.Factory) {
   private implicit val mapCreationRequestByEmailSubmissionCreationId: Reads[Map[EmailSubmissionCreationId, JsObject]] =
-    Reads.mapReads[EmailSubmissionCreationId, JsObject] {string => refineV[IdConstraint](string)
+    accumulatingMapReads[EmailSubmissionCreationId, JsObject] {string => refineV[IdConstraint](string)
       .fold(e => JsError(s"email submission creationId needs to match id contraints: $e"),
         id => JsSuccess(EmailSubmissionCreationId(id))) }
 
   private implicit val onSuccessUpdatesReads: Reads[Map[IdOrCreationReference, JsObject]] =
-    Reads.mapReads[IdOrCreationReference, JsObject] { string => IdOrCreationReference.validate(string)
+    accumulatingMapReads[IdOrCreationReference, JsObject] { string => IdOrCreationReference.validate(string)
       .fold(e => JsError(s"email submission creationId needs to match id contraints: ${e.getMessage}"), JsSuccess(_)) }
 
   private implicit val messageIdReads: Reads[MessageId] = {
@@ -55,7 +55,7 @@ class EmailSubmissionSetSerializer @Inject()(messageIdFactory: MessageId.Factory
     case _ => JsError("email submission id needs to be represented by a JsString")
   }
   private implicit val emailSubmissionUpdatesMapReads: Reads[Map[UnparsedEmailSubmissionId, JsObject]] =
-    Reads.mapReads[UnparsedEmailSubmissionId, JsObject] {string => refineV[IdConstraint](string)
+    accumulatingMapReads[UnparsedEmailSubmissionId, JsObject] {string => refineV[IdConstraint](string)
       .fold(e => JsError(s"email submission id needs to match id constraints: $e"),
         id => JsSuccess(UnparsedEmailSubmissionId(id))) }
 
@@ -66,7 +66,7 @@ class EmailSubmissionSetSerializer @Inject()(messageIdFactory: MessageId.Factory
   }
 
   private implicit val emailUpdatesMapReads: Reads[Map[UnparsedMessageId, JsObject]] =
-    Reads.mapReads[UnparsedMessageId, JsObject] {string => refineV[IdConstraint](string)
+    accumulatingMapReads[UnparsedMessageId, JsObject] {string => refineV[IdConstraint](string)
       .fold(e => JsError(s"messageId needs to match id contraints: $e"),
         id => JsSuccess(UnparsedMessageId(id))) }
   private implicit val unparsedMessageIdReads: Reads[UnparsedMessageId] = {
@@ -92,7 +92,7 @@ class EmailSubmissionSetSerializer @Inject()(messageIdFactory: MessageId.Factory
   }
 
   private implicit val parametersReads: Reads[Map[ParameterName, Option[ParameterValue]]] =
-    Reads.mapReads[ParameterName, Option[ParameterValue]](k => JsSuccess(ParameterName(k)))(parameterValueOptionReads)
+    accumulatingMapReads[ParameterName, Option[ParameterValue]](k => JsSuccess(ParameterName(k)))(parameterValueOptionReads)
 
   private implicit val emailSubmissionAddressReads: Reads[EmailSubmissionAddress] = {
     Json.reads[EmailSubmissionAddress]

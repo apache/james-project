@@ -24,7 +24,7 @@ import org.apache.james.jmap.mail.EmailCreationRequest
 import org.apache.james.mailbox.model.{TestId, TestMessageId}
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
-import play.api.libs.json.{JsResult, Json}
+import play.api.libs.json.{JsError, JsResult, Json}
 
 object EmailSetSerializerTest {
   val SERIALIZER: EmailSetSerializer = new EmailSetSerializer(new TestMessageId.Factory, new TestId.Factory)
@@ -33,6 +33,17 @@ object EmailSetSerializerTest {
 class EmailSetSerializerTest extends AnyWordSpec with Matchers {
 
   "Deserialize EmailSetRequest" should {
+    "report every invalid keyword in a time proportional to their count" in {
+      val count = 100000
+      val start = System.nanoTime()
+
+      val result = SERIALIZER.deserializeCreationRequest(Json.parse(
+        s"""{"keywords": {${(0 until count).map(i => "\"k" + i + "\": false").mkString(",")}}}"""))
+
+      java.time.Duration.ofNanos(System.nanoTime() - start).toSeconds should be < 5L
+      result.asInstanceOf[JsError].errors.count(_._1.toString.startsWith("/keywords/")) should be(count)
+    }
+
     "Request should be success" in {
       val jsResult: JsResult[EmailCreationRequest] = SERIALIZER.deserializeCreationRequest(
         Json.parse(

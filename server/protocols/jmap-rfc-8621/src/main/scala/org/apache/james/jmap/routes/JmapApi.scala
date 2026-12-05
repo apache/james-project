@@ -25,6 +25,7 @@ import org.apache.james.jmap.core.{CapabilityFactory, ErrorCode, Invocation, Jma
 import org.apache.james.jmap.method.{DeferredCreationReferences, IdArguments, InvocationWithContext, Method}
 import org.apache.james.mailbox.MailboxSession
 import org.slf4j.{Logger, LoggerFactory}
+import play.api.libs.json.{JsArray, JsObject}
 import reactor.core.publisher.Flux
 import reactor.core.scala.publisher.{SFlux, SMono}
 
@@ -135,9 +136,30 @@ class JMAPApi (methods: Set[Method], defaultCapabilities: Set[CapabilityIdentifi
     methodsByName.get(invocation.invocation.methodName)
       .map(method => validateCapabilities(capabilities, method.requiredCapabilities)
         .fold(e => SFlux.just(InvocationWithContext(Invocation.error(ErrorCode.UnknownMethod, e.description, invocation.invocation.methodCallId), invocation.processingContext)),
-          _ => SFlux.fromPublisher(method.process(capabilities, invocation, mailboxSession))))
+          _ => validateSetObjectCount(invocation.invocation)
+            .fold(e => SFlux.just(InvocationWithContext(Invocation.error(ErrorCode.RequestTooLarge, e, invocation.invocation.methodCallId), invocation.processingContext)),
+              _ => SFlux.fromPublisher(method.process(capabilities, invocation, mailboxSession)))))
       .getOrElse(SFlux.just(InvocationWithContext(Invocation.error(ErrorCode.UnknownMethod, invocation.invocation.methodCallId), invocation.processingContext)))
       .onErrorResume(throwable => SMono.just(InvocationWithContext(Invocation.error(ErrorCode.ServerFail, throwable.getMessage, invocation.invocation.methodCallId), invocation.processingContext)))
+
+  // Counted before the arguments are read, so that the entries of an oversized /set or /copy call are not validated one by one
+  private def validateSetObjectCount(invocation: Invocation): Either[String, Unit] = {
+    val methodName = invocation.methodName.value.value
+    if (methodName.endsWith("/set") || methodName.endsWith("/copy")) {
+      val arguments = invocation.arguments.value
+      // blobIds: the blobs to copy of Blob/copy
+      val count = Seq("create", "update").flatMap(property => (arguments \ property).asOpt[JsObject]).map(_.value.size).sum +
+        Seq("destroy", "blobIds").flatMap(property => (arguments \ property).asOpt[JsArray]).map(_.value.size).sum
+      val maximum = configuration.maxObjectsInSet.value.value
+      if (count > maximum) {
+        Left(s"Too many items in a set request. Got $count items instead of maximum $maximum.")
+      } else {
+        Right((): Unit)
+      }
+    } else {
+      Right((): Unit)
+    }
+  }
 
   private def validateCapabilities(capabilities: Set[CapabilityIdentifier], requiredCapabilities: Set[CapabilityIdentifier]): Either[MissingCapabilityException, Unit] = {
     val missingCapabilities = (requiredCapabilities -- capabilities) ++ configuration.disabledCapabilities.intersect(capabilities)
