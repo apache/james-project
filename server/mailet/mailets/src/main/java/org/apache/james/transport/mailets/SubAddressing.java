@@ -32,6 +32,7 @@ import jakarta.mail.MessagingException;
 
 import org.apache.james.core.MailAddress;
 import org.apache.james.core.Username;
+import org.apache.james.mailbox.DefaultMailboxes;
 import org.apache.james.mailbox.MailboxManager;
 import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.MessageManager;
@@ -58,12 +59,14 @@ import com.google.common.collect.ImmutableList;
 /**
  * SubAddressing positions a storage directive for the folder this email will be delivered in if the following criteria are met:
  * - the sender has requested the storage directive by sending the mail to <strong>`recipient+folder@domain`</strong> instead of just `recipient@domain` ;
- * - the folder <strong>exists</strong> and the recipient has <strong>allowed</strong> the sender to send a mail to that specific folder.
+ * - the folder <strong>exists</strong> and the recipient has <strong>allowed</strong> the sender to send a mail to that specific folder ;
+ * - the folder is <strong>not</strong> a Templates folder: a folder whose last hierarchy level is named `Templates` (case insensitive),
+ * at any depth, never receives mails through sub-addressing, whatever its rights.
  *
  * These directives are used by <strong>LocalDelivery</strong> mailet when adding the email to the recipients mailboxes.
  *
  * The storage directive is recognized when a specific character or character sequence is present in the local part of the recipient address. <strong>By default, it is "+"</strong>.
- * If the sender is not allowed to send a mail to the specified folder, then the mail is delivered in the recipient's inbox.
+ * If the sender is not allowed to send a mail to the specified folder, or if that folder is a Templates folder, then the mail is delivered in the recipient's inbox.
  * Likewise, if the storage directive is empty or absent, the mail will simply be delivered in the recipient's inbox.
  * Thus,
  * - a mail sent to `recipient+folder@domain` will be delivered to recipient's folder `folder` if allowed ;
@@ -118,6 +121,12 @@ public class SubAddressing extends GenericMailet {
     }
 
     protected void postIfHasRight(Mail mail, MailAddress recipient, Optional<MailboxPath> targetFolderPath) throws UsersRepositoryException, MailboxException {
+        // Checked apart from the rights, so that extensions overriding hasPostRight keep it
+        if (targetFolderPath.isPresent() && isTemplatesFolder(recipient, targetFolderPath.get())) {
+            LOG.info("{} tried to address {}'s subfolder `{}` but Templates folders cannot be targeted by sub-addressing",
+                mail.getMaybeSender().toString(), recipient, targetFolderPath.get());
+            return;
+        }
         if (hasPostRight(mail, recipient, targetFolderPath)) {
             StorageDirective.builder().targetFolders(ImmutableList.of(targetFolderPath.get().getName())).build()
                 .encodeAsAttributes(usersRepository.getUsername(recipient))
@@ -135,6 +144,11 @@ public class SubAddressing extends GenericMailet {
             LOG.info("{}'s subfolder `{}` was tried to be addressed but it does not exist", recipient, targetFolderPath);
             return false;
         }
+    }
+
+    private boolean isTemplatesFolder(MailAddress recipient, MailboxPath targetFolderPath) throws UsersRepositoryException {
+        char delimiter = mailboxManager.createSystemSession(usersRepository.getUsername(recipient)).getPathDelimiter();
+        return targetFolderPath.getName(delimiter).equalsIgnoreCase(DefaultMailboxes.TEMPLATES);
     }
 
     private MailboxACL retrieveMailboxACL(MailAddress recipient, MailboxPath targetFolderPath) throws MailboxException, UsersRepositoryException {
