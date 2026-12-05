@@ -19,7 +19,12 @@
 
 package org.apache.james.transport.mailets.jsieve;
 
+import java.util.Collection;
+import java.util.List;
+import java.util.stream.Stream;
+
 import jakarta.mail.MessagingException;
+import jakarta.mail.internet.AddressException;
 
 import org.apache.james.core.MailAddress;
 import org.apache.mailet.Attribute;
@@ -31,6 +36,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.github.fge.lambdas.Throwing;
+import com.google.common.collect.ImmutableList;
 
 /**
  * Utility methods helpful for actions.
@@ -39,6 +45,8 @@ public class ActionUtils {
     private static final Logger LOGGER = LoggerFactory.getLogger(ActionUtils.class);
 
     private static final String ATTRIBUTE_PREFIX = ActionUtils.class.getPackage().getName() + ".";
+    public static final AttributeName REDIRECT_HISTORY = AttributeName.of(ATTRIBUTE_PREFIX + "redirectHistory");
+    public static final int MAX_REDIRECT_HOPS = 10;
 
     /**
      * Detect and handle locally looping mail. External loop detection is left
@@ -58,5 +66,47 @@ public class ActionUtils {
                 throw ex;
             }).sneakyThrow());
         aMail.setAttribute(new Attribute(attributeName, AttributeValue.of(thisRecipient.asString())));
+    }
+
+    /**
+     * The redirected copy of a mail is a new mail that goes through the mail processing again: it carries the addresses
+     * it was already redirected from, so that a redirection back to one of them, or a too long chain of redirections,
+     * is refused.
+     *
+     * @return the history to set on the redirected copy
+     */
+    public static Attribute redirectHistory(Mail aMail, ActionContext context, MailAddress target) throws MessagingException {
+        MailAddress thisRecipient = context.getRecipient();
+        List<MailAddress> history = aMail.getAttribute(REDIRECT_HISTORY)
+            .map(attribute -> attribute.getValue().getValue())
+            .filter(Collection.class::isInstance)
+            .stream()
+            .flatMap(values -> ((Collection<?>) values).stream())
+            .filter(AttributeValue.class::isInstance)
+            .map(value -> ((AttributeValue<?>) value).getValue())
+            .filter(String.class::isInstance)
+            .flatMap(address -> parse((String) address))
+            .collect(ImmutableList.toImmutableList());
+
+        if (history.size() >= MAX_REDIRECT_HOPS || history.contains(thisRecipient) || history.contains(target)) {
+            MessagingException ex = new MessagingException("This message is looping! It was already redirected from "
+                + history + ", not redirecting it from " + thisRecipient + " to " + target
+                + ". Message ID: " + aMail.getMessage().getMessageID());
+            LOGGER.warn(ex.getMessage());
+            throw ex;
+        }
+
+        return new Attribute(REDIRECT_HISTORY, AttributeValue.of(ImmutableList.<AttributeValue<?>>builder()
+            .addAll(history.stream().map(address -> AttributeValue.of(address.asString())).toList())
+            .add(AttributeValue.of(thisRecipient.asString()))
+            .build()));
+    }
+
+    private static Stream<MailAddress> parse(String address) {
+        try {
+            return Stream.of(new MailAddress(address));
+        } catch (AddressException e) {
+            return Stream.empty();
+        }
     }
 }
