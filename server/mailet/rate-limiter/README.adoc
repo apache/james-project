@@ -33,6 +33,9 @@ This allows writing rules like:
 Depending on its position and the matcher it is being combined with, those rate limiting rules could be applied to
 submitted emails, received emails or emitted email being relayed to third parties.
 
+An email without sender (`MAIL FROM:<>`) is counted for its authenticated user, if any. Otherwise (bounces, vacation
+replies...) it is not rate limited.
+
 Here are supported configuration parameters:
 
  - *keyPrefix*: An optional key prefix to apply to rate limiting. Choose distinct values if you specify

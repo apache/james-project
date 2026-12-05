@@ -21,7 +21,6 @@ package org.apache.james.mailbox.opensearch.query;
 
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 
 import jakarta.inject.Inject;
 
@@ -30,6 +29,7 @@ import org.apache.james.mailbox.model.SearchQuery;
 import org.apache.james.mailbox.opensearch.json.JsonMessageConstants;
 import org.opensearch.client.opensearch._types.FieldValue;
 import org.opensearch.client.opensearch._types.query_dsl.BoolQuery;
+import org.opensearch.client.opensearch._types.query_dsl.MatchNoneQuery;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch._types.query_dsl.TermsQuery;
 import org.opensearch.client.opensearch._types.query_dsl.TermsQueryField;
@@ -48,7 +48,7 @@ public class QueryConverter {
         BoolQuery.Builder boolQueryBuilder = new BoolQuery.Builder()
             .must(generateQueryBuilder(query));
 
-        mailboxesQuery(mailboxIds).map(boolQueryBuilder::filter);
+        boolQueryBuilder.filter(mailboxesQuery(mailboxIds));
         return boolQueryBuilder.build().toQuery();
     }
 
@@ -63,21 +63,22 @@ public class QueryConverter {
         }
     }
 
-    private Optional<Query> mailboxesQuery(Collection<MailboxId> mailboxIds) {
+    private Query mailboxesQuery(Collection<MailboxId> mailboxIds) {
         if (mailboxIds.isEmpty()) {
-            return Optional.empty();
+            // No mailbox to search in: match nothing rather than every mailbox
+            return new MatchNoneQuery.Builder().build().toQuery();
         }
         ImmutableList<FieldValue> ids = mailboxIds.stream()
             .map(MailboxId::serialize)
             .map(id -> new FieldValue.Builder().stringValue(id).build())
             .collect(ImmutableList.toImmutableList());
-        return Optional.of(new TermsQuery.Builder()
+        return new TermsQuery.Builder()
             .field(JsonMessageConstants.MAILBOX_ID)
             .terms(new TermsQueryField.Builder()
                 .value(ids)
                 .build())
             .build()
-            .toQuery());
+            .toQuery();
     }
 
 }

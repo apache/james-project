@@ -45,6 +45,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers
 import org.hamcrest.Matchers.{containsString, equalTo}
 import org.junit.jupiter.api.{BeforeEach, Test}
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 object DownloadContract {
   case class TestContext(bobUsername: Username, bobAccountId: String,
@@ -454,6 +456,69 @@ trait DownloadContract {
       .header("Content-Security-Policy", "sandbox")
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = Array(",text/html", "text/plain,text/html", "text/plain, text/html;charset=utf-8", "application/rss+xml"))
+  def downloadShouldNotRenderInlineTypesNotKnownToBePassive(contentType: String, server: GuiceJamesServer): Unit = {
+    val path = MailboxPath.inbox(bobUsername)
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(path)
+    val messageId: MessageId = server.getProbe(classOf[MailboxProbeImpl])
+      .appendMessage(bobUsername.asString, path, AppendCommand.from(
+        ClassLoaderUtils.getSystemResourceAsSharedStream("eml/multipart_simple.eml")))
+      .getMessageId
+
+    `given`
+      .basePath("")
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .queryParam("type", contentType)
+    .when
+      .get(s"/download/$bobAccountId/${messageId.serialize()}_3")
+    .`then`
+      .statusCode(SC_OK)
+      .header("Content-Disposition", "attachment")
+  }
+
+  @Test
+  def downloadShouldRenderInlinePassiveTypesWithACommaInAQuotedParameter(server: GuiceJamesServer): Unit = {
+    val path = MailboxPath.inbox(bobUsername)
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(path)
+    val messageId: MessageId = server.getProbe(classOf[MailboxProbeImpl])
+      .appendMessage(bobUsername.asString, path, AppendCommand.from(
+        ClassLoaderUtils.getSystemResourceAsSharedStream("eml/multipart_simple.eml")))
+      .getMessageId
+
+    val contentDisposition = `given`
+      .basePath("")
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .queryParam("type", "application/pdf; name=\"Scan 1,2.pdf\"")
+    .when
+      .get(s"/download/$bobAccountId/${messageId.serialize()}_3")
+    .`then`
+      .statusCode(SC_OK)
+      .extract()
+      .header("Content-Disposition")
+
+    assertThat(contentDisposition).isNullOrEmpty()
+  }
+
+  @Test
+  def downloadShouldNotFailWhenTypeIsOnlySemicolons(server: GuiceJamesServer): Unit = {
+    val path = MailboxPath.inbox(bobUsername)
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(path)
+    val messageId: MessageId = server.getProbe(classOf[MailboxProbeImpl])
+      .appendMessage(bobUsername.asString, path, AppendCommand.from(
+        ClassLoaderUtils.getSystemResourceAsSharedStream("eml/multipart_simple.eml")))
+      .getMessageId
+
+    `given`
+      .basePath("")
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .queryParam("type", ";")
+    .when
+      .get(s"/download/$bobAccountId/${messageId.serialize()}_3")
+    .`then`
+      .statusCode(SC_OK)
+  }
+
   @Test
   def downloadShouldSandboxInlineContent(server: GuiceJamesServer): Unit = {
     val path = MailboxPath.inbox(bobUsername)
@@ -493,6 +558,49 @@ trait DownloadContract {
     .`then`
       .statusCode(SC_OK)
       .header("Content-Disposition", containsString("filename=\"gabouzomeuh.txt\""))
+  }
+
+  @Test
+  def downloadShouldEscapeQuotesAndBackslashesInTheFileName(server: GuiceJamesServer): Unit = {
+    val path = MailboxPath.inbox(bobUsername)
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(path)
+    val messageId: MessageId = server.getProbe(classOf[MailboxProbeImpl])
+      .appendMessage(bobUsername.asString, path, AppendCommand.from(
+        ClassLoaderUtils.getSystemResourceAsSharedStream("eml/multipart_simple.eml")))
+      .getMessageId
+
+    val contentDisposition = `given`
+      .basePath("")
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .queryParam("name", "x\"; filename*=UTF-8''evil\\.html")
+    .when
+      .get(s"/download/$bobAccountId/${messageId.serialize()}_3")
+    .`then`
+      .statusCode(SC_OK)
+      .extract()
+      .header("Content-Disposition")
+
+    assertThat(contentDisposition).isEqualTo("attachment; filename=\"x\\\"; filename*=UTF-8''evil\\\\.html\"")
+  }
+
+  @Test
+  def downloadShouldPercentEncodeNonAsciiFileNames(server: GuiceJamesServer): Unit = {
+    val path = MailboxPath.inbox(bobUsername)
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(path)
+    val messageId: MessageId = server.getProbe(classOf[MailboxProbeImpl])
+      .appendMessage(bobUsername.asString, path, AppendCommand.from(
+        ClassLoaderUtils.getSystemResourceAsSharedStream("eml/multipart_simple.eml")))
+      .getMessageId
+
+    `given`
+      .basePath("")
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .queryParam("name", "été.txt")
+    .when
+      .get(s"/download/$bobAccountId/${messageId.serialize()}_3")
+    .`then`
+      .statusCode(SC_OK)
+      .header("Content-Disposition", "attachment; filename=\"ete.txt\"; filename*=UTF-8''%C3%A9t%C3%A9.txt")
   }
 
   @Test

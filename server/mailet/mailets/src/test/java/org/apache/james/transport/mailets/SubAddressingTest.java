@@ -227,6 +227,45 @@ public class SubAddressingTest {
             .contains(Pair.of(recipient, TARGET));
     }
 
+    @Test
+    void shouldNotAddStorageDirectiveWhenTargetIsTheTemplatesFolder() throws Exception {
+        targetMailboxId = mailboxManager.createMailbox(
+            MailboxPath.forUser(recipientUsername, "Templates"), recipientSession).get();
+        givePostRightForKey(MailboxACL.ANYONE_KEY);
+
+        Mail mail = mailBuilder("templates").sender(SENDER1).build();
+        testee.service(mail);
+
+        assertThat(mail.attributes().map(this::unbox)).isEmpty();
+    }
+
+    @Test
+    void shouldNotAddStorageDirectiveWhenTargetIsANestedTemplatesFolder() throws Exception {
+        mailboxManager.createMailbox(MailboxPath.forUser(recipientUsername, "a"), recipientSession);
+        targetMailboxId = mailboxManager.createMailbox(
+            MailboxPath.forUser(recipientUsername, "a" + recipientSession.getPathDelimiter() + "Templates"), recipientSession).get();
+        givePostRightForKey(MailboxACL.ANYONE_KEY);
+
+        Mail mail = mailBuilder("a" + recipientSession.getPathDelimiter() + "Templates").sender(SENDER1).build();
+        testee.service(mail);
+
+        assertThat(mail.attributes().map(this::unbox)).isEmpty();
+    }
+
+    @Test
+    void shouldAddStorageDirectiveWhenTargetOnlyStartsWithTemplates() throws Exception {
+        targetMailboxId = mailboxManager.createMailbox(
+            MailboxPath.forUser(recipientUsername, "Templatesx"), recipientSession).get();
+        givePostRightForKey(MailboxACL.ANYONE_KEY);
+
+        Mail mail = mailBuilder("Templatesx").sender(SENDER1).build();
+        testee.service(mail);
+
+        AttributeName recipient = AttributeName.of("DeliveryPaths_recipient@localhost");
+        assertThat(mail.attributes().map(this::unbox))
+            .containsOnly(Pair.of(recipient, "Templatesx"));
+    }
+
     private FakeMail.Builder mailBuilder(String targetFolder) throws MessagingException {
         return FakeMail.builder()
             .name("name")

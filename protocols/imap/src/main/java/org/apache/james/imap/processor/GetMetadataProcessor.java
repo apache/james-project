@@ -122,14 +122,14 @@ public class GetMetadataProcessor extends AbstractMailboxProcessor<GetMetadataRe
 
     private void respond(ImapRequest request, Responder responder, String mailboxName,
                          List<MailboxAnnotation> mailboxAnnotations, Optional<Integer> maxsize, Optional<Integer> maximumOversizedSize) {
+        List<MailboxAnnotation> returnedAnnotations = filterItemsBySize(mailboxAnnotations, maxsize);
+        // RFC 5464 section 5: a METADATA response carries a non-empty entry list
+        if (!returnedAnnotations.isEmpty()) {
+            responder.respond(new MetadataResponse(mailboxName, returnedAnnotations));
+        }
         if (maximumOversizedSize.isPresent()) {
-            responder.respond(new MetadataResponse(mailboxName, filterItemsBySize(mailboxAnnotations, maxsize)));
             okComplete(request, ResponseCode.longestMetadataEntry(maximumOversizedSize.get()), responder);
         } else {
-            // RFC 5464 section 5: a METADATA response carries a non-empty entry list
-            if (!mailboxAnnotations.isEmpty()) {
-                responder.respond(new MetadataResponse(mailboxName, mailboxAnnotations));
-            }
             okComplete(request, responder);
         }
     }

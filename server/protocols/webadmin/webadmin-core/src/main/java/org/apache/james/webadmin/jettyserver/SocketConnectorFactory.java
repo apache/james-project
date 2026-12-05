@@ -20,6 +20,8 @@
 package org.apache.james.webadmin.jettyserver;
 
 import java.lang.reflect.Field;
+import java.net.InetAddress;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import org.eclipse.jetty.http.UriCompliance;
@@ -52,12 +54,13 @@ public class SocketConnectorFactory {
      * @param usHTTP2 if true use HTTP2 connection, else HTTP1.x
      * @return - a server jetty
      */
-    public static ServerConnector createSocketConnector(Server server, String host, int port, boolean usHTTP2, boolean trustForwardHeaders) {
+    public static ServerConnector createSocketConnector(Server server, String host, int port, boolean usHTTP2, boolean trustForwardHeaders,
+                                                        Set<InetAddress> trustedProxies) {
         Assert.notNull(server, "'server' must not be null");
         Assert.notNull(host, "'host' must not be null");
 
         final AbstractConnectionFactory connectionFactory = usHTTP2 ?
-            createHttp2ConnectionFactory(trustForwardHeaders) : createHttpConnectionFactory(trustForwardHeaders);
+            createHttp2ConnectionFactory(trustForwardHeaders, trustedProxies) : createHttpConnectionFactory(trustForwardHeaders, trustedProxies);
         ServerConnector connector = new ServerConnector(server, connectionFactory);
         initializeConnector(connector, host, port);
         return connector;
@@ -105,7 +108,8 @@ public class SocketConnectorFactory {
                                                               int port,
                                                               SslStores sslStores,
                                                               boolean useHTTP2,
-                                                              boolean trustForwardHeaders) {
+                                                              boolean trustForwardHeaders,
+                                                              Set<InetAddress> trustedProxies) {
         Assert.notNull(server, "'server' must not be null");
         Assert.notNull(host, "'host' must not be null");
         Assert.notNull(sslStores, "'sslStores' must not be null");
@@ -138,7 +142,7 @@ public class SocketConnectorFactory {
             sslContextFactory.setWantClientAuth(true);
         }
 
-        HttpConnectionFactory httpConnectionFactory = createHttpConnectionFactory(trustForwardHeaders);
+        HttpConnectionFactory httpConnectionFactory = createHttpConnectionFactory(trustForwardHeaders, trustedProxies);
 
         ServerConnector connector = new ServerConnector(server, sslContextFactory, httpConnectionFactory);
         initializeConnector(connector, host, port);
@@ -152,23 +156,27 @@ public class SocketConnectorFactory {
         connector.setPort(port);
     }
 
-    private static HttpConnectionFactory createHttpConnectionFactory(boolean trustForwardHeaders) {
+    private static void addForwardedRequestCustomizer(HttpConfiguration httpConfig, boolean trustForwardHeaders, Set<InetAddress> trustedProxies) {
+        if (trustForwardHeaders) {
+            httpConfig.addCustomizer(new ForwardedRequestCustomizer());
+        } else if (!trustedProxies.isEmpty()) {
+            httpConfig.addCustomizer(new TrustedProxiesForwardedRequestCustomizer(trustedProxies));
+        }
+    }
+
+    private static HttpConnectionFactory createHttpConnectionFactory(boolean trustForwardHeaders, Set<InetAddress> trustedProxies) {
         HttpConfiguration httpConfig = new HttpConfiguration();
         httpConfig.setUriCompliance(UriCompliance.UNSAFE);
         httpConfig.setSecureScheme("https");
-        if (trustForwardHeaders) {
-            httpConfig.addCustomizer(new ForwardedRequestCustomizer());
-        }
+        addForwardedRequestCustomizer(httpConfig, trustForwardHeaders, trustedProxies);
         return new HttpConnectionFactory(httpConfig);
     }
 
-    private static HTTP2ServerConnectionFactory createHttp2ConnectionFactory(boolean trustForwardHeaders) {
+    private static HTTP2ServerConnectionFactory createHttp2ConnectionFactory(boolean trustForwardHeaders, Set<InetAddress> trustedProxies) {
         HttpConfiguration httpConfig = new HttpConfiguration();
         httpConfig.setUriCompliance(UriCompliance.UNSAFE);
         httpConfig.setSecureScheme("https");
-        if (trustForwardHeaders) {
-            httpConfig.addCustomizer(new ForwardedRequestCustomizer());
-        }
+        addForwardedRequestCustomizer(httpConfig, trustForwardHeaders, trustedProxies);
         return new HTTP2ServerConnectionFactory(httpConfig);
     }
 }

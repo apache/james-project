@@ -48,8 +48,8 @@ public class POP3ServerFactory extends AbstractServerFactory {
         static Pop3SaslMechanismLoader defaultLoader() {
             ImmutableList<SaslMechanismFactory> defaultFactories = ImmutableList.of(
                 new PlainSaslMechanismFactory(),
-                new OauthBearerSaslMechanismFactory(),
-                new XOauth2SaslMechanismFactory());
+                new OauthBearerSaslMechanismFactory(true),
+                new XOauth2SaslMechanismFactory(true));
             return configuration -> loadBuiltInMechanisms(defaultFactories, configuration);
         }
 

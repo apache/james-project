@@ -222,3 +222,23 @@ S: m17 NO \[METADATA NOPRIVATE\] SETMETADATA failed. Server annotations are not 
 
 C: m18 SETMETADATA "" (/shared/comment "server")
 S: m18 NO SETMETADATA failed. Server annotations are not supported.
+
+# RFC 5464 section 5: no METADATA response when MAXSIZE omits every entry
+C: m19 GETMETADATA "mailboxTest" (MAXSIZE 1) (/private/comment)
+S: m19 OK \[METADATA LONGENTRIES 12\] GETMETADATA completed.
+
+# DEPTH 1 only returns the children of the entry they descend from, each entry once
+C: m20 SETMETADATA mailboxTest (/private/comment/user/name "grandchild")
+S: m20 OK SETMETADATA completed.
+
+C: m21 GETMETADATA "mailboxTest" (DEPTH 1) (/private /shared/vendor/token)
+S: \* METADATA "mailboxTest" \(\/private\/comment "quoted entry"\)
+S: m21 OK GETMETADATA completed.
+
+C: m22 GETMETADATA "mailboxTest" (DEPTH 1) (/private /private/comment)
+S: \* METADATA "mailboxTest" \(\/private\/comment "quoted entry"\)
+S: m22 OK GETMETADATA completed.
+
+C: m23 GETMETADATA "mailboxTest" (DEPTH infinity) (/private /private/comment)
+S: \* METADATA "mailboxTest" \((\/private\/comment "quoted entry" \/private\/comment\/user\/name "grandchild"|\/private\/comment\/user\/name "grandchild" \/private\/comment "quoted entry")\)
+S: m23 OK GETMETADATA completed.

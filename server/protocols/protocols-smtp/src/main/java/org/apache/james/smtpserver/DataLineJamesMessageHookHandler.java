@@ -120,7 +120,10 @@ public class DataLineJamesMessageHookHandler implements DataLineFilter, Extensib
                     } catch (MessagingException e) {
                         // TODO probably return a temporary problem
                         LOGGER.info("Unexpected error handling DATA stream", e);
-                        return new SMTPResponse(SMTPRetCode.LOCAL_ERROR, "Unexpected error handling DATA stream.");
+                        Response response = transactionFailed(session, new SMTPResponse(SMTPRetCode.LOCAL_ERROR, "Unexpected error handling DATA stream."));
+                        session.resetState();
+                        session.popLineHandler();
+                        return response;
                     } finally {
                         LifecycleUtil.dispose(mmiss);
                         LifecycleUtil.dispose(mail);
@@ -169,36 +172,17 @@ public class DataLineJamesMessageHookHandler implements DataLineFilter, Extensib
             .build();
     }
 
+    /**
+     * The reply to give when the transaction fails before the message hooks run. LMTP answers it once per recipient.
+     */
+    protected Response transactionFailed(SMTPSession session, SMTPResponse response) {
+        return response;
+    }
+
     protected Response processExtensions(SMTPSession session, Mail mail, MimeMessageInputStreamSource mmiss) {
         if (mail != null && messageHandlers != null) {
             try {
-                OutputStream out;
-                out = mmiss.getWritableOutputStream();
-                for (MessageHook rawHandler : mHandlers) {
-                    LOGGER.debug("executing james message handler {}", rawHandler);
-                    long start = System.currentTimeMillis();
-
-                    HookResult hRes = rawHandler.onMessage(session, new MailToMailEnvelopeWrapper(mail, out));
-                    long executionTime = System.currentTimeMillis() - start;
-
-                    if (rHooks != null) {
-                        for (HookResultHook rHook : rHooks) {
-                            LOGGER.debug("executing hook {}", rHook);
-                            hRes = rHook.onHookResult(session, hRes, executionTime, rawHandler);
-                        }
-                    }
-
-                    SMTPResponse response = AbstractHookableCmdHandler.calcDefaultSMTPResponse(hRes);
-
-                    // if the response is received, stop processing of command
-                    // handlers
-                    if (response != null) {
-                        return response;
-                    }
-                }
-
-                return executeJamesMessageHooks(session, mail);
-
+                return executeMessageHooks(session, mail, mmiss);
             } finally {
                 // Dispose the mail object and remove it\
                 LifecycleUtil.dispose(mail);
@@ -208,6 +192,39 @@ public class DataLineJamesMessageHookHandler implements DataLineFilter, Extensib
             }
         }
         return null;
+    }
+
+    /**
+     * Runs the {@link MessageHook}s then the {@link JamesMessageHook}s and returns the first response they give, if any.
+     */
+    protected SMTPResponse executeMessageHooks(SMTPSession session, Mail mail, MimeMessageInputStreamSource mmiss) {
+        if (mHandlers != null) {
+            OutputStream out = mmiss.getWritableOutputStream();
+            for (MessageHook rawHandler : mHandlers) {
+                LOGGER.debug("executing james message handler {}", rawHandler);
+                long start = System.currentTimeMillis();
+
+                HookResult hRes = rawHandler.onMessage(session, new MailToMailEnvelopeWrapper(mail, out));
+                long executionTime = System.currentTimeMillis() - start;
+
+                if (rHooks != null) {
+                    for (HookResultHook rHook : rHooks) {
+                        LOGGER.debug("executing hook {}", rHook);
+                        hRes = rHook.onHookResult(session, hRes, executionTime, rawHandler);
+                    }
+                }
+
+                SMTPResponse response = AbstractHookableCmdHandler.calcDefaultSMTPResponse(hRes);
+
+                // if the response is received, stop processing of command
+                // handlers
+                if (response != null) {
+                    return response;
+                }
+            }
+        }
+
+        return executeJamesMessageHooks(session, mail);
     }
 
     protected SMTPResponse executeJamesMessageHooks(SMTPSession session, Mail mail) {

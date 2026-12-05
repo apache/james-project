@@ -30,7 +30,8 @@ import org.apache.james.jmap.mail.{InvalidPatchException, InvalidPropertyExcepti
 import org.apache.james.jmap.method.MailboxSetUpdatePerformer.{MailboxUpdateFailure, MailboxUpdateResult, MailboxUpdateResults, MailboxUpdateSuccess}
 import org.apache.james.jmap.routes.ProcessingContext
 import org.apache.james.mailbox.MailboxManager.{MailboxSearchFetchType, RenameOption}
-import org.apache.james.mailbox.exception.{DifferentDomainException, InsufficientRightsException, MailboxExistsException, MailboxNameException, MailboxNotFoundException}
+import org.apache.james.mailbox.MailboxSession.isPrimaryAccount
+import org.apache.james.mailbox.exception.{DifferentDomainException, InsufficientRightsException, MailboxExistsException, MailboxNameException, MailboxNotFoundException, OverQuotaException}
 import org.apache.james.mailbox.model.search.{MailboxQuery, PrefixedWildcard}
 import org.apache.james.mailbox.model.{MailboxACL, MailboxId, MailboxPath}
 import org.apache.james.mailbox.{MailboxManager, MailboxSession, MessageManager, Role, SubscriptionManager}
@@ -64,6 +65,9 @@ object MailboxSetUpdatePerformer {
       case e: MailboxNotFoundException =>
         LOGGER.info("Mailbox/set update failed: {}", e.getMessage)
         SetError.notFound(SetErrorDescription(e.getMessage))
+      case e: OverQuotaException =>
+        LOGGER.info("Mailbox/set update failed because of the destination quota: {}", e.getMessage)
+        SetError.overQuota(SetErrorDescription(e.getMessage))
       case e: MailboxNameException =>
         LOGGER.info("Invalid mailbox name: {}", e.getMessage)
         SetError.invalidArguments(SetErrorDescription(e.getMessage), filter(Properties("name", "parentId")))
@@ -143,7 +147,11 @@ class MailboxSetUpdatePerformer @Inject()(serializer: MailboxSerializer,
                             patch: MailboxPatchObject,
                             capabilities: Set[CapabilityIdentifier]): SMono[MailboxUpdateResult] = {
     patch.validate(mailboxIdFactory, serializer, capabilities, mailboxSession)
-      .fold(e => SMono.error(e), validatedPatch => {
+      .fold(e => SMono.error(e), validatedPatch => if (changesRights(validatedPatch) && !isPrimaryAccount(mailboxSession)) {
+        // Like delegation settings, sharing is managed by the account owner only
+        SMono.just[MailboxUpdateResult](MailboxUpdateFailure(unparsedMailboxId,
+          new InsufficientRightsException("A delegated session can not change the rights of a mailbox"), Some(validatedPatch)))
+      } else {
         val supportSharedMailbox: Boolean = capabilities.contains(JAMES_SHARES)
         // An update is a unit: validate the new path before writing anything, and revert the rights changes if the
         // update still fails
@@ -158,6 +166,9 @@ class MailboxSetUpdatePerformer @Inject()(serializer: MailboxSerializer,
             })
       })
   }
+
+  private def changesRights(validatedPatch: ValidatedMailboxPatchObject): Boolean =
+    validatedPatch.rightsReset.isDefined || validatedPatch.rightsPartialUpdates.nonEmpty
 
   private def computeNewMailboxPath(mailboxId: MailboxId,
                                     validatedPatch: ValidatedMailboxPatchObject,
@@ -208,7 +219,7 @@ class MailboxSetUpdatePerformer @Inject()(serializer: MailboxSerializer,
 
   private def revertRights(mailboxId: MailboxId, rightsRevert: Seq[MailboxACL.ACLCommand], mailboxSession: MailboxSession): Unit =
     rightsRevert.foreach(command => try {
-      mailboxManager.applyRightsCommand(mailboxId, command, mailboxSession)
+      mailboxManager.restoreRights(mailboxId, command, mailboxSession)
     } catch {
       case e: Exception => MailboxSetUpdatePerformer.LOGGER.error("Failed to restore the rights of {} for {} after a failed update",
         mailboxId.serialize(), command.getEntryKey.serialize(), e)

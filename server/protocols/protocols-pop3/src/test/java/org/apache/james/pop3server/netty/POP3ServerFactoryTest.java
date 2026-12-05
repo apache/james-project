@@ -69,6 +69,24 @@ class POP3ServerFactoryTest {
     }
 
     @Test
+    void defaultOidcMechanismsShouldRequireTls() throws Exception {
+        BaseHierarchicalConfiguration configuration = new BaseHierarchicalConfiguration();
+        configuration.addProperty("auth.oidc.jwksURL", "https://example.com/jwks");
+        configuration.addProperty("auth.oidc.claim", "email");
+        configuration.addProperty("auth.oidc.oidcConfigurationURL", "https://example.com/.well-known/openid-configuration");
+        configuration.addProperty("auth.oidc.scope", "openid email");
+        configuration.addProperty("auth.oidc.aud", "james");
+
+        ImmutableList<SaslMechanism> mechanisms = POP3ServerFactory.Pop3SaslMechanismLoader.defaultLoader().load(configuration);
+
+        assertThat(mechanisms).hasSize(3)
+            .allSatisfy(mechanism -> {
+                assertThat(mechanism.isAvailableOnTransport(CLEAR_TEXT_TRANSPORT)).isFalse();
+                assertThat(mechanism.isAvailableOnTransport(ENCRYPTED_TRANSPORT)).isTrue();
+            });
+    }
+
+    @Test
     void defaultPlainMechanismShouldHonorRequireSslFalse() throws Exception {
         BaseHierarchicalConfiguration configuration = new BaseHierarchicalConfiguration();
         configuration.addProperty("auth.requireSSL", false);

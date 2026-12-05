@@ -36,6 +36,13 @@ class MailboxAnnotationTest {
     }
 
     @Test
+    void sizeShouldCountUtf8Octets() {
+        MailboxAnnotation mailboxAnnotation = MailboxAnnotation.newInstance(ANNOTATION_KEY, "é".repeat(512) + "中");
+
+        assertThat(mailboxAnnotation.size()).isEqualTo(1027);
+    }
+
+    @Test
     void sizeOfNilAnnotationShouldBeZero() {
         MailboxAnnotation mailboxAnnotation = MailboxAnnotation.nil(ANNOTATION_KEY);
 

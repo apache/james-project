@@ -35,6 +35,7 @@ import org.apache.james.imap.message.MailboxName;
 import org.apache.james.imap.message.request.SetACLRequest;
 import org.apache.james.mailbox.MailboxManager;
 import org.apache.james.mailbox.MailboxSession;
+import org.apache.james.mailbox.exception.DifferentDomainException;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.exception.MailboxNotFoundException;
 import org.apache.james.mailbox.exception.UnsupportedRightException;
@@ -69,6 +70,11 @@ public class SetACLProcessor extends AbstractMailboxProcessor<SetACLRequest> imp
 
     @Override
     protected Mono<Void> processRequestReactive(SetACLRequest request, ImapSession session, Responder responder) {
+        if (isDelegated(session.getMailboxSession())) {
+            // Like delegation settings, sharing is managed by the account owner only
+            no(request, responder, HumanReadableText.DELEGATED_SESSION_CANNOT_CHANGE_ACL);
+            return Mono.empty();
+        }
         MailboxPath requestedPath = pathConverterFactory.forSession(session).buildFullPath(request.getMailboxName().asString());
         return existingMailboxPath(requestedPath, session)
             .flatMap(mailboxPath -> processRequestReactive(request, session, responder, mailboxPath));
@@ -93,9 +99,18 @@ public class SetACLProcessor extends AbstractMailboxProcessor<SetACLRequest> imp
                         error.getUnsupportedRight()))))
             .onErrorResume(MailboxNotFoundException.class,
                 error -> Mono.fromRunnable(() -> no(request, responder, HumanReadableText.MAILBOX_NOT_FOUND)))
+            .onErrorResume(DifferentDomainException.class,
+                error -> Mono.fromRunnable(() -> no(request, responder, differentDomainText(request))))
             .doOnEach(logOnError(MailboxException.class, e -> LOGGER.error("{} failed for mailbox {}", request.getCommand().getName(), mailboxName, e)))
             .onErrorResume(MailboxException.class,
                 error -> Mono.fromRunnable(() -> no(request, responder, HumanReadableText.GENERIC_FAILURE_DURING_PROCESSING)));
+    }
+
+    private HumanReadableText differentDomainText(SetACLRequest request) {
+        if (request.getAclCommand().getEntryKey().getNameType() == MailboxACL.NameType.special) {
+            return HumanReadableText.ONLY_POST_RIGHT_FOR_ANYONE;
+        }
+        return HumanReadableText.NO_CROSS_DOMAIN_RIGHTS;
     }
 
     private Mono<Void> applyRight(MailboxManager mailboxManager,

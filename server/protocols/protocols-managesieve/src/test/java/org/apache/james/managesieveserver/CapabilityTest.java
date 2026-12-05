@@ -74,7 +74,7 @@ class CapabilityTest {
     void shouldNotAnnounceOrAuthPlainOnClearTextWhenSslIsRequired() throws Exception {
         HierarchicalConfiguration<ImmutableNode> configuration = FileConfigurationProvider.getConfig(
             ClassLoader.getSystemResourceAsStream("managesieveserver.xml"));
-        configuration.addProperty("auth.requireSSL", true);
+        configuration.setProperty("auth.requireSSL", true);
         this.testSystem.setUp(configuration);
 
         ManageSieveClient client = new ManageSieveClient();
@@ -90,6 +90,42 @@ class CapabilityTest {
         ManageSieveClient.ServerResponse authenticationResponse = client.readResponse();
         assertThat(authenticationResponse.responseType()).isEqualTo(ManageSieveClient.ResponseType.NO);
         assertThat(authenticationResponse.responseCode()).contains("ENCRYPT-NEEDED");
+    }
+
+    @Test
+    void shouldNotAnnounceOrAuthPlainOnClearTextWhenRequireSslIsNotConfigured() throws Exception {
+        HierarchicalConfiguration<ImmutableNode> configuration = FileConfigurationProvider.getConfig(
+            ClassLoader.getSystemResourceAsStream("managesieveserver.xml"));
+        configuration.clearProperty("auth.requireSSL");
+        this.testSystem.setUp(configuration);
+
+        ManageSieveClient client = new ManageSieveClient();
+        client.connect(this.testSystem.getBindedIP(), this.testSystem.getBindedPort());
+        client.readResponse();
+
+        client.sendCommand("CAPABILITY");
+        ManageSieveClient.ServerResponse capabilityResponse = client.readResponse();
+        assertThat(capabilityResponse.responseLines()).noneMatch(line -> line.startsWith("\"SASL\""));
+
+        client.sendCommand("AUTHENTICATE \"PLAIN\" \"AHVzZXIAcGFzc3dvcmQ=\"");
+        ManageSieveClient.ServerResponse authenticationResponse = client.readResponse();
+        assertThat(authenticationResponse.responseType()).isEqualTo(ManageSieveClient.ResponseType.NO);
+        assertThat(authenticationResponse.responseCode()).contains("ENCRYPT-NEEDED");
+    }
+
+    @Test
+    void shouldCloseIdleConnectionAfterConnectionTimeout() throws Exception {
+        HierarchicalConfiguration<ImmutableNode> configuration = FileConfigurationProvider.getConfig(
+            ClassLoader.getSystemResourceAsStream("managesieveserver.xml"));
+        configuration.setProperty("connectiontimeout", 1);
+        this.testSystem.setUp(configuration);
+
+        ManageSieveClient client = new ManageSieveClient();
+        client.connect(this.testSystem.getBindedIP(), this.testSystem.getBindedPort());
+        client.readResponse();
+        client.setSoTimeout(10_000);
+
+        assertThatThrownBy(client::readResponse).isInstanceOf(EOFException.class);
     }
 
     @Test

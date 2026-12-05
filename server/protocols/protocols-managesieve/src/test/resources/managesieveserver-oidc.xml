@@ -8,6 +8,7 @@
     <connectionLimitPerIP>0</connectionLimitPerIP>
 
     <auth>
+        <requireSSL>false</requireSSL>
         <oidc>
             <jwksURL>http://127.0.0.1/realms/test/protocol/openid-connect/certs</jwksURL>
             <claim>sub</claim>

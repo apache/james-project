@@ -24,13 +24,17 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 
+import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
+import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream;
 import org.apache.james.mailbox.MailboxManager;
 import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.MessageManager;
 import org.apache.james.mailbox.backup.ZipAssert.EntryChecks;
+import org.apache.james.mailbox.backup.zip.EntryTypeExtraField;
 import org.apache.james.mailbox.backup.zip.ZipArchivesLoader;
 import org.apache.james.mailbox.backup.zip.Zipper;
 import org.apache.james.mailbox.inmemory.manager.InMemoryIntegrationResources;
@@ -165,13 +169,13 @@ class DefaultMailboxBackupTest implements MailboxMessageFixture {
     }
 
     @Test
-    void backupEmptyAccountThenRestoringItInUser2AccountShouldCreateNoElements() throws Exception {
+    void backupEmptyAccountThenRestoringItInUser2AccountShouldFailAndCreateNoElements() throws Exception {
         ByteArrayOutputStream destination = new ByteArrayOutputStream(BUFFER_SIZE);
         backup.backupAccount(USERNAME_1, destination);
 
         InputStream source = new ByteArrayInputStream(destination.toByteArray());
         MailboxBackup.BackupStatus backupStatus = Mono.from(backup.restore(USERNAME_2, source, !FORCE_RESTORE)).block();
-        assertThat(backupStatus).isEqualTo(MailboxBackup.BackupStatus.DONE);
+        assertThat(backupStatus).isEqualTo(MailboxBackup.BackupStatus.FAILED);
         List<DefaultMailboxBackup.MailAccountContent> content = backup.getAccountContentForUser(sessionOtherUser);
 
         assertThat(content).isEmpty();
@@ -231,6 +235,109 @@ class DefaultMailboxBackupTest implements MailboxMessageFixture {
         Mailbox mailbox = mailAccountContent.getMailboxWithAnnotations().mailbox;
         assertThat(mailbox.getName()).isEqualTo(MAILBOX_1_NAME);
         assertThat(mailAccountContent.getMessages().count()).isEqualTo(0);
+    }
+
+    @Test
+    void forceRestoringANonZipContentShouldFailAndKeepExistingMailboxes() throws Exception {
+        createMailbox(sessionOtherUser, MAILBOX_PATH_OTHER_USER_MAILBOX1);
+
+        InputStream source = new ByteArrayInputStream("This is not a zip archive but some plain text content\r\n".getBytes(StandardCharsets.UTF_8));
+        MailboxBackup.BackupStatus backupStatus = Mono.from(backup.restore(USERNAME_2, source, FORCE_RESTORE)).block();
+
+        assertThat(backupStatus).isEqualTo(MailboxBackup.BackupStatus.FAILED);
+        assertThat(backup.getAccountContentForUser(sessionOtherUser)).hasSize(1);
+    }
+
+    @Test
+    void forceRestoringAnArchiveWithoutMailboxShouldFailAndKeepExistingMailboxes() throws Exception {
+        createMailbox(sessionOtherUser, MAILBOX_PATH_OTHER_USER_MAILBOX1);
+        ByteArrayOutputStream destination = new ByteArrayOutputStream(BUFFER_SIZE);
+        backup.backupAccount(USERNAME_1, destination);
+
+        InputStream source = new ByteArrayInputStream(destination.toByteArray());
+        MailboxBackup.BackupStatus backupStatus = Mono.from(backup.restore(USERNAME_2, source, FORCE_RESTORE)).block();
+
+        assertThat(backupStatus).isEqualTo(MailboxBackup.BackupStatus.FAILED);
+        assertThat(backup.getAccountContentForUser(sessionOtherUser)).hasSize(1);
+    }
+
+    @Test
+    void restoringATruncatedArchiveShouldFail() throws Exception {
+        createMailboxWithMessages(sessionUser, MAILBOX_PATH_USER1_MAILBOX1, getMessage1AppendCommand());
+        ByteArrayOutputStream destination = new ByteArrayOutputStream(BUFFER_SIZE);
+        backup.backupAccount(USERNAME_1, destination);
+        byte[] archive = destination.toByteArray();
+        int centralDirectoryStart = indexOf(archive, new byte[] {'P', 'K', 1, 2});
+
+        InputStream source = new ByteArrayInputStream(Arrays.copyOf(archive, centralDirectoryStart - 20));
+        MailboxBackup.BackupStatus backupStatus = Mono.from(backup.restore(USERNAME_2, source, !FORCE_RESTORE)).block();
+
+        assertThat(backupStatus).isEqualTo(MailboxBackup.BackupStatus.FAILED);
+    }
+
+    @Test
+    void forceRestoringAnArchiveTruncatedInsideAnEntryShouldFailAndKeepExistingMailboxes() throws Exception {
+        createMailbox(sessionOtherUser, MAILBOX_PATH_OTHER_USER_MAILBOX1);
+        createMailboxWithMessages(sessionUser, MAILBOX_PATH_USER1_MAILBOX1, getMessage1AppendCommand());
+        ByteArrayOutputStream destination = new ByteArrayOutputStream(BUFFER_SIZE);
+        backup.backupAccount(USERNAME_1, destination);
+        byte[] archive = destination.toByteArray();
+        int centralDirectoryStart = indexOf(archive, new byte[] {'P', 'K', 1, 2});
+
+        InputStream source = new ByteArrayInputStream(Arrays.copyOf(archive, centralDirectoryStart - 20));
+        MailboxBackup.BackupStatus backupStatus = Mono.from(backup.restore(USERNAME_2, source, FORCE_RESTORE)).block();
+
+        assertThat(backupStatus).isEqualTo(MailboxBackup.BackupStatus.FAILED);
+        assertThat(backup.getAccountContentForUser(sessionOtherUser))
+            .extracting(content -> content.getMailboxWithAnnotations().mailbox.getName())
+            .containsExactly(MAILBOX_OTHER_USER_NAME);
+    }
+
+    @Test
+    void forceRestoringAnArchiveTruncatedBetweenEntriesShouldFailAndKeepExistingMailboxes() throws Exception {
+        createMailbox(sessionOtherUser, MAILBOX_PATH_OTHER_USER_MAILBOX1);
+        createMailboxWithMessages(sessionUser, MAILBOX_PATH_USER1_MAILBOX1, getMessage1AppendCommand());
+        ByteArrayOutputStream destination = new ByteArrayOutputStream(BUFFER_SIZE);
+        backup.backupAccount(USERNAME_1, destination);
+        byte[] archive = destination.toByteArray();
+        int centralDirectoryStart = indexOf(archive, new byte[] {'P', 'K', 1, 2});
+
+        InputStream source = new ByteArrayInputStream(Arrays.copyOf(archive, centralDirectoryStart));
+        MailboxBackup.BackupStatus backupStatus = Mono.from(backup.restore(USERNAME_2, source, FORCE_RESTORE)).block();
+
+        assertThat(backupStatus).isEqualTo(MailboxBackup.BackupStatus.FAILED);
+        assertThat(backup.getAccountContentForUser(sessionOtherUser))
+            .extracting(content -> content.getMailboxWithAnnotations().mailbox.getName())
+            .containsExactly(MAILBOX_OTHER_USER_NAME);
+    }
+
+    @Test
+    void forceRestoringAnArchiveWhoseMailboxEntryHasNoMailboxIdShouldFailAndKeepExistingMailboxes() throws Exception {
+        createMailbox(sessionOtherUser, MAILBOX_PATH_OTHER_USER_MAILBOX1);
+        ByteArrayOutputStream destination = new ByteArrayOutputStream(BUFFER_SIZE);
+        try (ZipArchiveOutputStream zip = new ZipArchiveOutputStream(destination)) {
+            ZipArchiveEntry mailboxEntry = new ZipArchiveEntry(MAILBOX_1_NAME + "/");
+            mailboxEntry.addExtraField(EntryTypeExtraField.TYPE_MAILBOX);
+            zip.putArchiveEntry(mailboxEntry);
+            zip.closeArchiveEntry();
+        }
+
+        InputStream source = new ByteArrayInputStream(destination.toByteArray());
+        MailboxBackup.BackupStatus backupStatus = Mono.from(backup.restore(USERNAME_2, source, FORCE_RESTORE)).block();
+
+        assertThat(backupStatus).isEqualTo(MailboxBackup.BackupStatus.FAILED);
+        assertThat(backup.getAccountContentForUser(sessionOtherUser))
+            .extracting(content -> content.getMailboxWithAnnotations().mailbox.getName())
+            .containsExactly(MAILBOX_OTHER_USER_NAME);
+    }
+
+    private static int indexOf(byte[] content, byte[] pattern) {
+        for (int i = 0; i <= content.length - pattern.length; i++) {
+            if (Arrays.equals(content, i, i + pattern.length, pattern, 0, pattern.length)) {
+                return i;
+            }
+        }
+        throw new IllegalArgumentException("Pattern not found");
     }
 
     @Test

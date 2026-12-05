@@ -76,6 +76,11 @@ public class PostgresUsersDAO implements UsersDAO {
         return getUserByNameReactive(name).blockOptional();
     }
 
+    @Override
+    public Optional<Algorithm> passwordAlgorithm() {
+        return Optional.of(algorithm.forNewDigests());
+    }
+
     private Mono<DefaultUser> getUserByNameReactive(Username name) {
         return postgresExecutor.executeRow(dsl -> Mono.from(dsl.selectFrom(TABLE_NAME)
                 .where(USERNAME.eq(name.asString()))))
@@ -154,8 +159,8 @@ public class PostgresUsersDAO implements UsersDAO {
         if (!supportsVirtualHosting) {
             return listReactive();
         }
-        String domainPattern = "%@" + domain.asString();
-        return listUsernames(USERNAME.like(domainPattern));
+        return listUsernames(USERNAME.endsWith("@" + domain.asString()))
+            .filter(username -> username.getDomainPart().map(domain::equals).orElse(false));
     }
 
     private Flux<Username> listUsernames(Condition condition) {

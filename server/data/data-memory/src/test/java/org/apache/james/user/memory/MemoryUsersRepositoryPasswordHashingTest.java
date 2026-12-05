@@ -20,11 +20,17 @@
 package org.apache.james.user.memory;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+
+import java.util.Optional;
 
 import org.apache.commons.configuration2.BaseHierarchicalConfiguration;
 import org.apache.james.core.Username;
 import org.apache.james.domainlist.api.DomainList;
+import org.apache.james.user.lib.UsersRepositoryImpl;
 import org.apache.james.user.lib.model.Algorithm;
 import org.apache.james.user.lib.model.DefaultUser;
 import org.junit.jupiter.api.BeforeEach;
@@ -87,5 +93,28 @@ class MemoryUsersRepositoryPasswordHashingTest {
         usersRepository.test(USER, "??????");
 
         assertThat(usersRepository.test(USER, PASSWORD)).contains(USER);
+    }
+
+    @Test
+    void aFailedLoginOfAnUnknownUserShouldHashThePasswordWithTheConfiguredAlgorithm() throws Exception {
+        Algorithm algorithm = spy(Algorithm.of("PBKDF2-SHA512"));
+        MemoryUsersDAO usersDAO = spy(new MemoryUsersDAO());
+        doReturn(Optional.of(algorithm)).when(usersDAO).passwordAlgorithm();
+        UsersRepositoryImpl<MemoryUsersDAO> repository = new UsersRepositoryImpl<>(mock(DomainList.class), usersDAO);
+        repository.configure(new BaseHierarchicalConfiguration());
+
+        assertThat(repository.test(Username.of("unknown"), PASSWORD)).isEmpty();
+        verify(algorithm).digest(PASSWORD, "unknown");
+    }
+
+    @Test
+    void passwordAlgorithmShouldBeTheConfiguredOne() {
+        MemoryUsersDAO usersDAO = new MemoryUsersDAO();
+        BaseHierarchicalConfiguration configuration = new BaseHierarchicalConfiguration();
+        configuration.addProperty("algorithm", "SHA-512");
+        usersDAO.configure(configuration);
+
+        assertThat(usersDAO.passwordAlgorithm())
+            .contains(Algorithm.of("SHA-512").forNewDigests());
     }
 }

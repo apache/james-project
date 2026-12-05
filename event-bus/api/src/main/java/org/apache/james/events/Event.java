@@ -18,7 +18,9 @@
  ****************************************************************/
 package org.apache.james.events;
 
+import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.apache.james.core.Username;
@@ -80,4 +82,16 @@ public interface Event {
     boolean isNoop();
 
     EventId getEventId();
+
+    /**
+     * Divides this event into two events of the same type that, together, describe the same changes.
+     *
+     * Used when an event is too large to be transported as a single message. Each part gets its own
+     * {@link EventId}.
+     *
+     * @return the two parts, or empty when this event can not be divided
+     */
+    default Optional<List<Event>> splitInHalf() {
+        return Optional.empty();
+    }
 }

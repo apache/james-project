@@ -19,11 +19,16 @@
 
 package org.apache.james.blob.objectstorage.aws;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import org.apache.james.blob.api.BlobId;
 import org.apache.james.blob.api.BlobStore;
 import org.apache.james.blob.api.BlobStoreContract;
+import org.apache.james.blob.api.BlobStoreDAO;
 import org.apache.james.blob.api.BucketName;
 import org.apache.james.blob.api.DeduplicationBlobStoreContract;
+import org.apache.james.blob.api.ObjectNotFoundException;
 import org.apache.james.blob.api.PlainBlobId;
 import org.apache.james.metrics.api.NoopGaugeRegistry;
 import org.apache.james.metrics.tests.RecordingMetricFactory;
@@ -31,7 +36,13 @@ import org.apache.james.server.blob.deduplication.BlobStoreFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+
+import com.google.common.collect.ImmutableList;
+
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 @ExtendWith(DockerAwsS3Extension.class)
 class S3PrefixAndNamespaceTest implements BlobStoreContract, DeduplicationBlobStoreContract {
@@ -90,5 +101,61 @@ class S3PrefixAndNamespaceTest implements BlobStoreContract, DeduplicationBlobSt
     @Override
     public BlobId.Factory blobIdFactory() {
         return new PlainBlobId.Factory();
+    }
+
+    @Test
+    void listBlobsShouldReturnBlobsOfTheNamespaceBucket() {
+        BucketName bucketName = BucketName.of("namespace");
+        BlobId blobId = new PlainBlobId.Factory().of("blob-1");
+        Mono.from(s3BlobStoreDAO.save(bucketName, blobId, BlobStoreDAO.BytesBlob.of("content"))).block();
+
+        assertThat(Flux.from(s3BlobStoreDAO.listBlobs(bucketName)).collectList().block())
+            .containsExactly(blobId);
+        assertThat(Flux.from(s3BlobStoreDAO.listBlobs(bucketName, "blob-")).collectList().block())
+            .containsExactly(blobId);
+    }
+
+    @Test
+    void deleteSeveralBlobsShouldDeleteBlobsOfTheNamespaceBucket() {
+        BucketName bucketName = BucketName.of("namespace");
+        BlobId blobId1 = new PlainBlobId.Factory().of("blob-1");
+        BlobId blobId2 = new PlainBlobId.Factory().of("blob-2");
+        Mono.from(s3BlobStoreDAO.save(bucketName, blobId1, BlobStoreDAO.BytesBlob.of("content"))).block();
+        Mono.from(s3BlobStoreDAO.save(bucketName, blobId2, BlobStoreDAO.BytesBlob.of("content"))).block();
+
+        Mono.from(s3BlobStoreDAO.delete(bucketName, ImmutableList.of(blobId1, blobId2))).block();
+
+        assertThatThrownBy(() -> Mono.from(s3BlobStoreDAO.readBytes(bucketName, blobId1)).block())
+            .isInstanceOf(ObjectNotFoundException.class);
+        assertThatThrownBy(() -> Mono.from(s3BlobStoreDAO.readBytes(bucketName, blobId2)).block())
+            .isInstanceOf(ObjectNotFoundException.class);
+    }
+
+    @Test
+    void listBlobsShouldReturnBlobsOfAPrefixedBucket() {
+        BucketName bucketName = BucketName.of("other");
+        BlobId blobId = new PlainBlobId.Factory().of("blob-1");
+        Mono.from(s3BlobStoreDAO.save(bucketName, blobId, BlobStoreDAO.BytesBlob.of("content"))).block();
+
+        assertThat(Flux.from(s3BlobStoreDAO.listBlobs(bucketName)).collectList().block())
+            .containsExactly(blobId);
+        assertThat(Flux.from(s3BlobStoreDAO.listBlobs(bucketName, "blob-")).collectList().block())
+            .containsExactly(blobId);
+    }
+
+    @Test
+    void deleteSeveralBlobsShouldDeleteBlobsOfAPrefixedBucket() {
+        BucketName bucketName = BucketName.of("other");
+        BlobId blobId1 = new PlainBlobId.Factory().of("blob-1");
+        BlobId blobId2 = new PlainBlobId.Factory().of("blob-2");
+        Mono.from(s3BlobStoreDAO.save(bucketName, blobId1, BlobStoreDAO.BytesBlob.of("content"))).block();
+        Mono.from(s3BlobStoreDAO.save(bucketName, blobId2, BlobStoreDAO.BytesBlob.of("content"))).block();
+
+        Mono.from(s3BlobStoreDAO.delete(bucketName, ImmutableList.of(blobId1, blobId2))).block();
+
+        assertThatThrownBy(() -> Mono.from(s3BlobStoreDAO.readBytes(bucketName, blobId1)).block())
+            .isInstanceOf(ObjectNotFoundException.class);
+        assertThatThrownBy(() -> Mono.from(s3BlobStoreDAO.readBytes(bucketName, blobId2)).block())
+            .isInstanceOf(ObjectNotFoundException.class);
     }
 }

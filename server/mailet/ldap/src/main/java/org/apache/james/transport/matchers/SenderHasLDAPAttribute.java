@@ -31,6 +31,7 @@ import jakarta.mail.MessagingException;
 
 import org.apache.james.core.Domain;
 import org.apache.james.core.MailAddress;
+import org.apache.james.core.Username;
 import org.apache.james.user.ldap.LDAPConnectionFactory;
 import org.apache.james.user.ldap.LdapRepositoryConfiguration;
 import org.apache.mailet.Mail;
@@ -142,13 +143,21 @@ public class SenderHasLDAPAttribute extends GenericMatcher {
 
     @Override
     public Collection<MailAddress> match(Mail mail) {
-        boolean matches = mail.getMaybeSender().asOptional()
+        boolean matches = sender(mail)
             .map(this::hasAttribute)
             .orElse(false);
         if (matches) {
             return mail.getRecipients();
         }
         return ImmutableList.of();
+    }
+
+    // A mail without sender (eg an MDN) is attributed to its authenticated user, if any
+    private static Optional<MailAddress> sender(Mail mail) {
+        return mail.getMaybeSender().asOptional()
+            .or(() -> mail.loggedInUser()
+                .filter(Username::hasDomainPart)
+                .map(Throwing.function(Username::asMailAddress)));
     }
 
     private boolean hasAttribute(MailAddress rcpt) {

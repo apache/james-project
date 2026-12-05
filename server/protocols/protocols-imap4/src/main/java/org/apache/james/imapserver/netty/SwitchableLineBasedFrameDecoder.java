@@ -22,6 +22,7 @@ package org.apache.james.imapserver.netty;
 import org.apache.james.imap.api.ImapConstants;
 import org.apache.james.protocols.api.CommandDetectionSession;
 import org.apache.james.protocols.netty.AllButStartTlsLineBasedChannelHandler;
+import org.apache.james.protocols.netty.CommandInjectionDetectedException;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
@@ -37,6 +38,21 @@ public class SwitchableLineBasedFrameDecoder extends AllButStartTlsLineBasedChan
         super(pipeline, maxFrameLength, stripDelimiter, PATTERN);
         this.maxFrameLength = maxFrameLength;
         this.stripDelimiter = stripDelimiter;
+    }
+
+    @Override
+    protected Object decode(ChannelHandlerContext ctx, ByteBuf buffer) throws Exception {
+        if (ImapRequestFrameDecoder.isCompressInFlight(ctx.channel()) && buffer.isReadable()) {
+            // Sent before the COMPRESS answer, these bytes are neither plain text commands nor part of the
+            // compressed stream
+            buffer.skipBytes(buffer.readableBytes());
+            throw new CommandInjectionDetectedException("COMPRESS followed by pipelined data");
+        }
+        return super.decode(ctx, buffer);
+    }
+
+    boolean holdsData() {
+        return internalBuffer().isReadable();
     }
 
     /**

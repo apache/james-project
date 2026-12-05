@@ -65,8 +65,8 @@ dependencies are available to Guice. Spring applications support built-in factor
 
 | `auth.requireSSL`
 | Requires a secure connection (TLS or STARTTLS) before affected SASL mechanisms are advertised or accepted.
-It is an optional boolean that defaults to `false` for compatibility. Enabling it is strongly recommended for
-`PLAIN` and bearer-token authentication.
+It is an optional boolean that defaults to `true`, as for the other servers. It applies to `PLAIN` and
+bearer-token authentication.
 
 | `auth.oidc`
 | Configures authentication via OIDC. The configuration is described in more detail

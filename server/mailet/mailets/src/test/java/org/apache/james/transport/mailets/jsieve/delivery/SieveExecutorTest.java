@@ -24,6 +24,7 @@ import static org.apache.mailet.base.MailAddressFixture.RECIPIENT1;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
+import jakarta.mail.BodyPart;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.internet.MimeMultipart;
 
@@ -113,5 +114,29 @@ class SieveExecutorTest {
                 assertThat(notification.getHeader("Content-ID")).isNull();
                 assertThat(notification.getEncoding()).isNotEqualTo("x-unknown");
             });
+    }
+
+    @Test
+    void handleFailureShouldNotCarryTheLineBreaksOfTheSubjectIntoTheAttachedOriginalFileName() throws Exception {
+        MimeMessage original = MimeMessageUtil.mimeMessageFromString(
+            "Subject: =?us-ascii?Q?x=0D=0AContent-Type:_text/html;_x=3D?=\r\n" +
+            "\r\n" +
+            "body\r\n");
+
+        testee.handleFailure(RECIPIENT1, MailImpl.builder()
+            .name("mymail")
+            .sender("sender@localhost")
+            .addRecipient(RECIPIENT1)
+            .mimeMessage(original)
+            .build(), new Exception("boom"));
+
+        MimeMessage notification = MimeMessageUtil.mimeMessageFromString(
+            MimeMessageUtil.asString(mailetContext.getSentMails().get(0).getMsg()));
+        BodyPart attachedOriginal = ((MimeMultipart) notification.getContent()).getBodyPart(1);
+        assertThat(attachedOriginal.getHeader("Content-Type")).hasSize(1);
+        assertThat(attachedOriginal.getContentType()).startsWith("message/rfc822");
+        assertThat(attachedOriginal.getHeader("Content-Disposition")).hasSize(1);
+        assertThat(attachedOriginal.getFileName()).isEqualTo("x  Content-Type: text/html; x=");
+        assertThat(notification.getSubject()).isEqualTo("[SIEVE ERROR] x  Content-Type: text/html; x=");
     }
 }

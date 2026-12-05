@@ -19,7 +19,9 @@
 
 package org.apache.james.lmtpserver;
 
-import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import jakarta.inject.Inject;
@@ -29,7 +31,6 @@ import org.apache.james.core.MailAddress;
 import org.apache.james.lifecycle.api.LifecycleUtil;
 import org.apache.james.mailetcontainer.api.MailProcessor;
 import org.apache.james.protocols.api.Response;
-import org.apache.james.protocols.lmtp.LMTPMultiResponse;
 import org.apache.james.protocols.smtp.SMTPResponse;
 import org.apache.james.protocols.smtp.SMTPRetCode;
 import org.apache.james.protocols.smtp.SMTPSession;
@@ -92,51 +93,51 @@ public class MailetContainerHandler extends DataLineJamesMessageHookHandler {
 
     @Override
     protected Response processExtensions(SMTPSession session, Mail mail, MimeMessageInputStreamSource mmiss) {
-        Collection<MailAddress> recipients = ImmutableList.copyOf(mail.getRecipients());
-        executeJamesMessageHooks(session, mail);
-
-        if (recipients.isEmpty()) {
-            // Return 503 see https://datatracker.ietf.org/doc/html/rfc2033#section-4.2
-            AbstractHookableCmdHandler.calcDefaultSMTPResponse(HookResult.builder()
-                .hookReturnCode(HookReturnCode.ok())
-                .smtpReturnCode(SMTPRetCode.BAD_SEQUENCE)
-                .smtpDescription(DSNStatus.getStatus(DSNStatus.PERMANENT, DSNStatus.CONTENT_OTHER) + " No recipients")
-                .build());
-        }
-
-        if (configuration.splitExecutionEnabled()) {
-            return executeEachRecipientSeparately(mail, recipients);
-        } else {
-            return executeAllRecipientsAtOnce(mail, recipients);
+        List<MailAddress> acceptedRecipients = DataLineLMTPHandler.acceptedRecipients(session);
+        try {
+            if (acceptedRecipients.isEmpty()) {
+                // Nothing is processed: answered by a 503
+                return DataLineLMTPHandler.replyPerAcceptedRecipient(acceptedRecipients, recipient -> null);
+            }
+            SMTPResponse hookResponse = executeMessageHooks(session, mail, mmiss);
+            if (hookResponse != null) {
+                return DataLineLMTPHandler.replyPerAcceptedRecipient(acceptedRecipients, recipient -> hookResponse);
+            }
+            if (configuration.splitExecutionEnabled()) {
+                return executeEachRecipientSeparately(mail, acceptedRecipients);
+            } else {
+                return executeAllRecipientsAtOnce(mail, acceptedRecipients);
+            }
+        } finally {
+            session.resetState();
         }
     }
 
-    private LMTPMultiResponse executeAllRecipientsAtOnce(Mail mail, Collection<MailAddress> recipients) {
+    @Override
+    protected Response transactionFailed(SMTPSession session, SMTPResponse response) {
+        return DataLineLMTPHandler.replyPerAcceptedRecipient(DataLineLMTPHandler.acceptedRecipients(session), recipient -> response);
+    }
+
+    private Response executeAllRecipientsAtOnce(Mail mail, List<MailAddress> acceptedRecipients) {
         try {
             mailProcessor.service(mail);
 
-            return LMTPMultiResponse.of(
-                recipients.stream()
-                    .map(recipient -> AbstractHookableCmdHandler.calcDefaultSMTPResponse(HookResult.builder()
-                        .hookReturnCode(HookReturnCode.ok())
-                        .smtpReturnCode(SMTPRetCode.MAIL_OK)
-                        .smtpDescription(DSNStatus.getStatus(DSNStatus.SUCCESS, DSNStatus.CONTENT_OTHER) + " Message received <" + recipient.asString() + ">")
-                        .build()))
-                    .collect(ImmutableList.toImmutableList()));
-
+            return DataLineLMTPHandler.replyPerAcceptedRecipient(acceptedRecipients, recipient -> AbstractHookableCmdHandler.calcDefaultSMTPResponse(HookResult.builder()
+                .hookReturnCode(HookReturnCode.ok())
+                .smtpReturnCode(SMTPRetCode.MAIL_OK)
+                .smtpDescription(DSNStatus.getStatus(DSNStatus.SUCCESS, DSNStatus.CONTENT_OTHER) + " Message received <" + recipient.asString() + ">")
+                .build()));
         } catch (Exception e) {
-            return LMTPMultiResponse.of(
-                recipients.stream()
-                    .map(recipient -> new SMTPResponse(SMTPRetCode.LOCAL_ERROR, DSNStatus.getStatus(DSNStatus.TRANSIENT, DSNStatus.UNDEFINED_STATUS) + " Temporary error deliver message <" + recipient.asString() + ">"))
-                    .collect(ImmutableList.toImmutableList()));
+            return DataLineLMTPHandler.replyPerAcceptedRecipient(acceptedRecipients,
+                recipient -> new SMTPResponse(SMTPRetCode.LOCAL_ERROR, DSNStatus.getStatus(DSNStatus.TRANSIENT, DSNStatus.UNDEFINED_STATUS) + " Temporary error deliver message <" + recipient.asString() + ">"));
         }
     }
 
-    private LMTPMultiResponse executeEachRecipientSeparately(Mail mail, Collection<MailAddress> recipients) {
-        return LMTPMultiResponse.of(
-            recipients.stream()
-                .map(recipient -> executeFor(mail, recipient))
-                .collect(ImmutableList.toImmutableList()));
+    private Response executeEachRecipientSeparately(Mail mail, List<MailAddress> acceptedRecipients) {
+        // A repeated recipient is processed once
+        Map<MailAddress, Response> responses = new HashMap<>();
+        return DataLineLMTPHandler.replyPerAcceptedRecipient(acceptedRecipients,
+            recipient -> responses.computeIfAbsent(recipient, any -> executeFor(mail, recipient)));
     }
 
     private SMTPResponse executeFor(Mail mail, MailAddress recipient) {

@@ -63,6 +63,14 @@
          
         <!-- Set the maximum simultaneous incoming connections per IP for this service -->
         <connectionLimitPerIP>0</connectionLimitPerIP>
+
+        <!-- Require a secure connection (TLS or STARTTLS) before PLAIN and OAuth authentication
+        mechanisms are advertised or accepted. Defaults to true.
+        Clients can only authenticate once TLS is enabled above (socketTLS or startTLS, with your own keystore).
+        For clear-text testing only, set requireSSL to false. -->
+        <auth>
+            <requireSSL>true</requireSSL>
+        </auth>
   
    </managesieveserver>
 

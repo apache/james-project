@@ -18,6 +18,7 @@
  ****************************************************************/
 package org.apache.james.webadmin;
 
+import static io.restassured.RestAssured.given;
 import static io.restassured.RestAssured.when;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -123,6 +124,71 @@ class WebAdminServerTest {
         } finally {
             server.destroy();
         }
+    }
+
+    @Test
+    void forwardedHeadersShouldBeIgnoredByDefault() {
+        WebAdminServer server = startServerAnsweringClientAddressAndScheme(WebAdminConfiguration.TEST_CONFIGURATION);
+
+        try {
+            RestAssured.requestSpecification = WebAdminUtils.buildRequestSpecification(server)
+                .setBasePath("/client")
+                .build();
+
+            given()
+                .header("X-Forwarded-For", "203.0.113.9")
+                .header("X-Forwarded-Proto", "https")
+            .when()
+                .get()
+            .then()
+                .body(is("127.0.0.1 http"));
+        } finally {
+            server.destroy();
+        }
+    }
+
+    @Test
+    void forwardedHeadersShouldBeAppliedForATrustedProxy() {
+        WebAdminServer server = startServerAnsweringClientAddressAndScheme(WebAdminConfiguration.builder()
+            .enabled()
+            .corsDisabled()
+            .host("127.0.0.1")
+            .port(new RandomPortSupplier())
+            .trustedProxies(ImmutableList.of("127.0.0.1"))
+            .build());
+
+        try {
+            RestAssured.requestSpecification = WebAdminUtils.buildRequestSpecification(server)
+                .setBasePath("/client")
+                .build();
+
+            given()
+                .header("X-Forwarded-For", "203.0.113.9")
+                .header("X-Forwarded-Proto", "https")
+            .when()
+                .get()
+            .then()
+                .body(is("203.0.113.9 https"));
+        } finally {
+            server.destroy();
+        }
+    }
+
+    private WebAdminServer startServerAnsweringClientAddressAndScheme(WebAdminConfiguration configuration) {
+        Routes clientRoute = new Routes() {
+            @Override
+            public String getBasePath() {
+                return "/client";
+            }
+
+            @Override
+            public void define(Service service) {
+                service.get("/client", (req, res) -> req.ip() + " " + req.scheme());
+            }
+        };
+        return new WebAdminServer(configuration, ImmutableList.of(clientRoute), new NoAuthenticationFilter(),
+            new RecordingMetricFactory(), LoggingRequestFilter.create())
+            .start();
     }
 
     private Routes myPrivateRouteWithConstAnswer(String constAnswer) {

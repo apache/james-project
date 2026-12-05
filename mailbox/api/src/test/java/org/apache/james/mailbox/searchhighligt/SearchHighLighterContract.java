@@ -342,6 +342,53 @@ public interface SearchHighLighterContract {
     }
 
     @Test
+    default void highlightSearchShouldReturnEmptyWhenTheUserHasNoMailbox() throws Exception {
+        MailboxSession session = session(USERNAME1);
+        ComposedMessageId m1 = appendMessage(MessageManager.AppendCommand.from(
+                Message.Builder.of()
+                    .setTo("to@james.local")
+                    .setSubject("Hallo, Thx Matthieu for your help")
+                    .setBody("append contentA to inbox", StandardCharsets.UTF_8)),
+            session).getId();
+
+        verifyMessageWasIndexed(1);
+
+        MailboxSession userWithoutMailbox = session(Username.of("userWithoutMailbox"));
+        List<SearchSnippet> searchSnippets = Flux.from(testee().highlightSearch(List.of(m1.getMessageId()),
+                MultimailboxesSearchQuery.from(SearchQuery.of(SearchQuery.subject("Matthieu"))).build(), userWithoutMailbox))
+            .collectList()
+            .block();
+
+        assertThat(searchSnippets).isEmpty();
+    }
+
+    @Test
+    default void highlightSearchShouldOnlyReturnTheRequestedMessages() throws Exception {
+        MailboxSession session = session(USERNAME1);
+        ComposedMessageId m1 = appendMessage(MessageManager.AppendCommand.from(
+                Message.Builder.of()
+                    .setTo("to@james.local")
+                    .setSubject("Hallo, Thx Matthieu for your help")
+                    .setBody("append contentA to inbox", StandardCharsets.UTF_8)),
+            session).getId();
+        appendMessage(MessageManager.AppendCommand.from(
+                Message.Builder.of()
+                    .setTo("to@james.local")
+                    .setSubject("Hallo again, Thx Matthieu for your help")
+                    .setBody("append contentB to inbox", StandardCharsets.UTF_8)),
+            session);
+
+        verifyMessageWasIndexed(2);
+
+        List<SearchSnippet> searchSnippets = Flux.from(testee().highlightSearch(List.of(m1.getMessageId()),
+                MultimailboxesSearchQuery.from(SearchQuery.of(SearchQuery.subject("Matthieu"))).build(), session))
+            .collectList()
+            .block();
+
+        assertThat(searchSnippets).extracting(SearchSnippet::messageId).containsExactly(m1.getMessageId());
+    }
+
+    @Test
     default void highlightSearchShouldReturnEntryWhenHasAccessible() throws Exception {
         MailboxSession session = session(USERNAME1);
         // Given messages of username1

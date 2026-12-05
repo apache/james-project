@@ -574,7 +574,9 @@ public class S3BlobStoreDAO implements BlobStoreDAO {
 
     @Override
     public Publisher<Void> delete(BucketName bucketName, Collection<BlobId> blobIds) {
-        return deleteObjects(bucketName,
+        BucketName resolvedBucketName = bucketNameResolver.resolve(bucketName);
+
+        return deleteObjects(resolvedBucketName,
             blobIds.stream()
                 .map(BlobId::asString)
                 .map(id -> ObjectIdentifier.builder().key(id).build())
@@ -641,15 +643,19 @@ public class S3BlobStoreDAO implements BlobStoreDAO {
 
     @Override
     public Publisher<BlobId> listBlobs(BucketName bucketName) {
-        return listBlobs(bucketName, builder -> builder.bucket(bucketName.asString()));
+        BucketName resolvedBucketName = bucketNameResolver.resolve(bucketName);
+
+        return listBlobs(builder -> builder.bucket(resolvedBucketName.asString()));
     }
 
     @Override
     public Publisher<BlobId> listBlobs(BucketName bucketName, String prefix) {
-        return listBlobs(bucketName, builder -> builder.bucket(bucketName.asString()).prefix(prefix));
+        BucketName resolvedBucketName = bucketNameResolver.resolve(bucketName);
+
+        return listBlobs(builder -> builder.bucket(resolvedBucketName.asString()).prefix(prefix));
     }
 
-    private Publisher<BlobId> listBlobs(BucketName bucketName, Consumer<ListObjectsV2Request.Builder> request) {
+    private Publisher<BlobId> listBlobs(Consumer<ListObjectsV2Request.Builder> request) {
         return Flux.from(client.listObjectsV2Paginator(request))
             .flatMapIterable(ListObjectsV2Response::contents)
             .map(S3Object::key)

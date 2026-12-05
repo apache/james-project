@@ -28,6 +28,8 @@ import org.apache.mailet.Mail;
 public class DeliveryRetriesHelper {
 
     public static final AttributeName DELIVERY_RETRY_COUNT = AttributeName.of("delivery_retry_count");
+    // Errors (eg an OutOfMemoryError) are counted apart: they are often unrelated to the mail
+    public static final AttributeName DELIVERY_ERROR_COUNT = AttributeName.of("delivery_error_count");
 
     public static int retrieveRetries(Mail mail) {
         return AttributeUtils
@@ -45,5 +47,15 @@ public class DeliveryRetriesHelper {
 
     public static Attribute makeAttribute(Integer value) {
         return new Attribute(DELIVERY_RETRY_COUNT, AttributeValue.of(value));
+    }
+
+    public static int retrieveErrors(Mail mail) {
+        return AttributeUtils
+            .getValueAndCastFromMail(mail, DELIVERY_ERROR_COUNT, Integer.class)
+            .orElse(0);
+    }
+
+    public static void setErrors(Mail mail, int errors) {
+        mail.setAttribute(new Attribute(DELIVERY_ERROR_COUNT, AttributeValue.of(errors)));
     }
 }

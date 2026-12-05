@@ -20,6 +20,7 @@ package org.apache.james.rrt.lib;
 
 import jakarta.inject.Inject;
 
+import org.apache.commons.lang3.tuple.Pair;
 import org.apache.james.core.Domain;
 import org.apache.james.core.MailAddress;
 import org.apache.james.core.Username;
@@ -36,7 +37,7 @@ public class CanSendFromImpl implements CanSendFrom {
 
     @FunctionalInterface
     interface DomainFetcher {
-        Flux<Domain> fetch(Domain user);
+        Flux<Pair<Domain, Integer>> fetch(Domain domain);
     }
 
     private static final Logger LOGGER = LoggerFactory.getLogger(CanSendFromImpl.class);

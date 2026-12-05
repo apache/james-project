@@ -42,6 +42,7 @@ import java.util.stream.Stream;
 import org.apache.commons.configuration2.Configuration;
 import org.apache.james.util.DurationParser;
 import org.apache.james.util.Host;
+import org.apache.james.util.Size;
 
 import com.google.common.base.Preconditions;
 import com.google.common.base.Strings;
@@ -315,6 +316,8 @@ public class RabbitMQConfiguration {
     private static final String EVENT_BUS_PROPAGATE_DISPATCH_ERROR = "event.bus.propagate.dispatch.error";
     private static final String EVENT_BUS_PUBLISH_ON_NO_GROUPS = "eventbus.publishOnNoGroups";
     private static final String TASK_QUEUE_CONSUMER_TIMEOUT = "task.queue.consumer.timeout";
+    private static final String EVENT_BUS_MAX_MESSAGE_SIZE = "event.bus.max.message.size";
+    private static final String MAX_INBOUND_MESSAGE_SIZE = "max.inbound.message.size";
     private static final String VHOST = "vhost";
 
     public static class ManagementCredentials {
@@ -392,7 +395,12 @@ public class RabbitMQConfiguration {
         static final int DEFAULT_SHUTDOWN_TIMEOUT = 10_000;
         static final int DEFAULT_NETWORK_RECOVERY_INTERVAL = 100;
         public static final int DEFAULT_PORT = 5672;
+        public static final int DEFAULT_AMQPS_PORT = 5671;
         static final Duration DEFAULT_TASK_QUEUE_CONSUMER_TIMEOUT = Duration.ofDays(1);
+        // Half of the default max_message_size of RabbitMQ 4 (16 MiB)
+        static final int DEFAULT_EVENT_BUS_MAX_MESSAGE_SIZE_IN_BYTES = 8 * 1024 * 1024;
+        // Default max_message_size of RabbitMQ 3: any message accepted by a default broker can be consumed
+        static final int DEFAULT_MAX_INBOUND_MESSAGE_SIZE_IN_BYTES = 128 * 1024 * 1024;
 
         private final URI amqpUri;
         private final URI managementUri;
@@ -413,6 +421,8 @@ public class RabbitMQConfiguration {
         private Optional<SSLConfiguration> sslConfiguration;
         private Optional<Long> queueTTL;
         private Optional<Boolean> eventBusPublishConfirmEnabled;
+        private Optional<Integer> eventBusMaxMessageSizeInBytes;
+        private Optional<Integer> maxInboundMessageSizeInBytes;
         private Optional<Boolean> eventBusNotificationDurabilityEnabled;
         private Optional<Boolean> eventBusNotificationQueueAutoDelete;
         private Optional<Boolean> eventBusPropagateDispatchError;
@@ -440,6 +450,8 @@ public class RabbitMQConfiguration {
             this.hosts = ImmutableList.builder();
             this.queueTTL = Optional.empty();
             this.eventBusPublishConfirmEnabled = Optional.empty();
+            this.eventBusMaxMessageSizeInBytes = Optional.empty();
+            this.maxInboundMessageSizeInBytes = Optional.empty();
             this.eventBusNotificationDurabilityEnabled = Optional.empty();
             this.eventBusNotificationQueueAutoDelete = Optional.empty();
             this.vhost = Optional.empty();
@@ -523,6 +535,16 @@ public class RabbitMQConfiguration {
             return this;
         }
 
+        public Builder eventBusMaxMessageSizeInBytes(Integer eventBusMaxMessageSizeInBytes) {
+            this.eventBusMaxMessageSizeInBytes = Optional.ofNullable(eventBusMaxMessageSizeInBytes);
+            return this;
+        }
+
+        public Builder maxInboundMessageSizeInBytes(Integer maxInboundMessageSizeInBytes) {
+            this.maxInboundMessageSizeInBytes = Optional.ofNullable(maxInboundMessageSizeInBytes);
+            return this;
+        }
+
         public Builder eventBusNotificationDurabilityEnabled(Boolean eventBusNotificationDurabilityEnabled) {
             this.eventBusNotificationDurabilityEnabled = Optional.ofNullable(eventBusNotificationDurabilityEnabled);
             return this;
@@ -583,6 +605,11 @@ public class RabbitMQConfiguration {
             Preconditions.checkNotNull(amqpUri, "'amqpUri' should not be null");
             Preconditions.checkNotNull(managementUri, "'managementUri' should not be null");
             Preconditions.checkNotNull(managementCredentials, "'managementCredentials' should not be null");
+            int eventBusMaxMessageSize = eventBusMaxMessageSizeInBytes.orElse(DEFAULT_EVENT_BUS_MAX_MESSAGE_SIZE_IN_BYTES);
+            int maxInboundMessageSize = maxInboundMessageSizeInBytes.orElse(DEFAULT_MAX_INBOUND_MESSAGE_SIZE_IN_BYTES);
+            Preconditions.checkArgument(maxInboundMessageSize >= eventBusMaxMessageSize,
+                "'max.inbound.message.size' (%s bytes) should be at least 'event.bus.max.message.size' (%s bytes)",
+                maxInboundMessageSize, eventBusMaxMessageSize);
             return new RabbitMQConfiguration(amqpUri,
                     managementUri,
                     managementCredentials,
@@ -607,7 +634,9 @@ public class RabbitMQConfiguration {
                     vhost,
                     taskQueueConsumerTimeout.orElse(DEFAULT_TASK_QUEUE_CONSUMER_TIMEOUT),
                     eventBusPropagateDispatchError.orElse(true),
-                    eventBusPublishOnNoGroups.orElse(true));
+                    eventBusPublishOnNoGroups.orElse(true),
+                    eventBusMaxMessageSize,
+                    maxInboundMessageSize);
         }
 
         private List<Host> hostsDefaultingToUri() {
@@ -620,13 +649,14 @@ public class RabbitMQConfiguration {
 
         private int resolvePort() {
             if (amqpUri.getPort() == -1) {
-                return DEFAULT_PORT;
+                return defaultPort(amqpUri);
             }
             return amqpUri.getPort();
         }
     }
 
     private static final String URI_PROPERTY_NAME = "uri";
+    private static final String AMQPS_SCHEME = "amqps";
     private static final String MANAGEMENT_URI_PROPERTY_NAME = "management.uri";
     private static final boolean FALLBACK_CLASSIC_QUEUES_VERSION_1 = Boolean.parseBoolean(System.getProperty("fallback.classic.queues.v1", "false"));
 
@@ -653,7 +683,7 @@ public class RabbitMQConfiguration {
 
         List<Host> hosts = Optional.ofNullable(configuration.getList(String.class, HOSTS))
             .map(hostList -> hostList.stream()
-                .map(string -> Host.parseConfString(string, DEFAULT_PORT))
+                .map(string -> Host.parseConfString(string, defaultPort(amqpUri)))
                 .collect(ImmutableList.toImmutableList()))
             .orElse(ImmutableList.of());
 
@@ -687,7 +717,26 @@ public class RabbitMQConfiguration {
             .eventBusPublishOnNoGroups(configuration.getBoolean(EVENT_BUS_PUBLISH_ON_NO_GROUPS, null))
             .vhost(vhost)
             .taskQueueConsumerTimeout(taskQueueConsumerTimeout)
+            .eventBusMaxMessageSizeInBytes(sizeInBytes(configuration, EVENT_BUS_MAX_MESSAGE_SIZE))
+            .maxInboundMessageSizeInBytes(sizeInBytes(configuration, MAX_INBOUND_MESSAGE_SIZE))
             .build();
+    }
+
+    private static Integer sizeInBytes(Configuration configuration, String propertyName) {
+        return Optional.ofNullable(configuration.getString(propertyName, null))
+            .map(value -> Math.toIntExact(Size.parse(value).asBytes()))
+            .orElse(null);
+    }
+
+    public static boolean isAmqps(URI uri) {
+        return AMQPS_SCHEME.equalsIgnoreCase(uri.getScheme());
+    }
+
+    private static int defaultPort(URI amqpUri) {
+        if (isAmqps(amqpUri)) {
+            return Builder.DEFAULT_AMQPS_PORT;
+        }
+        return DEFAULT_PORT;
     }
 
     private static URI checkURI(String uri) {
@@ -763,6 +812,8 @@ public class RabbitMQConfiguration {
     private final Duration taskQueueConsumerTimeout;
     private final boolean eventBusPropagateDispatchError;
     private final boolean eventBusPublishOnNoGroups;
+    private final int eventBusMaxMessageSizeInBytes;
+    private final int maxInboundMessageSizeInBytes;
 
     private RabbitMQConfiguration(URI uri, URI managementUri, ManagementCredentials managementCredentials, int maxRetries, int minDelayInMs,
                                   int connectionTimeoutInMs, int channelRpcTimeoutInMs, int handshakeTimeoutInMs, int shutdownTimeoutInMs,
@@ -771,7 +822,7 @@ public class RabbitMQConfiguration {
                                   boolean eventBusPublishConfirmEnabled, boolean eventBusNotificationDurabilityEnabled,
                                   boolean eventBusNotificationQueueAutoDelete,
                                   Optional<String> vhost, Duration taskQueueConsumerTimeout, boolean eventBusPropagateDispatchError,
-                                  boolean eventBusPublishOnNoGroups) {
+                                  boolean eventBusPublishOnNoGroups, int eventBusMaxMessageSizeInBytes, int maxInboundMessageSizeInBytes) {
         this.uri = uri;
         this.managementUri = managementUri;
         this.managementCredentials = managementCredentials;
@@ -797,6 +848,8 @@ public class RabbitMQConfiguration {
         this.taskQueueConsumerTimeout = taskQueueConsumerTimeout;
         this.eventBusPropagateDispatchError = eventBusPropagateDispatchError;
         this.eventBusPublishOnNoGroups = eventBusPublishOnNoGroups;
+        this.eventBusMaxMessageSizeInBytes = eventBusMaxMessageSizeInBytes;
+        this.maxInboundMessageSizeInBytes = maxInboundMessageSizeInBytes;
     }
 
     public URI getUri() {
@@ -925,6 +978,14 @@ public class RabbitMQConfiguration {
         return eventBusPropagateDispatchError;
     }
 
+    public int getEventBusMaxMessageSizeInBytes() {
+        return eventBusMaxMessageSizeInBytes;
+    }
+
+    public int getMaxInboundMessageSizeInBytes() {
+        return maxInboundMessageSizeInBytes;
+    }
+
     @Override
     public final boolean equals(Object o) {
         if (o instanceof RabbitMQConfiguration) {
@@ -954,7 +1015,9 @@ public class RabbitMQConfiguration {
                 && Objects.equals(this.vhost, that.vhost)
                 && Objects.equals(this.taskQueueConsumerTimeout, that.taskQueueConsumerTimeout)
                 && Objects.equals(this.eventBusPropagateDispatchError, that.eventBusPropagateDispatchError)
-                && Objects.equals(this.eventBusPublishOnNoGroups, that.eventBusPublishOnNoGroups);
+                && Objects.equals(this.eventBusPublishOnNoGroups, that.eventBusPublishOnNoGroups)
+                && Objects.equals(this.eventBusMaxMessageSizeInBytes, that.eventBusMaxMessageSizeInBytes)
+                && Objects.equals(this.maxInboundMessageSizeInBytes, that.maxInboundMessageSizeInBytes);
         }
         return false;
     }
@@ -964,6 +1027,6 @@ public class RabbitMQConfiguration {
         return Objects.hash(uri, managementUri, maxRetries, minDelayInMs, connectionTimeoutInMs, quorumQueueReplicationFactor, quorumQueueDeliveryLimit, useQuorumQueues, hosts,
             channelRpcTimeoutInMs, handshakeTimeoutInMs, shutdownTimeoutInMs, networkRecoveryIntervalInMs, managementCredentials, useSsl, useSslManagement,
             sslConfiguration, queueTTL, eventBusPublishConfirmEnabled, eventBusNotificationDurabilityEnabled, eventBusNotificationQueueAutoDelete, vhost, taskQueueConsumerTimeout, eventBusPropagateDispatchError,
-            eventBusPublishOnNoGroups);
+            eventBusPublishOnNoGroups, eventBusMaxMessageSizeInBytes, maxInboundMessageSizeInBytes);
     }
 }

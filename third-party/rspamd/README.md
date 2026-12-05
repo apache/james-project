@@ -234,7 +234,8 @@ configuration file:
 </listeners>
 ```
 
-Note that you can turn off `reportAdded` (which reports incoming messages as Ham) resulting in lesser work:
+By default, only messages moved to or out of the Spam mailbox are reported. You can turn on `reportAdded` (defaults to
+`false`), which reports every message added to the INBOX as Ham, including the incoming messages delivered there:
 
 
 ```xml
@@ -243,11 +244,15 @@ Note that you can turn off `reportAdded` (which reports incoming messages as Ham
         <class>org.apache.james.rspamd.RspamdListener</class>
         <async>true</async>
         <configuration>
-          <reportAdded>false</reportAdded>
+          <reportAdded>true</reportAdded>
         </configuration>
     </listener>
 </listeners>
 ```
+
+This is a trust trade-off, not only a cost: anyone able to deliver a message to the INBOX of a user then trains the
+classifier, which is shared by all users unless per-user Bayes is enabled. Messages that score just under the spam
+threshold are learnt as Ham, and similar spams then get through more easily.
 
 ## Apache Kvrocks as Rspamd storage
 

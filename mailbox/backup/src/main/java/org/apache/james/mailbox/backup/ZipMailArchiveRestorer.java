@@ -20,6 +20,7 @@ package org.apache.james.mailbox.backup;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -56,17 +57,22 @@ public class ZipMailArchiveRestorer implements MailArchiveRestorer {
 
     public void restore(Username username, InputStream source) throws MailboxException, IOException {
         MailboxSession session = mailboxManager.createSystemSession(username);
-        restoreEntries(source, session);
-        mailboxManager.endProcessingRequest(session);
+        try {
+            restoreEntries(source, session);
+        } finally {
+            mailboxManager.endProcessingRequest(session);
+        }
     }
 
     private void restoreEntries(InputStream source, MailboxSession session) throws IOException, MailboxException {
         try (MailArchiveIterator archiveIterator = archiveLoader.load(source)) {
             Map<SerializedMailboxId, MessageManager> restoredMailboxes = new HashMap<>();
+            boolean hasMailboxEntry = false;
             while (archiveIterator.hasNext()) {
                 MailArchiveEntry entry = archiveIterator.next();
                 switch (entry.getType()) {
                     case MAILBOX:
+                        hasMailboxEntry = true;
                         MailboxWithAnnotationsArchiveEntry mailboxEntry = (MailboxWithAnnotationsArchiveEntry) entry;
                         restoreMailboxEntry(session, mailboxEntry)
                             .ifPresent(pair -> restoredMailboxes.put(pair.getKey(), pair.getValue()));
@@ -81,6 +87,11 @@ public class ZipMailArchiveRestorer implements MailArchiveRestorer {
                         break;
                 }
             }
+            if (!hasMailboxEntry) {
+                throw new IOException("The archive to restore contains no mailbox entry");
+            }
+        } catch (UncheckedIOException e) {
+            throw e.getCause();
         }
     }
 

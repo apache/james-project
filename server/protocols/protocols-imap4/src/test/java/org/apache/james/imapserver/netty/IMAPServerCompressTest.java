@@ -22,7 +22,16 @@ package org.apache.james.imapserver.netty;
 import static jakarta.mail.Folder.READ_WRITE;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Properties;
+import java.util.zip.Deflater;
 
 import jakarta.mail.FetchProfile;
 import jakarta.mail.Session;
@@ -36,6 +45,12 @@ import org.eclipse.angus.mail.imap.IMAPFolder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.handler.codec.compression.JdkZlibDecoder;
+import io.netty.handler.codec.compression.ZlibWrapper;
 
 
 @SuppressWarnings("checkstyle:membername")
@@ -95,5 +110,109 @@ class IMAPServerCompressTest extends AbstractIMAPServerTest {
             .sendCommand("COMPRESS DEFLATE");
 
         assertThat(reply).contains("AAAA NO COMPRESS failed. Command not valid in this state.");
+    }
+
+    @Test
+    void commandsPipelinedAfterCompressShouldNotBeRunAsPlainText() throws Exception {
+        try (Socket socket = new Socket("127.0.0.1", port)) {
+            socket.setSoTimeout(10000);
+            BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+            OutputStream out = socket.getOutputStream();
+            in.readLine();
+            out.write(("a LOGIN " + USER.asString() + " " + USER_PASS + "\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            assertThat(in.readLine()).startsWith("a OK");
+
+            out.write("c0 COMPRESS DEFLATE\r\ni0 NOOP\r\ni1 CAPABILITY\r\n".getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+
+            List<String> lines = new ArrayList<>();
+            String line;
+            while ((line = in.readLine()) != null) {
+                lines.add(line);
+            }
+            assertThat(lines).noneMatch(l -> l.startsWith("i0 ") || l.startsWith("i1 ") || l.startsWith("* CAPABILITY"));
+        }
+    }
+
+    @Test
+    void loginPipelinedAfterACompressBeforeAuthenticationShouldBeProcessed() throws Exception {
+        try (Socket socket = new Socket("127.0.0.1", port)) {
+            socket.setSoTimeout(10000);
+            BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+            OutputStream out = socket.getOutputStream();
+            in.readLine();
+
+            out.write(("a COMPRESS DEFLATE\r\nb LOGIN " + USER.asString() + " " + USER_PASS + "\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+
+            assertThat(in.readLine()).startsWith("a NO");
+            assertThat(in.readLine()).startsWith("b OK");
+        }
+    }
+
+    @Test
+    void commandsPipelinedAfterACompressWithAnUnknownAlgorithmShouldBeProcessed() throws Exception {
+        try (Socket socket = new Socket("127.0.0.1", port)) {
+            socket.setSoTimeout(10000);
+            BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+            OutputStream out = socket.getOutputStream();
+            in.readLine();
+            out.write(("a LOGIN " + USER.asString() + " " + USER_PASS + "\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            assertThat(in.readLine()).startsWith("a OK");
+
+            out.write("c0 COMPRESS FOO\r\ni0 NOOP\r\n".getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+
+            assertThat(in.readLine()).startsWith("c0 BAD");
+            assertThat(in.readLine()).startsWith("i0 OK");
+        }
+    }
+
+    @Test
+    void commandsFollowingARefusedCompressShouldBeProcessed() throws Exception {
+        try (Socket socket = new Socket("127.0.0.1", port)) {
+            socket.setSoTimeout(10000);
+            BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+            OutputStream out = socket.getOutputStream();
+            in.readLine();
+
+            out.write("c0 COMPRESS DEFLATE\r\n".getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            assertThat(in.readLine()).startsWith("c0 NO");
+
+            out.write("i0 NOOP\r\n".getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            assertThat(in.readLine()).startsWith("i0 OK");
+        }
+    }
+
+    @Test
+    void compressDeflateShouldInflateLargeReadsInBoundedChunks() {
+        // As NettyImapSession#startCompression builds it
+        EmbeddedChannel channel = new EmbeddedChannel(new JdkZlibDecoder(ZlibWrapper.NONE));
+        byte[] plain = new byte[1024 * 1024];
+        Arrays.fill(plain, (byte) ' ');
+        Deflater deflater = new Deflater(Deflater.BEST_COMPRESSION, true);
+        deflater.setInput(plain);
+        byte[] compressed = new byte[8192];
+        int length = deflater.deflate(compressed, 0, compressed.length, Deflater.SYNC_FLUSH);
+        deflater.end();
+
+        channel.writeInbound(Unpooled.wrappedBuffer(compressed, 0, length));
+
+        long total = 0;
+        ByteBuf chunk;
+        while ((chunk = channel.readInbound()) != null) {
+            try {
+                assertThat(chunk.readableBytes()).isLessThanOrEqualTo(64 * 1024);
+                total += chunk.readableBytes();
+            } finally {
+                chunk.release();
+            }
+        }
+        assertThat(total).isEqualTo(plain.length);
+        channel.finishAndReleaseAll();
     }
 }

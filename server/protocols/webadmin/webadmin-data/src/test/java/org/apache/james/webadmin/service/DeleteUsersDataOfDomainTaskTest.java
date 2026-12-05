@@ -33,6 +33,7 @@ import org.apache.james.domainlist.lib.DomainListConfiguration;
 import org.apache.james.domainlist.memory.MemoryDomainList;
 import org.apache.james.task.Task;
 import org.apache.james.user.api.DeleteUserDataTaskStep;
+import org.apache.james.user.api.UsersRepository;
 import org.apache.james.user.api.UsersRepositoryException;
 import org.apache.james.user.memory.MemoryUsersRepository;
 import org.assertj.core.api.SoftAssertions;
@@ -40,6 +41,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.reactivestreams.Publisher;
 
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 class DeleteUsersDataOfDomainTaskTest {
@@ -126,6 +128,24 @@ class DeleteUsersDataOfDomainTaskTest {
         SoftAssertions.assertSoftly(softly -> {
             softly.assertThat(result).isEqualTo(Task.Result.COMPLETED);
             softly.assertThat(task.getContext().getSuccessfulUsersCount()).isEqualTo(2L);
+            softly.assertThat(task.getContext().getFailedUsersCount()).isEqualTo(0L);
+        });
+    }
+
+    @Test
+    void shouldNotDeleteDataOfUsersOfAnotherDomain() {
+        UsersRepository mockedUsersRepository = mock(UsersRepository.class);
+        when(mockedUsersRepository.supportVirtualHosting()).thenReturn(true);
+        when(mockedUsersRepository.listUsersOfADomainReactive(DOMAIN_1))
+            .thenReturn(Flux.just(Username.of("user1@domain1.tld"), Username.of("user3@domain2.tld")));
+
+        service = new DeleteUserDataService(Set.of(new FailureStepUponUser(Set.of(Username.of("user3@domain2.tld")))));
+        DeleteUsersDataOfDomainTask task = new DeleteUsersDataOfDomainTask(service, DOMAIN_1, mockedUsersRepository);
+        Task.Result result = task.run();
+
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(result).isEqualTo(Task.Result.COMPLETED);
+            softly.assertThat(task.getContext().getSuccessfulUsersCount()).isEqualTo(1L);
             softly.assertThat(task.getContext().getFailedUsersCount()).isEqualTo(0L);
         });
     }

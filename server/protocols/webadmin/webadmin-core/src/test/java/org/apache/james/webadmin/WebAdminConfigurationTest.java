@@ -26,6 +26,8 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 
+import com.google.common.collect.ImmutableList;
+
 import nl.jqno.equalsverifier.EqualsVerifier;
 
 class WebAdminConfigurationTest {
@@ -34,6 +36,16 @@ class WebAdminConfigurationTest {
     @Test
     void buildShouldThrowWhenNoPortButEnabled() {
         assertThatThrownBy(() -> WebAdminConfiguration.builder().enabled().build())
+            .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void buildShouldThrowWhenATrustedProxyIsNotAnIpAddress() {
+        assertThatThrownBy(() -> WebAdminConfiguration.builder()
+                .enabled()
+                .port(PORT)
+                .trustedProxies(ImmutableList.of("proxy.example.com"))
+                .build())
             .isInstanceOf(IllegalStateException.class);
     }
 

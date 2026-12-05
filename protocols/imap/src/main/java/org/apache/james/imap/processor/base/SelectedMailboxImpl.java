@@ -41,6 +41,7 @@ import java.util.concurrent.locks.StampedLock;
 import jakarta.mail.Flags;
 import jakarta.mail.Flags.Flag;
 
+import org.apache.james.core.Username;
 import org.apache.james.events.Event;
 import org.apache.james.events.EventBus;
 import org.apache.james.events.EventListener;
@@ -52,6 +53,8 @@ import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.MessageManager;
 import org.apache.james.mailbox.MessageUid;
 import org.apache.james.mailbox.NullableMessageSequenceNumber;
+import org.apache.james.mailbox.acl.MailboxACLResolver;
+import org.apache.james.mailbox.acl.UnionMailboxACLResolver;
 import org.apache.james.mailbox.events.MailboxEvents.Added;
 import org.apache.james.mailbox.events.MailboxEvents.Expunged;
 import org.apache.james.mailbox.events.MailboxEvents.FlagsUpdated;
@@ -62,6 +65,7 @@ import org.apache.james.mailbox.events.MailboxEvents.MailboxRenamed;
 import org.apache.james.mailbox.events.MailboxEvents.MessageEvent;
 import org.apache.james.mailbox.events.MailboxIdRegistrationKey;
 import org.apache.james.mailbox.exception.MailboxException;
+import org.apache.james.mailbox.exception.UnsupportedRightException;
 import org.apache.james.mailbox.model.MailboxACL;
 import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.MailboxPath;
@@ -85,6 +89,7 @@ import reactor.core.scheduler.Schedulers;
 public class SelectedMailboxImpl implements SelectedMailbox, EventListener.ReactiveEventListener {
     private static final Void VOID = null;
     private static final Flag UNINTERESTING_FLAGS = Flag.RECENT;
+    private static final MailboxACLResolver ACL_RESOLVER = new UnionMailboxACLResolver();
 
     @VisibleForTesting
     static class ApplicableFlags {
@@ -529,17 +534,21 @@ public class SelectedMailboxImpl implements SelectedMailbox, EventListener.React
         if (aclUpdated.getMailboxPath().belongsTo(mailboxSession)) {
             return VOID;
         }
-        MailboxACL.EntryKey userKey = MailboxACL.EntryKey.createUserEntryKey(mailboxSession.getUser());
-        if (canRead(aclUpdated.getAclDiff().getOldACL(), userKey) && !canRead(aclUpdated.getAclDiff().getNewACL(), userKey)) {
+        Username owner = aclUpdated.getMailboxPath().getUser();
+        if (canRead(aclUpdated.getAclDiff().getOldACL(), owner) && !canRead(aclUpdated.getAclDiff().getNewACL(), owner)) {
             readRightRevoked.set(true);
         }
         return VOID;
     }
 
-    private boolean canRead(MailboxACL acl, MailboxACL.EntryKey userKey) {
-        return Optional.ofNullable(acl.getEntries().get(userKey))
-            .map(rights -> rights.contains(MailboxACL.Right.Read))
-            .orElse(false);
+    private boolean canRead(MailboxACL acl, Username owner) {
+        // Effective rights, as the store resolves them: anyone, authenticated and negative entries apply
+        try {
+            return ACL_RESOLVER.resolveRights(mailboxSession.getUser(), acl, owner)
+                .contains(MailboxACL.Right.Read);
+        } catch (UnsupportedRightException e) {
+            return false;
+        }
     }
 
     private Void handleMailboxExpunge(MessageEvent messageEvent) {

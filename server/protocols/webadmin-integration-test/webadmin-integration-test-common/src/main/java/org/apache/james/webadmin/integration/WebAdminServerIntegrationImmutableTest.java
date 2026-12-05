@@ -31,9 +31,12 @@ import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 
 import java.io.ByteArrayOutputStream;
-import java.util.zip.ZipOutputStream;
 
+import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
+import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream;
 import org.apache.james.GuiceJamesServer;
+import org.apache.james.mailbox.backup.zip.EntryTypeExtraField;
+import org.apache.james.mailbox.backup.zip.MailboxIdExtraField;
 import org.apache.james.probe.DataProbe;
 import org.apache.james.utils.DataProbeImpl;
 import org.apache.james.utils.WebAdminGuiceProbe;
@@ -274,14 +277,18 @@ public abstract class WebAdminServerIntegrationImmutableTest {
         dataProbe.addUser(RESTORE_USER, "anyPassword");
 
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        try (ZipOutputStream zos = new ZipOutputStream(baos)) {
-            // empty zip
+        try (ZipArchiveOutputStream zip = new ZipArchiveOutputStream(baos)) {
+            ZipArchiveEntry mailboxEntry = new ZipArchiveEntry("INBOX/");
+            mailboxEntry.addExtraField(EntryTypeExtraField.TYPE_MAILBOX);
+            mailboxEntry.addExtraField(new MailboxIdExtraField("1"));
+            zip.putArchiveEntry(mailboxEntry);
+            zip.closeArchiveEntry();
         }
-        byte[] emptyZip = baos.toByteArray();
+        byte[] backup = baos.toByteArray();
 
         String taskId = with()
             .queryParam("task", "restore")
-            .body(emptyZip)
+            .body(backup)
             .post("/users/" + RESTORE_USER + "/mailboxes")
             .jsonPath()
             .get("taskId");

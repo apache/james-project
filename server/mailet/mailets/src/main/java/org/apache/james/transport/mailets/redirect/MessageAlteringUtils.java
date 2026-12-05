@@ -20,7 +20,6 @@ package org.apache.james.transport.mailets.redirect;
 
 import java.io.ByteArrayOutputStream;
 import java.util.Enumeration;
-import java.util.Optional;
 
 import jakarta.mail.BodyPart;
 import jakarta.mail.Header;
@@ -32,13 +31,13 @@ import jakarta.mail.internet.MimeMultipart;
 
 import org.apache.james.server.core.MimeMessageUtil;
 import org.apache.james.transport.mailets.utils.MimeMessageUtils;
+import org.apache.james.transport.util.MimeFileNames;
 import org.apache.mailet.Mail;
 import org.apache.mailet.base.RFC2822Headers;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.google.common.annotations.VisibleForTesting;
-import com.google.common.base.CharMatcher;
 import com.google.common.base.Preconditions;
 
 public class MessageAlteringUtils {
@@ -168,14 +167,7 @@ public class MessageAlteringUtils {
     }
 
     @VisibleForTesting String getFileName(String subject) {
-        // The decoded Subject may hold line breaks, that would end up in the header block of the attachment part
-        String fileName = Optional.ofNullable(subject)
-            .map(value -> CharMatcher.javaIsoControl().replaceFrom(value, ' ').trim())
-            .orElse("");
-        if (!fileName.isEmpty()) {
-            return fileName;
-        }
-        return "No Subject";
+        return MimeFileNames.fromSubject(subject);
     }
 
     private MimeBodyPart getErrorPart(Mail originalMail) throws MessagingException {

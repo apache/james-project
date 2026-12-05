@@ -29,6 +29,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.util.Collection;
 
 import jakarta.mail.Address;
@@ -36,11 +37,15 @@ import jakarta.mail.MessagingException;
 import jakarta.mail.SendFailedException;
 import jakarta.mail.internet.InternetAddress;
 
+import org.apache.james.dnsservice.api.DNSService;
+import org.apache.james.dnsservice.api.InMemoryDNSService;
 import org.apache.james.dnsservice.api.TemporaryResolutionException;
+import org.apache.james.dnsservice.library.MXHostAddressIterator;
 import org.apache.james.domainlist.api.DomainList;
 import org.apache.mailet.HostAddress;
 import org.apache.mailet.Mail;
 import org.apache.mailet.MailetContext;
+import org.apache.mailet.base.Converter7Bit;
 import org.apache.mailet.base.MailAddressFixture;
 import org.apache.mailet.base.test.FakeMail;
 import org.apache.mailet.base.test.FakeMailetConfig;
@@ -252,6 +257,21 @@ class MailDelivrerTest {
     }
 
     @Test
+    void deliverShouldExplainWhenTheMxRecordsResolveOnlyToThisServer() throws Exception {
+        Mail mail = FakeMail.builder().name("name").recipients(MailAddressFixture.ANY_AT_JAMES, MailAddressFixture.OTHER_AT_JAMES).build();
+
+        DNSService dns = new InMemoryDNSService()
+            .registerRecord("mx.james.apache.org", ImmutableList.of(InetAddress.getByName("127.0.0.1")), ImmutableList.of(), ImmutableList.of());
+        when(dnsHelper.retrieveHostAddressIterator(MailAddressFixture.JAMES_APACHE_ORG, false))
+            .thenReturn(MXHostAddressIterator.forMxRecords(ImmutableList.of("mx.james.apache.org").iterator(), dns, false, false));
+
+        ExecutionResult executionResult = testee.deliver(mail);
+
+        assertThat(executionResult.getException())
+            .hasValueSatisfying(e -> assertThat(e.getMessage()).startsWith("MX of james.apache.org resolves only to this server"));
+    }
+
+    @Test
     void deliverShouldReturnTemporaryErrorWhenToleratedDNSProblem() throws Exception {
         Mail mail = FakeMail.builder().name("name").recipients(MailAddressFixture.ANY_AT_JAMES, MailAddressFixture.OTHER_AT_JAMES).build();
         DeliveryRetriesHelper.incrementRetries(mail);
@@ -322,6 +342,22 @@ class MailDelivrerTest {
         when(dnsHelper.retrieveHostAddressIterator(MailAddressFixture.JAMES_APACHE_ORG, false)).thenReturn(dnsEntries);
         when(mailDelivrerToHost.tryDeliveryToHost(any(Mail.class), any(Collection.class), any(HostAddress.class)))
             .thenThrow(new MessagingException("500 : Horrible way to manage Server Return code"));
+        ExecutionResult executionResult = testee.deliver(mail);
+
+        verify(mailDelivrerToHost, times(1)).tryDeliveryToHost(any(Mail.class), any(Collection.class), any(HostAddress.class));
+        assertThat(executionResult.getExecutionState()).isEqualTo(ExecutionResult.ExecutionState.PERMANENT_FAILURE);
+    }
+
+    @Test
+    void deliverShouldFailPermanentlyWhenTheMessageCannotBeConverted() throws Exception {
+        Mail mail = FakeMail.builder().name("name").recipients(MailAddressFixture.ANY_AT_JAMES, MailAddressFixture.OTHER_AT_JAMES).build();
+
+        UnmodifiableIterator<HostAddress> dnsEntries = ImmutableList.of(
+            HOST_ADDRESS_1,
+            HOST_ADDRESS_2).iterator();
+        when(dnsHelper.retrieveHostAddressIterator(MailAddressFixture.JAMES_APACHE_ORG, false)).thenReturn(dnsEntries);
+        when(mailDelivrerToHost.tryDeliveryToHost(any(Mail.class), any(Collection.class), any(HostAddress.class)))
+            .thenThrow(new Converter7Bit.TooDeeplyNestedException("too deep"));
         ExecutionResult executionResult = testee.deliver(mail);
 
         verify(mailDelivrerToHost, times(1)).tryDeliveryToHost(any(Mail.class), any(Collection.class), any(HostAddress.class));

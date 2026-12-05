@@ -36,10 +36,12 @@ import org.apache.james.core.Domain;
 import org.apache.james.core.MailAddress;
 import org.apache.james.dnsservice.api.DNSService;
 import org.apache.james.dnsservice.api.TemporaryResolutionException;
+import org.apache.james.dnsservice.library.MXHostAddressIterator;
 import org.apache.james.lifecycle.api.LifecycleUtil;
 import org.apache.mailet.HostAddress;
 import org.apache.mailet.Mail;
 import org.apache.mailet.MailetContext;
+import org.apache.mailet.base.Converter7Bit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -87,6 +89,9 @@ public class MailDelivrer {
             return tryDeliver(mail);
         } catch (SendFailedException sfe) {
             return handleSenderFailedException(mail, sfe);
+        } catch (Converter7Bit.TooDeeplyNestedException ex) {
+            // Converting the message again would fail again
+            return logAndReturn(mail, ExecutionResult.permanentFailure(ex));
         } catch (MessagingException ex) {
             // We check whether this is a 5xx error message, which indicates a permanent failure (like account doesn't exist
             // or mailbox is full or domain is setup wrong). We fail permanently if this was a 5xx error
@@ -113,7 +118,7 @@ public class MailDelivrer {
             // will hold all the possible target servers
             Iterator<HostAddress> targetServers = dnsHelper.retrieveHostAddressIterator(host.asString(), configuration.isSSLEnable());
             if (!targetServers.hasNext()) {
-                return handleNoTargetServer(mail, host);
+                return handleNoTargetServer(mail, host, targetServers);
             }
             return doDeliver(mail, InternetAddressConverter.convert(mail.getRecipients()), targetServers);
         } catch (TemporaryResolutionException e) {
@@ -278,15 +283,22 @@ public class MailDelivrer {
         }
     }
 
-    private ExecutionResult handleNoTargetServer(Mail mail, Domain host) {
+    private ExecutionResult handleNoTargetServer(Mail mail, Domain host, Iterator<HostAddress> targetServers) {
         LOGGER.info("No mail server found for: {}", host.name());
-        MessagingException messagingException = new MessagingException("There are no DNS entries for the hostname " + host + ".  I cannot determine where to send this message.");
+        MessagingException messagingException = new MessagingException(noTargetServerMessage(host, targetServers));
         int retry = DeliveryRetriesHelper.retrieveRetries(mail);
         if (retry >= configuration.getDnsProblemRetry()) {
             return logAndReturn(mail, ExecutionResult.permanentFailure(messagingException));
         } else {
             return logAndReturn(mail, ExecutionResult.temporaryFailure(messagingException));
         }
+    }
+
+    private static String noTargetServerMessage(Domain host, Iterator<HostAddress> targetServers) {
+        if (targetServers instanceof MXHostAddressIterator mxHostAddresses && mxHostAddresses.resolvesOnlyToThisServer()) {
+            return "MX of " + host.asString() + " resolves only to this server.  Delivering there would make this message loop.";
+        }
+        return "There are no DNS entries for the hostname " + host + ".  I cannot determine where to send this message.";
     }
 
     private void logSendFailedException(SendFailedException sfe) {

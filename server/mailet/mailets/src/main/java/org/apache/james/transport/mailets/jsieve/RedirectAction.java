@@ -25,6 +25,7 @@ import org.apache.james.lifecycle.api.LifecycleUtil;
 import org.apache.james.server.core.MailImpl;
 import org.apache.jsieve.mail.Action;
 import org.apache.jsieve.mail.ActionRedirect;
+import org.apache.mailet.Attribute;
 import org.apache.mailet.Mail;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,12 +58,15 @@ public class RedirectAction implements MailAction {
      */
     public void execute(ActionRedirect anAction, Mail aMail, ActionContext context) throws MessagingException {
         ActionUtils.detectAndHandleLocalLooping(aMail, context, "redirect");
+        MailAddress target = new MailAddress(anAction.getAddress());
+        Attribute redirectHistory = ActionUtils.redirectHistory(aMail, context, target);
 
         MailImpl redirectedMail = MailImpl.builder()
-            .name("redirect-" + aMail.getName())
+            .name(MailImpl.getId())
             .sender(aMail.getMaybeSender())
-            .addRecipient(new MailAddress(anAction.getAddress()))
+            .addRecipient(target)
             .mimeMessage(aMail.getMessage())
+            .addAttribute(redirectHistory)
             .build();
         try {
             context.post(redirectedMail);

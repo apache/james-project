@@ -19,7 +19,9 @@
 
 package org.apache.james.mailbox.store;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -29,10 +31,12 @@ import org.apache.james.mailbox.MailboxAnnotationManager;
 import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.ReadOnlyAnnotationPredicate;
 import org.apache.james.mailbox.exception.AnnotationException;
+import org.apache.james.mailbox.exception.AnnotationTooBigException;
 import org.apache.james.mailbox.exception.InsufficientRightsException;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.exception.MailboxNotFoundException;
 import org.apache.james.mailbox.exception.PrivateAnnotationException;
+import org.apache.james.mailbox.exception.TooManyAnnotationsException;
 import org.apache.james.mailbox.model.Mailbox;
 import org.apache.james.mailbox.model.MailboxACL.Right;
 import org.apache.james.mailbox.model.MailboxAnnotation;
@@ -41,7 +45,8 @@ import org.apache.james.mailbox.model.MailboxConstants;
 import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.mailbox.store.mail.AnnotationMapper;
-import org.apache.james.util.FunctionalUtils;
+
+import com.google.common.collect.ImmutableMap;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -136,35 +141,61 @@ public class StoreMailboxAnnotationManager implements MailboxAnnotationManager {
                 .switchIfEmpty(Mono.error(new MailboxNotFoundException(mailboxPath)))
             .flatMap(mailbox -> checkPrivateAnnotationsCanBeSet(mailbox, session, mailboxAnnotations))
             .map(Mailbox::getMailboxId)
-            .flatMapMany(mailboxId -> Flux.fromIterable(mailboxAnnotations)
-                .concatMap(annotation -> {
-                    if (readOnlyPredicate.isReadOnly(annotation.getKey())) {
-                        return Mono.error(new AnnotationException("annotation is read-only: " + annotation.getKey().asString()));
-                    }
-                    if (annotation.isNil()) {
-                        return Mono.from(annotationMapper.deleteAnnotationReactive(mailboxId, annotation.getKey()));
-                    }
-                    return canInsertOrUpdate(mailboxId, annotation, annotationMapper)
-                        .filter(FunctionalUtils.identityPredicate())
-                        .flatMap(can -> Mono.from(annotationMapper.insertAnnotationReactive(mailboxId, annotation)));
-                }))
-            .then());
+            .flatMap(mailboxId -> checkAnnotationsCanBeUpdated(mailboxId, mailboxAnnotations, annotationMapper)
+                .then(Flux.fromIterable(mailboxAnnotations)
+                    .concatMap(annotation -> {
+                        if (annotation.isNil()) {
+                            return Mono.from(annotationMapper.deleteAnnotationReactive(mailboxId, annotation.getKey()));
+                        }
+                        return Mono.from(annotationMapper.insertAnnotationReactive(mailboxId, annotation));
+                    })
+                    .then())));
     }
 
-    private Mono<Boolean> canInsertOrUpdate(MailboxId mailboxId, MailboxAnnotation annotation, AnnotationMapper annotationMapper) {
-        return Mono.just(annotation.size() > limitAnnotationSize)
-            .filter(FunctionalUtils.identityPredicate())
-            .flatMap(limited -> Mono.<Boolean>error(new AnnotationException("annotation too big.")))
-            .switchIfEmpty(annotationCountCanInsertOrUpdate(mailboxId, annotation, annotationMapper));
+    /**
+     * RFC 5464 section 4.3: when an entry can not be set, no entry of the command is changed. Every entry is thus
+     * checked before any write.
+     */
+    private Mono<Void> checkAnnotationsCanBeUpdated(MailboxId mailboxId, List<MailboxAnnotation> mailboxAnnotations, AnnotationMapper annotationMapper) {
+        Optional<MailboxAnnotation> readOnlyAnnotation = mailboxAnnotations.stream()
+            .filter(annotation -> readOnlyPredicate.isReadOnly(annotation.getKey()))
+            .findFirst();
+        if (readOnlyAnnotation.isPresent()) {
+            return Mono.error(new AnnotationException("annotation is read-only: " + readOnlyAnnotation.get().getKey().asString()));
+        }
+        if (mailboxAnnotations.stream().anyMatch(annotation -> annotation.size() > limitAnnotationSize)) {
+            return Mono.error(new AnnotationTooBigException(limitAnnotationSize));
+        }
+        return checkAnnotationCount(mailboxId, mailboxAnnotations, annotationMapper);
     }
 
-    private Mono<Boolean> annotationCountCanInsertOrUpdate(MailboxId mailboxId, MailboxAnnotation annotation, AnnotationMapper annotationMapper) {
-        return Mono.from(annotationMapper.existReactive(mailboxId, annotation))
-            .filter(FunctionalUtils.identityPredicate().negate())
-            .flatMap(exist -> Mono.from(annotationMapper.countAnnotationsReactive(mailboxId))
-                .filter(count -> count >= limitOfAnnotations)
-                .flatMap(limited -> Mono.<Boolean>error(new AnnotationException("too many annotations."))))
-            .switchIfEmpty(Mono.just(true));
+    private Mono<Void> checkAnnotationCount(MailboxId mailboxId, List<MailboxAnnotation> mailboxAnnotations, AnnotationMapper annotationMapper) {
+        // The last value given for a key is the one stored once the command is applied
+        Collection<MailboxAnnotation> finalAnnotations = mailboxAnnotations.stream()
+            .collect(ImmutableMap.toImmutableMap(MailboxAnnotation::getKey, Function.identity(), (first, last) -> last))
+            .values();
+
+        return Flux.fromIterable(finalAnnotations)
+            .concatMap(annotation -> Mono.from(annotationMapper.existReactive(mailboxId, annotation))
+                .map(exists -> countChange(annotation, exists)))
+            .collectList()
+            .flatMap(countChanges -> {
+                boolean addsAnnotation = countChanges.stream().anyMatch(change -> change > 0);
+                if (!addsAnnotation) {
+                    return Mono.empty();
+                }
+                int countChange = countChanges.stream().mapToInt(Integer::intValue).sum();
+                return Mono.from(annotationMapper.countAnnotationsReactive(mailboxId))
+                    .filter(count -> count + countChange > limitOfAnnotations)
+                    .flatMap(limited -> Mono.<Void>error(new TooManyAnnotationsException()));
+            });
+    }
+
+    private int countChange(MailboxAnnotation annotation, boolean exists) {
+        if (annotation.isNil()) {
+            return exists ? -1 : 0;
+        }
+        return exists ? 0 : 1;
     }
 
     @Override

@@ -157,6 +157,34 @@ public abstract class AnnotationMapperTest {
     }
 
     @Test
+    void getAnnotationsByKeysWithOneDepthShouldNotReturnGrandchildrenWhenADeeperKeyIsRequested() {
+        annotationMapper.insertAnnotation(mailboxId, PRIVATE_CHILD_ANNOTATION);
+
+        assertThat(annotationMapper.getAnnotationsByKeysWithOneDepth(mailboxId,
+                ImmutableSet.of(MailboxAnnotationKey.forRetrieval("/private"), SHARED_KEY)))
+            .isEmpty();
+    }
+
+    @Test
+    void getAnnotationsByKeysWithOneDepthShouldReturnOnceAnEntryMatchingSeveralKeys() {
+        annotationMapper.insertAnnotation(mailboxId, PRIVATE_ANNOTATION);
+
+        assertThat(annotationMapper.getAnnotationsByKeysWithOneDepth(mailboxId,
+                ImmutableSet.of(MailboxAnnotationKey.forRetrieval("/private"), PRIVATE_KEY)))
+            .containsExactly(PRIVATE_ANNOTATION);
+    }
+
+    @Test
+    void getAnnotationsByKeysWithAllDepthShouldReturnOnceAnEntryMatchingSeveralKeys() {
+        annotationMapper.insertAnnotation(mailboxId, PRIVATE_ANNOTATION);
+        annotationMapper.insertAnnotation(mailboxId, PRIVATE_CHILD_ANNOTATION);
+
+        assertThat(annotationMapper.getAnnotationsByKeysWithAllDepth(mailboxId,
+                ImmutableSet.of(MailboxAnnotationKey.forRetrieval("/private"), PRIVATE_KEY, PRIVATE_CHILD_KEY)))
+            .containsExactlyInAnyOrder(PRIVATE_ANNOTATION, PRIVATE_CHILD_ANNOTATION);
+    }
+
+    @Test
     void getAnnotationsByKeysWithOneDepthShouldReturnTheChildrenEntriesEvenItDoesNotExist() {
         annotationMapper.insertAnnotation(mailboxId, PRIVATE_CHILD_ANNOTATION);
         annotationMapper.insertAnnotation(mailboxId, PRIVATE_GRANDCHILD_ANNOTATION);

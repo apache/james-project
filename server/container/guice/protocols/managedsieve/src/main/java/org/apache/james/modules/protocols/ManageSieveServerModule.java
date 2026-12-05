@@ -60,9 +60,11 @@ public class ManageSieveServerModule extends AbstractModule {
     @Provides
     @Singleton
     @ManageSieveDefaultSaslMechanismFactories
-    ImmutableList<SaslMechanismFactory> provideDefaultManageSieveSaslMechanismFactories(OauthBearerSaslMechanismFactory oauthBearer,
-                                                                                        XOauth2SaslMechanismFactory xoauth2) {
-        return ImmutableList.of(new PlainSaslMechanismFactory(false), oauthBearer, xoauth2);
+    ImmutableList<SaslMechanismFactory> provideDefaultManageSieveSaslMechanismFactories() {
+        return ImmutableList.of(
+            new PlainSaslMechanismFactory(ManageSieveServerFactory.REQUIRE_SSL_DEFAULT),
+            new OauthBearerSaslMechanismFactory(ManageSieveServerFactory.REQUIRE_SSL_DEFAULT),
+            new XOauth2SaslMechanismFactory(ManageSieveServerFactory.REQUIRE_SSL_DEFAULT));
     }
 
     @Provides

@@ -47,30 +47,37 @@ C: a9 GETACL INBOX
 S: \* ACL "INBOX" "bob" "l" "owner" "aeiklprstwx"
 S: a9 OK GETACL completed.
 
-C: a10 SETACL INBOX anyone r
+C: a10 SETACL INBOX anyone p
 S: a10 OK SETACL completed.
 
 C: a11 GETACL INBOX
-S: \* ACL "INBOX" "bob" "l" "anyone" "r" "owner" "aeiklprstwx"|\* ACL "INBOX" "anyone" "r" "bob" "l" "owner" "aeiklprstwx"
+S: \* ACL "INBOX" "bob" "l" "anyone" "p" "owner" "aeiklprstwx"|\* ACL "INBOX" "anyone" "p" "bob" "l" "owner" "aeiklprstwx"
 S: a11 OK GETACL completed.
 
 C: a12 SETACL INBOX -bob r
 S: a12 OK SETACL completed.
 
 C: a13 GETACL INBOX
-S: \* ACL "INBOX" "bob" "l" "anyone" "r" "-bob" "r" "owner" "aeiklprstwx"|\* ACL "INBOX" "-bob" "r" "anyone" "r" "bob" "l" "owner" "aeiklprstwx"
+S: \* ACL "INBOX" "bob" "l" "anyone" "p" "-bob" "r" "owner" "aeiklprstwx"|\* ACL "INBOX" "-bob" "r" "anyone" "p" "bob" "l" "owner" "aeiklprstwx"
 S: a13 OK GETACL completed.
 
 C: a14 SETACL INBOX -bob -r
 S: a14 OK SETACL completed.
 
 C: a15 GETACL INBOX
-S: \* ACL "INBOX" "bob" "l" "anyone" "r" "owner" "aeiklprstwx"|\* ACL "INBOX" "anyone" "r" "bob" "l" "owner" "aeiklprstwx"
+S: \* ACL "INBOX" "bob" "l" "anyone" "p" "owner" "aeiklprstwx"|\* ACL "INBOX" "anyone" "p" "bob" "l" "owner" "aeiklprstwx"
 S: a15 OK GETACL completed.
 
-C: a16 SETACL INBOX anyone -r
+C: a16 SETACL INBOX anyone -p
 S: a16 OK SETACL completed.
 
 C: a17 GETACL INBOX
 S: \* ACL "INBOX" "bob" "l" "owner" "aeiklprstwx"
 S: a17 OK GETACL completed.
+
+C: a18 SETACL INBOX anyone lr
+S: a18 NO SETACL failed. Only the Post right can be granted to anyone or authenticated.
+
+C: a19 GETACL INBOX
+S: \* ACL "INBOX" "bob" "l" "owner" "aeiklprstwx"
+S: a19 OK GETACL completed.

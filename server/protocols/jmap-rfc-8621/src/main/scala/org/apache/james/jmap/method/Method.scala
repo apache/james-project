@@ -126,7 +126,7 @@ trait SetRequest extends ValidableRequest {
     validateIdCounts(configuration)
 
   def validateIdCounts(configuration: JmapRfc8621Configuration) = {
-    if (idCount > configuration.maxObjectsInGet.value.value) {
+    if (idCount > configuration.maxObjectsInSet.value.value) {
       Left(RequestTooLargeException(s"Too many items in a set request ${this.getClass}. " +
         s"Got $idCount items instead of maximum ${configuration.maxObjectsInSet.value}."))
     } else {

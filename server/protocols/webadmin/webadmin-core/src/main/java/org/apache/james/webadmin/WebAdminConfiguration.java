@@ -20,14 +20,18 @@
 
 package org.apache.james.webadmin;
 
+import java.net.InetAddress;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
+import com.google.common.net.InetAddresses;
 
 public class WebAdminConfiguration {
 
@@ -63,6 +67,7 @@ public class WebAdminConfiguration {
         private Optional<String> jwtPublicKey = Optional.empty();
         private Optional<Integer> maxThreadCount = Optional.empty();
         private Optional<Integer> minThreadCount = Optional.empty();
+        private ImmutableList.Builder<String> trustedProxies = ImmutableList.builder();
 
         public Builder jwtPublicKeyPEM(String jwtPublicKeyPEM) {
             this.jwtPublicKey = Optional.of(jwtPublicKeyPEM);
@@ -165,10 +170,21 @@ public class WebAdminConfiguration {
             return this;
         }
 
+        /**
+         * IP addresses of the proxies whose Forwarded and X-Forwarded-* headers are applied to the request.
+         */
+        public Builder trustedProxies(Collection<String> trustedProxies) {
+            this.trustedProxies.addAll(trustedProxies);
+            return this;
+        }
+
         public WebAdminConfiguration build() {
             Preconditions.checkState(enabled.isPresent(), "You need to explicitly enable or disable WebAdmin server");
             Preconditions.checkState(!enabled.get() || port.isPresent(), "You need to specify a port for WebAdminConfiguration");
             boolean corsEnabled = enableCORS.orElse(DEFAULT_CORS_DISABLED);
+            List<String> trustedProxyAddresses = trustedProxies.build();
+            trustedProxyAddresses.forEach(address -> Preconditions.checkState(InetAddresses.isInetAddress(address),
+                "Trusted proxies need to be IP addresses, got '%s'", address));
             Preconditions.checkState(!corsEnabled || urlCORSOrigin.filter(origin -> !origin.isBlank()).isPresent(),
                 "You need to specify the allowed origin (cors.origin) when enabling CORS");
 
@@ -183,7 +199,8 @@ public class WebAdminConfiguration {
                 password,
                 readOnlyPassword,
                 maxThreadCount,
-                minThreadCount);
+                minThreadCount,
+                trustedProxyAddresses);
         }
     }
 
@@ -199,12 +216,13 @@ public class WebAdminConfiguration {
     private final Optional<String> readOnlyPassword;
     private final Optional<Integer> maxThreadCount;
     private final Optional<Integer> minThreadCount;
+    private final List<String> trustedProxies;
 
     @VisibleForTesting
     WebAdminConfiguration(boolean enabled, Optional<PortSupplier> port, Optional<TlsConfiguration> tlsConfiguration,
                           boolean enableCORS, String urlCORSOrigin, String host, List<String> additionalRoutes, 
                           Optional<String> jwtPublicKey, Optional<String> password, Optional<String> readOnlyPassword,
-                          Optional<Integer> maxThreadCount, Optional<Integer> minThreadCount) {
+                          Optional<Integer> maxThreadCount, Optional<Integer> minThreadCount, List<String> trustedProxies) {
         this.enabled = enabled;
         this.port = port;
         this.tlsConfiguration = tlsConfiguration;
@@ -217,6 +235,13 @@ public class WebAdminConfiguration {
         this.readOnlyPassword = readOnlyPassword;
         this.maxThreadCount = maxThreadCount;
         this.minThreadCount = minThreadCount;
+        this.trustedProxies = trustedProxies;
+    }
+
+    public Set<InetAddress> getTrustedProxies() {
+        return trustedProxies.stream()
+            .map(InetAddresses::forString)
+            .collect(ImmutableSet.toImmutableSet());
     }
 
     public Optional<Integer> getMaxThreadCount() {
@@ -287,7 +312,8 @@ public class WebAdminConfiguration {
                 && Objects.equals(this.readOnlyPassword, that.readOnlyPassword)
                 && Objects.equals(this.additionalRoutes, that.additionalRoutes)
                 && Objects.equals(this.minThreadCount, that.minThreadCount)
-                && Objects.equals(this.maxThreadCount, that.maxThreadCount);
+                && Objects.equals(this.maxThreadCount, that.maxThreadCount)
+                && Objects.equals(this.trustedProxies, that.trustedProxies);
         }
         return false;
     }
@@ -295,6 +321,6 @@ public class WebAdminConfiguration {
     @Override
     public final int hashCode() {
         return Objects.hash(enabled, port, tlsConfiguration, enableCORS, jwtPublicKey, urlCORSOrigin, host, 
-            password, readOnlyPassword, additionalRoutes, minThreadCount, maxThreadCount);
+            password, readOnlyPassword, additionalRoutes, minThreadCount, maxThreadCount, trustedProxies);
     }
 }

@@ -21,6 +21,7 @@ package org.apache.james.jmap.routes
 import java.io.InputStream
 import java.lang.Boolean.{FALSE, TRUE, valueOf}
 import java.nio.charset.StandardCharsets
+import java.text.Normalizer
 import java.util.concurrent.Callable
 import java.util.function.Consumer
 import java.util.stream.Stream
@@ -54,8 +55,6 @@ import org.apache.james.mailbox.model.ContentType.{MediaType, MimeType, SubType}
 import org.apache.james.mailbox.model._
 import org.apache.james.mailbox.{AttachmentIdFactory, AttachmentManager, MailboxSession, MessageIdManager}
 import org.apache.james.metrics.api.{Metric, MetricFactory}
-import org.apache.james.mime4j.codec.EncoderUtil
-import org.apache.james.mime4j.codec.EncoderUtil.Usage
 import org.apache.james.mime4j.dom.SingleBody
 import org.apache.james.mime4j.message.DefaultMessageWriter
 import org.apache.james.util.ReactorUtils
@@ -67,6 +66,7 @@ import reactor.core.scala.publisher.{SFlux, SMono}
 import reactor.core.scheduler.Schedulers
 import reactor.netty.http.server.{HttpServerRequest, HttpServerResponse}
 
+import scala.annotation.tailrec
 import scala.jdk.CollectionConverters._
 import scala.util.{Failure, Success, Try}
 
@@ -75,17 +75,103 @@ object DownloadRoutes {
 
   val BUFFER_SIZE: Int = 16 * 1024
 
-  // Media types a browser renders as an active document able to run scripts
-  private val ACTIVE_MIME_TYPES: Set[String] = Set(
-    "text/html",
-    "application/xhtml+xml",
-    "image/svg+xml",
-    "text/xml",
-    "application/xml",
-    "text/xsl")
+  // Media types a browser renders passively: neither as a document able to run scripts, nor as an XML document
+  private val PASSIVE_MIME_TYPES: Set[String] = Set(
+    "text/plain",
+    "text/csv",
+    "text/calendar",
+    "text/vcard",
+    "text/markdown",
+    "message/rfc822",
+    "application/pdf",
+    "application/json",
+    "application/octet-stream",
+    "image/png",
+    "image/jpeg",
+    "image/jpg",
+    "image/pjpeg",
+    "image/tiff",
+    "image/heic",
+    "image/heif",
+    "image/gif",
+    "image/webp",
+    "image/bmp",
+    "image/avif",
+    "image/apng",
+    "image/x-icon",
+    "image/vnd.microsoft.icon")
+  private val PASSIVE_TOP_LEVEL_TYPES: Set[String] = Set("audio", "video")
+  private val TOKEN: String = "[!#$%&'*+.^_`|~0-9a-z-]+"
+  private val MIME_TYPE_ESSENCE = s"($TOKEN)/($TOKEN)".r
 
+  // Browsers split a Content-Type on commas and use the last media type that parses (WHATWG Fetch "extract a MIME type"):
+  // only a single well formed media type known to be rendered passively can be served inline
   def isActiveContent(contentType: String): Boolean =
-    ACTIVE_MIME_TYPES.contains(contentType.split(';').head.trim.toLowerCase(Locale.US))
+    containsSeveralMediaTypes(contentType) || !contentType.split(';').headOption
+      .map(_.trim.toLowerCase(Locale.US))
+      .exists(isPassiveMimeType)
+
+  // A comma outside of a quoted-string separates media types, as when browsers split the header value
+  private def containsSeveralMediaTypes(contentType: String): Boolean = {
+    @tailrec
+    def loop(index: Int, quoted: Boolean): Boolean =
+      if (index >= contentType.length) {
+        false
+      } else {
+        contentType.charAt(index) match {
+          case '\\' if quoted => loop(index + 2, quoted)
+          case '"' => loop(index + 1, !quoted)
+          case ',' if !quoted => true
+          case _ => loop(index + 1, quoted)
+        }
+      }
+
+    loop(0, quoted = false)
+  }
+
+  private def isPassiveMimeType(essence: String): Boolean = essence match {
+    case MIME_TYPE_ESSENCE(topLevelType, subType) =>
+      PASSIVE_MIME_TYPES.contains(essence) || (PASSIVE_TOP_LEVEL_TYPES.contains(topLevelType) && !subType.endsWith("+xml"))
+    case _ => false
+  }
+
+  // RFC 8187 attr-char, the characters an ext-value carries without percent encoding
+  private val ATTR_CHAR: CharMatcher = CharMatcher.inRange('a', 'z')
+    .or(CharMatcher.inRange('A', 'Z'))
+    .or(CharMatcher.inRange('0', '9'))
+    .or(CharMatcher.anyOf("!#$&+-.^_`|~"))
+
+  // RFC 6266: an ASCII name is a quoted-string, any other name a RFC 8187 ext-value preceded by an ASCII approximation (section 4.3)
+  def attachmentContentDisposition(rawName: String): String = {
+    val name = CharMatcher.javaIsoControl.removeFrom(rawName)
+    if (name.isEmpty) {
+      "attachment"
+    } else if (CharMatcher.ascii.matchesAllOf(name)) {
+      "attachment; filename=" + quotedString(name)
+    } else {
+      "attachment; filename=" + quotedString(asciiApproximation(name)) + "; filename*=UTF-8''" + percentEncode(name)
+    }
+  }
+
+  private def quotedString(name: String): String =
+    "\"" + name.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+  private def asciiApproximation(name: String): String =
+    CharMatcher.ascii.negate.replaceFrom(
+      Normalizer.normalize(name, Normalizer.Form.NFD).replaceAll("\\p{M}", ""),
+      '_')
+
+  private def percentEncode(name: String): String =
+    name.getBytes(StandardCharsets.UTF_8)
+      .map(byte => {
+        val char = (byte & 0xFF).toChar
+        if (ATTR_CHAR.matches(char)) {
+          char.toString
+        } else {
+          "%%%02X".format(byte & 0xFF)
+        }
+      })
+      .mkString
 }
 
 sealed trait BlobResolutionResult {
@@ -445,18 +531,8 @@ class DownloadRoutes @Inject()(@Named(InjectionKeys.RFC_8621) val authenticator:
     resp => resp.header(HttpHeaderNames.CACHE_CONTROL, "private, immutable, max-age=31536000")
       .header(HttpHeaderNames.VARY, HttpHeaderNames.AUTHORIZATION)
 
-  private def addContentDispositionHeaderRegardingEncoding(rawName: String, resp: HttpServerResponse): HttpServerResponse = {
-    val name = Name.normalize(rawName)
-    if (CharMatcher.ascii.matchesAllOf(name)) {
-      Try(resp.header("Content-Disposition", "attachment; filename=\"" + name + "\""))
-        // Can fail if the file name contains valid ascii character that are invalid in a contentDisposition header
-        .getOrElse(resp.header("Content-Disposition", encodedFileName(name)))
-    } else {
-      resp.header("Content-Disposition", encodedFileName(name))
-    }
-  }
-
-  private def encodedFileName(name: String) = "attachment; filename*=\"" + EncoderUtil.encodeEncodedWord(name, Usage.TEXT_TOKEN) + "\""
+  private def addContentDispositionHeaderRegardingEncoding(rawName: String, resp: HttpServerResponse): HttpServerResponse =
+    resp.header("Content-Disposition", DownloadRoutes.attachmentContentDisposition(Name.normalize(rawName)))
 
   private def queryParam(httpRequest: HttpServerRequest, parameterName: String): Option[String] =
     queryParam(parameterName, httpRequest.uri)

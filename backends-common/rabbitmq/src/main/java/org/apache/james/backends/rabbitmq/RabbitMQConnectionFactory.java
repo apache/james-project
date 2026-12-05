@@ -78,13 +78,16 @@ public class RabbitMQConnectionFactory {
                 .setConnectionTimeout(rabbitMQConfiguration.getConnectionTimeoutInMs());
             connectionFactory
                 .setNetworkRecoveryInterval(rabbitMQConfiguration.getNetworkRecoveryIntervalInMs());
+            connectionFactory
+                .setMaxInboundMessageBodySize(rabbitMQConfiguration.getMaxInboundMessageSizeInBytes());
 
             connectionFactory
                 .setUsername(rabbitMQConfiguration.getManagementCredentials().getUser());
             connectionFactory.setPassword(
                 String.valueOf(rabbitMQConfiguration.getManagementCredentials().getPassword()));
 
-            if (configuration.useSsl()) {
+            // For an amqps URI, setUri alone neither checks the host name nor applies the ssl.* settings
+            if (configuration.useSsl() || RabbitMQConfiguration.isAmqps(rabbitMQConfiguration.getUri())) {
                 setupSslConfiguration(connectionFactory);
             }
 

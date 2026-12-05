@@ -44,7 +44,7 @@ object ResponseSerializer {
     mapWrites[ClientId, ServerId](_.value.value, serverIdFormat)
 
   private implicit val createdIdsIdRead: Reads[Map[ClientId, ServerId]] =
-    Reads.mapReads[ClientId, ServerId] { clientIdString => refineV[IdConstraint](clientIdString).fold(JsError(_), id => JsSuccess(ClientId(id)))}
+    accumulatingMapReads[ClientId, ServerId] { clientIdString => refineV[IdConstraint](clientIdString).fold(JsError(_), id => JsSuccess(ClientId(id)))}
   private implicit val createdIdsFormat: Format[CreatedIds] = valueFormat[CreatedIds]
 
   // Invocation
@@ -75,6 +75,8 @@ object ResponseSerializer {
     Reads.StringReads.reads(jsValue).flatMap(string => knownCapabilityIdentifiers.get(string)
       .map(JsSuccess(_))
       .getOrElse(refineV[Uri](string).fold(JsError(_), JsSuccess(_)))))
+  private implicit val capabilityIdentifiersReads: Reads[Set[CapabilityIdentifier]] = accumulatingSeqReads[CapabilityIdentifier].map(_.toSet)
+  private implicit val invocationsReads: Reads[Seq[Invocation]] = accumulatingSeqReads[Invocation].map(_.toSeq)
   private implicit val requestObjectRead: Format[RequestObject] = Json.format[RequestObject]
 
   // ResponseObject
@@ -149,15 +151,19 @@ object ResponseSerializer {
       JsArray(errors.map(error => jsonValidationErrorWrites.writes(error)).toArray[JsValue])
     }
 
+  // Only the first errors are reported: a request can hold as many invalid entries as its size allows
+  private val MAX_REPORTED_ERRORS: Int = 100
+  private val MAX_ERROR_MESSAGE_LENGTH: Int = 16 * 1024
+
   private implicit val errorsWrites: Writes[LegacySeq[(JsPath, LegacySeq[JsonValidationError])]] =
-    (errors: LegacySeq[(JsPath, LegacySeq[JsonValidationError])]) => {
-      errors.foldLeft(JsArray.empty)((jsArray, jsError) => {
-        val (path: JsPath, list: LegacySeq[JsonValidationError]) = jsError
-        jsArray:+ JsObject(Seq(
+    (errors: LegacySeq[(JsPath, LegacySeq[JsonValidationError])]) =>
+      JsArray(errors.iterator
+        .take(MAX_REPORTED_ERRORS)
+        .map { case (path, list) => JsObject(Seq(
           "path" -> JsString(path.toJsonString),
           "messages" -> jsonValidationErrorsWrites.writes(list)))
-      })
-    }
+        }
+        .toIndexedSeq)
 
   private implicit val jsErrorWrites: Writes[JsError] = Json.writes[JsError]
 
@@ -174,7 +180,12 @@ object ResponseSerializer {
 
   def serialize(errors: JsError): JsValue = Json.toJson(errors)
 
-  def asException(errors: scala.collection.Seq[(JsPath, scala.collection.Seq[JsonValidationError])]): IllegalArgumentException = new IllegalArgumentException(serialize(JsError(errors)).toString())
+  def asException(errors: scala.collection.Seq[(JsPath, scala.collection.Seq[JsonValidationError])]): IllegalArgumentException =
+    new IllegalArgumentException(serialize(JsError(errors)).toString().take(MAX_ERROR_MESSAGE_LENGTH))
+
+  /** Reports the errors in their Scala representation, limited like [[asException]] */
+  def asUnserializedException(errors: scala.collection.Seq[(JsPath, scala.collection.Seq[JsonValidationError])]): IllegalArgumentException =
+    new IllegalArgumentException(errors.take(MAX_REPORTED_ERRORS).toString().take(MAX_ERROR_MESSAGE_LENGTH))
 
   def deserializeRequestObject(input: String): JsResult[RequestObject] = Json.parse(input).validate[RequestObject]
 

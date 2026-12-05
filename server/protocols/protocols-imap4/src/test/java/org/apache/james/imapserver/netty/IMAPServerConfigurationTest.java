@@ -46,9 +46,25 @@ class IMAPServerConfigurationTest {
                 .concurrentRequests(ImapConfiguration.DEFAULT_CONCURRENT_REQUESTS)
                 .isProvisionDefaultMailboxes(ImapConfiguration.DEFAULT_PROVISION_DEFAULT_MAILBOXES)
                 .disabledCaps(ImmutableSet.<String>of())
+                .appendLimit(IMAPServer.DEFAULT_LITERAL_SIZE_LIMIT)
                 .build();
 
         assertThat(imapConfiguration).isEqualTo(expectImapConfiguration);
+    }
+
+    @Test
+    void literalSizeShouldBeLimitedTo100MiBByDefault() {
+        assertThat(IMAPServer.getImapConfiguration(new BaseHierarchicalConfiguration()).getAppendLimit())
+            .contains(100L * 1024 * 1024);
+    }
+
+    @Test
+    void literalSizeLimitOfZeroShouldMeanUnlimited() {
+        HierarchicalConfiguration<ImmutableNode> configurationBuilder = new BaseHierarchicalConfiguration();
+        configurationBuilder.addProperty("literalSizeLimit", "0");
+
+        assertThat(IMAPServer.getImapConfiguration(configurationBuilder).getAppendLimit())
+            .isEmpty();
     }
 
     @Test
@@ -86,6 +102,7 @@ class IMAPServerConfigurationTest {
                 .concurrentRequests(42)
                 .isProvisionDefaultMailboxes(false)
                 .withCustomProperties(customProperties)
+                .appendLimit(IMAPServer.DEFAULT_LITERAL_SIZE_LIMIT)
                 .build();
 
         assertThat(imapConfiguration).isEqualTo(expectImapConfiguration);

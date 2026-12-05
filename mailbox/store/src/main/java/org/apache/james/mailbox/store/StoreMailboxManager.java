@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
 import jakarta.inject.Inject;
@@ -53,6 +54,7 @@ import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.exception.MailboxExistsException;
 import org.apache.james.mailbox.exception.MailboxNameException;
 import org.apache.james.mailbox.exception.MailboxNotFoundException;
+import org.apache.james.mailbox.exception.OverQuotaException;
 import org.apache.james.mailbox.exception.UnsupportedRightException;
 import org.apache.james.mailbox.extension.PreDeletionHook;
 import org.apache.james.mailbox.model.Mailbox;
@@ -71,6 +73,7 @@ import org.apache.james.mailbox.model.MessageId;
 import org.apache.james.mailbox.model.MessageId.Factory;
 import org.apache.james.mailbox.model.MessageRange;
 import org.apache.james.mailbox.model.MultimailboxesSearchQuery;
+import org.apache.james.mailbox.model.QuotaOperation;
 import org.apache.james.mailbox.model.QuotaRoot;
 import org.apache.james.mailbox.model.SearchOptions;
 import org.apache.james.mailbox.model.ThreadId;
@@ -83,7 +86,9 @@ import org.apache.james.mailbox.store.event.EventFactory;
 import org.apache.james.mailbox.store.mail.MailboxMapper;
 import org.apache.james.mailbox.store.mail.MessageMapper;
 import org.apache.james.mailbox.store.mail.ThreadIdGuessingAlgorithm;
+import org.apache.james.mailbox.store.mail.model.MailboxMessage;
 import org.apache.james.mailbox.store.mail.model.impl.MessageParser;
+import org.apache.james.mailbox.store.quota.QuotaChecker;
 import org.apache.james.mailbox.store.quota.QuotaComponents;
 import org.apache.james.mailbox.store.search.MessageSearchIndex;
 import org.apache.james.mailbox.store.user.SubscriptionMapper;
@@ -100,6 +105,7 @@ import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Lists;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -479,6 +485,10 @@ public class StoreMailboxManager implements MailboxManager {
             .next();
     }
 
+    /**
+     * The child gets the entries of its parent as they are stored, including anyone, authenticated or cross-domain
+     * entries written before these grants were restricted.
+     */
     private Mono<Void> inheritRightsReactive(MailboxSession mailboxSession, MailboxPath path) {
         return nearestExistingParent(mailboxSession, path)
             .flatMap(parent -> Mono.from(listRightsReactive(parent, mailboxSession)))
@@ -754,19 +764,87 @@ public class StoreMailboxManager implements MailboxManager {
         // The source and the destination are validated (existence, rights, sub-tree) before any parent is created,
         // so that a refused RENAME creates nothing. Parents are created outside the rename transaction, as CREATE does.
         return fromMailboxPublisher
-            .flatMap(mailboxes -> createMissingParents(to, toSession, createParents)
-                .then(mapper.executeReactive(doRenameMailboxes(mailboxes, to, fromSession, toSession, mapper)
-                    .doOnNext(result -> AuditTrail.entry()
-                        .username(() -> fromSession.getUser().asString())
-                        .sessionId(() -> String.valueOf(fromSession.getSessionId().getValue()))
-                        .protocol("mailbox")
-                        .action("rename")
-                        .parameters(Throwing.supplier(() -> ImmutableMap.of("mailboxId", result.getMailboxId().serialize(),
-                            "fromMailboxPath", result.getOriginPath().asString(),
-                            "toMailboxPath", result.getDestinationPath().asString())))
-                        .log("Mailbox Rename"))
-                    .collectList()
-                    .flatMap(renamedResults -> renameSubscriptionsIfNeeded(renamedResults, option, fromSession, toSession)))));
+            .flatMap(mailboxes -> {
+                AtomicReference<QuotaUsageMove> usageMove = new AtomicReference<>(QuotaUsageMove.NONE);
+                return createMissingParents(to, toSession, createParents)
+                    .flatMap(createdParents -> mapper.executeReactive(renameSubMailboxes(to, mapper, mailboxes.get(0).generateAssociatedPath(), mailboxes, fromSession, toSession, usageMove))
+                        // A rename refused by the destination quota creates nothing
+                        .onErrorResume(OverQuotaException.class, e -> deleteCreatedParents(createdParents).then(Mono.error(e))))
+                    // The usage moves as soon as the mailboxes are renamed, whatever happens to the events and subscriptions.
+                    // Failing to move it must not prevent the events and subscriptions of the renamed mailboxes either.
+                    .flatMap(renamedResults -> moveQuotaUsage(usageMove.get())
+                        .onErrorResume(e -> ReactorUtils.logAsMono(() -> LOGGER.error("Could not move the quota usage {} of renamed mailboxes", usageMove.get(), e)))
+                        .thenReturn(renamedResults))
+                    .flatMap(renamedResults -> dispatchRenamedEvents(renamedResults, fromSession)
+                        .doOnNext(result -> AuditTrail.entry()
+                            .username(() -> fromSession.getUser().asString())
+                            .sessionId(() -> String.valueOf(fromSession.getSessionId().getValue()))
+                            .protocol("mailbox")
+                            .action("rename")
+                            .parameters(Throwing.supplier(() -> ImmutableMap.of("mailboxId", result.getMailboxId().serialize(),
+                                "fromMailboxPath", result.getOriginPath().asString(),
+                                "toMailboxPath", result.getDestinationPath().asString())))
+                            .log("Mailbox Rename"))
+                        .collectList())
+                    .flatMap(renamedResults -> renameSubscriptionsIfNeeded(renamedResults, option, fromSession, toSession));
+            });
+    }
+
+    private Mono<Void> deleteCreatedParents(List<MailboxPath> createdParents) {
+        return Flux.fromIterable(Lists.reverse(createdParents))
+            .concatMap(parent -> deleteMailboxReactive(parent, createSystemSession(parent.getUser()))
+                .onErrorResume(e -> ReactorUtils.logAsMono(() -> LOGGER.warn("Failed to delete {} created for a refused rename", parent, e))))
+            .then();
+    }
+
+    private record QuotaUsageMove(QuotaRoot from, QuotaRoot to, QuotaCountUsage count, QuotaSizeUsage size) {
+        static final QuotaUsageMove NONE = new QuotaUsageMove(null, null, QuotaCountUsage.count(0), QuotaSizeUsage.size(0));
+
+        boolean isEmpty() {
+            return count.asLong() == 0 && size.asLong() == 0;
+        }
+    }
+
+    /**
+     * Renaming mailboxes into another quota root (eg under a mailbox of another user) moves their messages: the
+     * destination quota is checked before, and the usage is moved along after.
+     */
+    private Mono<QuotaUsageMove> quotaUsageToMove(List<Mailbox> mailboxes, MailboxPath to, MailboxSession fromSession, MailboxSession toSession) {
+        MailboxPath from = mailboxes.get(0).generateAssociatedPath();
+        List<Mailbox> movedMailboxes = from.isInbox() ? mailboxes.subList(0, 1) : mailboxes;
+        MessageMapper messageMapper = mailboxSessionMapperFactory.getMessageMapper(fromSession);
+
+        return Mono.zip(Mono.from(quotaRootResolver.getQuotaRootReactive(from)), Mono.from(quotaRootResolver.getQuotaRootReactive(to)))
+            .filter(roots -> !roots.getT1().equals(roots.getT2()))
+            .flatMap(roots -> Flux.fromIterable(movedMailboxes)
+                .concatMap(mailbox -> messageMapper.findInMailboxReactive(mailbox, MessageRange.all(), MessageMapper.FetchType.METADATA, UNLIMITED))
+                .map(MailboxMessage::getFullContentOctets)
+                .reduce(new long[] {0, 0}, (countAndSize, messageSize) -> new long[] {countAndSize[0] + 1, countAndSize[1] + messageSize})
+                .map(countAndSize -> new QuotaUsageMove(roots.getT1(), roots.getT2(),
+                    QuotaCountUsage.count(countAndSize[0]), QuotaSizeUsage.size(countAndSize[1]))))
+            .filter(usageMove -> !usageMove.isEmpty())
+            .flatMap(usageMove -> checkQuotaUponRename(usageMove, fromSession, toSession).thenReturn(usageMove))
+            .defaultIfEmpty(QuotaUsageMove.NONE);
+    }
+
+    private Mono<Void> checkQuotaUponRename(QuotaUsageMove usageMove, MailboxSession fromSession, MailboxSession toSession) {
+        if (fromSession != toSession) {
+            // Moving the mailboxes of an account to another one (username change): an administrative operation
+            return Mono.empty();
+        }
+        return Mono.from(quotaManager.getQuotasReactive(usageMove.to()))
+            .doOnNext(Throwing.<QuotaManager.Quotas>consumer(quotas -> new QuotaChecker(quotas, usageMove.to())
+                .tryAddition(usageMove.count().asLong(), usageMove.size().asLong())).sneakyThrow())
+            .then();
+    }
+
+    private Mono<Void> moveQuotaUsage(QuotaUsageMove usageMove) {
+        if (usageMove.isEmpty()) {
+            return Mono.empty();
+        }
+        return Mono.justOrEmpty(quotaComponents.getCurrentQuotaManager())
+            .flatMap(currentQuotaManager -> Mono.from(currentQuotaManager.decrease(new QuotaOperation(usageMove.from(), usageMove.count(), usageMove.size())))
+                .then(Mono.from(currentQuotaManager.increase(new QuotaOperation(usageMove.to(), usageMove.count(), usageMove.size())))));
     }
 
     /**
@@ -775,20 +853,19 @@ public class StoreMailboxManager implements MailboxManager {
      *
      * The right to create the destination was checked against its nearest existing parent, as CREATE does.
      */
-    private Mono<Void> createMissingParents(MailboxPath to, MailboxSession session, CreateParents createParents) {
+    private Mono<List<MailboxPath>> createMissingParents(MailboxPath to, MailboxSession session, CreateParents createParents) {
         if (createParents == CreateParents.NO) {
-            return Mono.empty();
+            return Mono.just(ImmutableList.of());
         }
         boolean isRootPath = false;
         return Flux.fromIterable(to.getParents(session.getPathDelimiter()))
             .filterWhen(parent -> mailboxExists(parent, session).map(FunctionalUtils.negate()))
-            .concatMap(parent -> manageMailboxCreation(session, isRootPath, parent, CreateOption.NONE))
-            .then();
+            .concatMap(parent -> manageMailboxCreation(session, isRootPath, parent, CreateOption.NONE).thenReturn(parent))
+            .collectList();
     }
 
-    private Flux<MailboxRenamedResult> doRenameMailboxes(List<Mailbox> mailboxes, MailboxPath newMailboxPath, MailboxSession fromSession, MailboxSession toSession, MailboxMapper mapper) {
-        return renameSubMailboxes(newMailboxPath, mapper, mailboxes.get(0).generateAssociatedPath(), mailboxes)
-            .flatMapIterable(results -> results)
+    private Flux<MailboxRenamedResult> dispatchRenamedEvents(List<MailboxRenamedResult> renamedResults, MailboxSession fromSession) {
+        return Flux.fromIterable(renamedResults)
                 .concatMap(result -> eventBus.dispatch(EventFactory.mailboxRenamed()
                         .randomEventId()
                         .mailboxSession(fromSession)
@@ -801,11 +878,22 @@ public class StoreMailboxManager implements MailboxManager {
     }
 
     private Mono<List<MailboxRenamedResult>> renameSubMailboxes(MailboxPath newMailboxPath, MailboxMapper mapper,
-                                               MailboxPath from, List<Mailbox> mailboxes) {
+                                               MailboxPath from, List<Mailbox> mailboxes, MailboxSession fromSession, MailboxSession toSession,
+                                                                AtomicReference<QuotaUsageMove> usageMove) {
         // Renaming INBOX renames the INBOX mailbox itself but leaves its sub-mailboxes in place.
         // The list is sorted shallowest-first, so the first entry is the renamed root.
         List<Mailbox> mailboxesToRename = from.isInbox() ? mailboxes.subList(0, 1) : mailboxes;
-        return Mono.from(locker.executeReactiveWithLockReactive(from, Flux.fromIterable(mailboxesToRename)
+        // The usage to move to another quota root is counted, and the destination quota checked, right before renaming,
+        // under the rename lock. This lock only covers the renamed root path (and does nothing on some backends): messages
+        // concurrently added or expunged may still make the usage drift.
+        return Mono.from(locker.executeReactiveWithLockReactive(from, quotaUsageToMove(mailboxes, newMailboxPath, fromSession, toSession)
+            .doOnNext(usageMove::set)
+            .then(renameEach(newMailboxPath, mapper, from, mailboxesToRename)), MailboxPathLocker.LockType.Write));
+    }
+
+    private Mono<List<MailboxRenamedResult>> renameEach(MailboxPath newMailboxPath, MailboxMapper mapper,
+                                                        MailboxPath from, List<Mailbox> mailboxesToRename) {
+        return Flux.fromIterable(mailboxesToRename)
             .concatMap(sub -> {
                 String subOriginalName = sub.getName();
                 String subNewName = newMailboxPath.getName() + subOriginalName.substring(from.getName().length());
@@ -818,7 +906,7 @@ public class StoreMailboxManager implements MailboxManager {
                     .retryWhen(Retry.backoff(5, Duration.ofMillis(10)))
                     .doOnSuccess(any -> LOGGER.debug("Rename mailbox sub-mailbox {} to {}", subOriginalName, subNewName));
             }, LOW_CONCURRENCY)
-                .collectList(), MailboxPathLocker.LockType.Write));
+            .collectList();
     }
 
     @Override
@@ -1181,6 +1269,11 @@ public class StoreMailboxManager implements MailboxManager {
     @Override
     public void applyRightsCommand(MailboxId mailboxId, MailboxACL.ACLCommand mailboxACLCommand, MailboxSession session) throws MailboxException {
         storeRightManager.applyRightsCommand(mailboxId, mailboxACLCommand, session);
+    }
+
+    @Override
+    public void restoreRights(MailboxId mailboxId, MailboxACL.ACLCommand mailboxACLCommand, MailboxSession session) throws MailboxException {
+        storeRightManager.restoreRights(mailboxId, mailboxACLCommand, session);
     }
 
     @Override
