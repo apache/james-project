@@ -55,6 +55,18 @@ public class JmxConfigurationTest {
     }
 
     @Test
+    void fromPropertiesShouldReadAuthenticationDisabled() throws Exception {
+        PropertiesConfiguration configuration = new PropertiesConfiguration();
+        configuration.read(new StringReader(
+                "jmx.address=172.0.0.5\n" +
+                "jmx.port=889\n" +
+                "jmx.authentication.disabled=true\n"));
+
+        assertThat(JmxConfiguration.fromProperties(configuration))
+            .isEqualTo(new JmxConfiguration(JmxConfiguration.ENABLED, Optional.of(Host.from("172.0.0.5", 889)), JmxConfiguration.AUTHENTICATION_DISABLED));
+    }
+
+    @Test
     void fromPropertiesShouldReturnDisabledWhenConfiguredAsDisabled() throws Exception {
         PropertiesConfiguration configuration = new PropertiesConfiguration();
         configuration.read(new StringReader(
