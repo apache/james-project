@@ -43,7 +43,8 @@ public class DnsHelper {
 
     public Iterator<HostAddress> retrieveHostAddressIterator(String host, boolean smtps) throws TemporaryResolutionException {
         if (configuration.getGatewayServer().isEmpty()) {
-            return MXHostAddressIterator.forMxRecords(dnsServer.findMXRecords(host).iterator(), dnsServer, USE_SEVERAL_IP, smtps);
+            return MXHostAddressIterator.forMxRecords(dnsServer.findMXRecords(host).iterator(), dnsServer, USE_SEVERAL_IP, smtps,
+                configuration.isSkipLocalInterfaceAddresses());
         } else if (configuration.isLoadBalancing()) {
             List<String> gatewayList = new ArrayList<>(configuration.getGatewayServer());
             Collections.shuffle(gatewayList);
