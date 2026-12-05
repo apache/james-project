@@ -162,7 +162,7 @@ class WebSocketRoutes @Inject() (@Named(InjectionKeys.RFC_8621) val authenticato
   private def handleClientMessages(clientContext: ClientContext)(message: String): SMono[OutboundMessage] =
     pushSerializer.deserializeWebSocketInboundMessage(message)
       .fold(invalid => {
-        val error = asError(None)(new IllegalArgumentException(invalid.toString()))
+        val error = asError(None)(ResponseSerializer.asUnserializedException(invalid))
         SMono.just(error)
       }, {
           case request: WebSocketRequest =>

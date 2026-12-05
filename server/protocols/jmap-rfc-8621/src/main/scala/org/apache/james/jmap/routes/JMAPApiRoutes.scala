@@ -141,7 +141,7 @@ class JMAPApiRoutes @Inject() (@Named(InjectionKeys.RFC_8621) val authenticator:
   private def parseRequestObject(input: Array[Byte]): Either[IllegalArgumentException, RequestObject] =
     ResponseSerializer.deserializeRequestObject(input) match {
       case JsSuccess(requestObject, _) => Right(requestObject)
-      case errors: JsError => Left(new IllegalArgumentException(ResponseSerializer.serialize(errors).toString()))
+      case JsError(errors) => Left(ResponseSerializer.asException(errors))
     }
 
   private def process(requestObject: RequestObject,

@@ -150,15 +150,19 @@ object ResponseSerializer {
       JsArray(errors.map(error => jsonValidationErrorWrites.writes(error)).toArray[JsValue])
     }
 
+  // Only the first errors are reported: a request can hold as many invalid entries as its size allows
+  private val MAX_REPORTED_ERRORS: Int = 100
+  private val MAX_ERROR_MESSAGE_LENGTH: Int = 16 * 1024
+
   private implicit val errorsWrites: Writes[LegacySeq[(JsPath, LegacySeq[JsonValidationError])]] =
-    (errors: LegacySeq[(JsPath, LegacySeq[JsonValidationError])]) => {
-      errors.foldLeft(JsArray.empty)((jsArray, jsError) => {
-        val (path: JsPath, list: LegacySeq[JsonValidationError]) = jsError
-        jsArray:+ JsObject(Seq(
+    (errors: LegacySeq[(JsPath, LegacySeq[JsonValidationError])]) =>
+      JsArray(errors.iterator
+        .take(MAX_REPORTED_ERRORS)
+        .map { case (path, list) => JsObject(Seq(
           "path" -> JsString(path.toJsonString),
           "messages" -> jsonValidationErrorsWrites.writes(list)))
-      })
-    }
+        }
+        .toIndexedSeq)
 
   private implicit val jsErrorWrites: Writes[JsError] = Json.writes[JsError]
 
@@ -175,7 +179,12 @@ object ResponseSerializer {
 
   def serialize(errors: JsError): JsValue = Json.toJson(errors)
 
-  def asException(errors: scala.collection.Seq[(JsPath, scala.collection.Seq[JsonValidationError])]): IllegalArgumentException = new IllegalArgumentException(serialize(JsError(errors)).toString())
+  def asException(errors: scala.collection.Seq[(JsPath, scala.collection.Seq[JsonValidationError])]): IllegalArgumentException =
+    new IllegalArgumentException(serialize(JsError(errors)).toString().take(MAX_ERROR_MESSAGE_LENGTH))
+
+  /** Reports the errors in their Scala representation, limited like [[asException]] */
+  def asUnserializedException(errors: scala.collection.Seq[(JsPath, scala.collection.Seq[JsonValidationError])]): IllegalArgumentException =
+    new IllegalArgumentException(errors.take(MAX_REPORTED_ERRORS).toString().take(MAX_ERROR_MESSAGE_LENGTH))
 
   def deserializeRequestObject(input: String): JsResult[RequestObject] = Json.parse(input).validate[RequestObject]
 
