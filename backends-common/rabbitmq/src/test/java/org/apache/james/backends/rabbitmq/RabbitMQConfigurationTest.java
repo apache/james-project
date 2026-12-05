@@ -709,6 +709,34 @@ class RabbitMQConfigurationTest {
     }
 
     @Test
+    void hostsShouldDefaultToAmqpsPortWhenAmqpsUriHasNoPort() {
+        PropertiesConfiguration configuration = new PropertiesConfiguration();
+        configuration.setListDelimiterHandler(new DefaultListDelimiterHandler(','));
+        configuration.addProperty("uri", "amqps://james:james@rabbitmqhost1");
+        configuration.addProperty("management.uri", "http://james:james@rabbitmqhost:15672/api/");
+        configuration.addProperty("management.user", DEFAULT_USER);
+        configuration.addProperty("management.password", DEFAULT_PASSWORD_STRING);
+
+        assertThat(RabbitMQConfiguration.from(configuration).rabbitMQHosts())
+            .containsOnly(Host.from("rabbitmqhost1", 5671));
+    }
+
+    @Test
+    void hostsWithoutPortShouldDefaultToAmqpsPortWhenAmqpsUri() {
+        PropertiesConfiguration configuration = new PropertiesConfiguration();
+        configuration.setListDelimiterHandler(new DefaultListDelimiterHandler(','));
+        configuration.addProperty("uri", "amqps://james:james@rabbitmqhost1");
+        configuration.addProperty("management.uri", "http://james:james@rabbitmqhost:15672/api/");
+        configuration.addProperty("management.user", DEFAULT_USER);
+        configuration.addProperty("management.password", DEFAULT_PASSWORD_STRING);
+        configuration.addProperty("hosts", "rabbitmqhost1,rabbitmqhost2:5673");
+
+        assertThat(RabbitMQConfiguration.from(configuration).rabbitMQHosts())
+            .containsExactlyInAnyOrder(Host.from("rabbitmqhost1", 5671),
+                Host.from("rabbitmqhost2", 5673));
+    }
+
+    @Test
     void shouldReturnQuorumQueueReplicationFactorWhenConfigured() {
         PropertiesConfiguration configuration = new PropertiesConfiguration();
         String amqpUri = "amqp://james:james@rabbitmqhost:5672";
