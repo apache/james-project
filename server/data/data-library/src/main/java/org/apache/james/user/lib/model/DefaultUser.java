@@ -21,6 +21,7 @@ package org.apache.james.user.lib.model;
 
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 
 import org.apache.james.core.Username;
 import org.apache.james.user.api.model.User;
@@ -82,7 +83,7 @@ public class DefaultUser implements User, Serializable {
     @Override
     public boolean verifyPassword(String pass) {
         String hashGuess = digestString(pass, currentAlgorithm, userName.asString());
-        return hashedPassword.equals(hashGuess);
+        return MessageDigest.isEqual(hashedPassword.getBytes(StandardCharsets.UTF_8), hashGuess.getBytes(StandardCharsets.UTF_8));
     }
 
     @Override

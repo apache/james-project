@@ -229,7 +229,11 @@ public class UsersRepositoryImpl<T extends UsersDAO> implements UsersRepository,
 
     @Override
     public Optional<Username> test(Username name, String password) throws UsersRepositoryException {
-        Optional<? extends User> verifiedUser = usersDAO.getUserByName(name)
+        Optional<? extends User> storedUser = usersDAO.getUserByName(name);
+        if (storedUser.isEmpty()) {
+            hashForUnknownUser(name, password);
+        }
+        Optional<? extends User> verifiedUser = storedUser
             .filter(user -> user.verifyPassword(password));
         verifiedUser.ifPresent(user -> rehashIfNeeded(user, password));
         Optional<Username> translatedUsername = verifiedUser.map(User::getUserName);
@@ -246,6 +250,16 @@ public class UsersRepositoryImpl<T extends UsersDAO> implements UsersRepository,
         }
 
         return translatedUsername;
+    }
+
+    /**
+     * Hash the password like for an existing user, so that a failed login takes as long whether the user exists or not.
+     */
+    private void hashForUnknownUser(Username name, String password) {
+        if (password != null) {
+            usersDAO.passwordAlgorithm()
+                .ifPresent(algorithm -> algorithm.digest(password, name.asString()));
+        }
     }
 
     /**

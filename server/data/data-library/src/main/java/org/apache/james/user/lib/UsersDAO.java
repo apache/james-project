@@ -29,6 +29,7 @@ import org.apache.james.user.api.UsersRepositoryException;
 import org.apache.james.user.api.model.User;
 import org.apache.james.user.api.model.UsernamePredicate;
 import org.apache.james.user.api.model.UsersPaginationHelpers;
+import org.apache.james.user.lib.model.Algorithm;
 import org.apache.james.util.ReactorUtils;
 import org.reactivestreams.Publisher;
 
@@ -42,6 +43,13 @@ public interface UsersDAO {
     }
 
     Optional<? extends User> getUserByName(Username name) throws UsersRepositoryException;
+
+    /**
+     * @return the algorithm the passwords of new users are hashed with, if passwords are verified by James.
+     */
+    default Optional<Algorithm> passwordAlgorithm() {
+        return Optional.empty();
+    }
 
     void updateUser(User user) throws UsersRepositoryException;
 
