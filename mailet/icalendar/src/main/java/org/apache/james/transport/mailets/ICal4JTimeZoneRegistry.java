@@ -20,6 +20,7 @@
 package org.apache.james.transport.mailets;
 
 import java.time.DateTimeException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -36,6 +37,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import net.fortuna.ical4j.data.DefaultComponentFactorySupplier;
 import net.fortuna.ical4j.model.ComponentFactory;
@@ -51,6 +53,7 @@ import net.fortuna.ical4j.model.component.VTimeZone;
 import net.fortuna.ical4j.model.property.DtStart;
 import net.fortuna.ical4j.model.property.RRule;
 import net.fortuna.ical4j.model.property.TzId;
+import net.fortuna.ical4j.transform.recurrence.Frequency;
 
 /**
  * Uses built-in rules for standard timezones to avoid exhausting the timezone ID pool.
@@ -69,10 +72,18 @@ import net.fortuna.ical4j.model.property.TzId;
  * the limit throws an exception, which the ical4j parser reports as a ParserException.
  */
 public class ICal4JTimeZoneRegistry implements TimeZoneRegistry {
-    // Regular rules yield a handful of occurrences per year: this leaves room for hundreds of timezones starting in 1601
-    private static final long MAX_OCCURRENCES_PER_CALENDAR = 100_000;
-    // ical4j computes all the candidates of a recurrence period (eg a year) at once, even when consuming them lazily
-    private static final long MAX_BY_RULE_COMBINATIONS = 1_000;
+    // ical4j walks every period of a rule from its DTSTART, building all the candidates of a period (eg a year) at once.
+    // Regular rules build a handful of candidates per year: this leaves room for tens of timezones starting in 1601
+    private static final long MAX_EXPANDED_CANDIDATES_PER_CALENDAR = 100_000;
+    private static final long MAX_CANDIDATES_PER_PERIOD = 1_000;
+    private static final Map<Frequency, Duration> SHORTEST_UNIT = Map.of(
+        Frequency.SECONDLY, Duration.ofSeconds(1),
+        Frequency.MINUTELY, Duration.ofMinutes(1),
+        Frequency.HOURLY, Duration.ofHours(1),
+        Frequency.DAILY, Duration.ofDays(1),
+        Frequency.WEEKLY, Duration.ofDays(7),
+        Frequency.MONTHLY, Duration.ofDays(28),
+        Frequency.YEARLY, Duration.ofDays(365));
     // Observance#getLatestOnset expands the rules up to 10 years ahead
     private static final int HORIZON_IN_YEARS = 10;
     // Invitations carry one timezone per distinct TZID they use, often a single one
@@ -81,7 +92,7 @@ public class ICal4JTimeZoneRegistry implements TimeZoneRegistry {
     private final TimeZoneRegistryImpl delegate = new TimeZoneRegistryImpl();
     private final Set<String> customTimezoneIds = new HashSet<>();
     private final AtomicInteger remainingCustomTimezones;
-    private long remainingOccurrences = MAX_OCCURRENCES_PER_CALENDAR;
+    private long remainingExpandedCandidates = MAX_EXPANDED_CANDIDATES_PER_CALENDAR;
 
     public ICal4JTimeZoneRegistry() {
         this(newCustomTimezoneBudget());
@@ -176,6 +187,7 @@ public class ICal4JTimeZoneRegistry implements TimeZoneRegistry {
         return timezone.<TzId>getProperty(Property.TZID).map(TzId::getValue).orElse("without TZID");
     }
 
+    // Charged on each walk: building the TimeZone, then registering it, expand the rules again
     private void assertRecurrenceCostIsBounded(String timezoneId, List<Observance> observances) {
         for (Observance observance : observances) {
             List<RRule<OffsetDateTime>> rrules = observance.getProperties(Property.RRULE);
@@ -185,31 +197,65 @@ public class ICal4JTimeZoneRegistry implements TimeZoneRegistry {
         }
     }
 
+    // Estimated without expanding the rule: limiting the emitted occurrences would not bound the walked periods
     private void assertRecurrenceCostIsBounded(String timezoneId, Recur<OffsetDateTime> recur, OffsetDateTime seed) {
-        if (byRuleCombinationsExceedLimit(recur)) {
+        long candidatesPerPeriod = candidatesPerPeriod(recur);
+        if (candidatesPerPeriod > MAX_CANDIDATES_PER_PERIOD) {
             throw new IllegalArgumentException("Too many BY* combinations in a recurrence rule of timezone " + timezoneId);
         }
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         OffsetDateTime end = (seed.isAfter(now) ? seed : now).plusYears(HORIZON_IN_YEARS);
-        // limit() stops the lazy stream as soon as the budget is exceeded
-        remainingOccurrences -= recur.getDatesAsStream(seed, seed, end, -1)
-            .limit(remainingOccurrences + 1)
-            .count();
-        if (remainingOccurrences < 0) {
-            throw new IllegalArgumentException("Too many recurrence occurrences in timezone " + timezoneId);
+        // Read as any Temporal: ical4j keeps the type of the parsed value (eg a LocalDateTime), whatever the type parameter
+        Recur<?> anyRecur = recur;
+        Optional<OffsetDateTime> until = Optional.<Temporal>ofNullable(anyRecur.getUntil()).map(ICal4JTimeZoneRegistry::asUtcOnset);
+        if (until.isPresent() && until.get().isBefore(end)) {
+            end = until.get().isAfter(seed) ? until.get() : seed;
+        }
+        long walkedPeriods = walkedPeriods(recur, seed, end);
+        // ical4j moves by INTERVAL times an int multiplier: past Integer.MAX_VALUE units, it overflows and never ends.
+        // ical4j shifts the bounds of the walk by the offsets of the timezone (at most 18 hours) and may walk one more
+        // period: one day is added on each side, and one period
+        long walkedPeriodsWithMargin = walkedPeriods(recur, seed.minusDays(1), end.plusDays(1)) + 1;
+        if ((long) Math.max(recur.getInterval(), 1) * walkedPeriodsWithMargin > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("Too long recurrence walk in timezone " + timezoneId);
+        }
+        remainingExpandedCandidates -= Math.min(walkedPeriods * candidatesPerPeriod, remainingExpandedCandidates + 1);
+        if (remainingExpandedCandidates < 0) {
+            throw new IllegalArgumentException("Too costly recurrence rules in timezone " + timezoneId);
         }
     }
 
-    private boolean byRuleCombinationsExceedLimit(Recur<?> recur) {
-        long combinations = 1;
-        for (List<?> byRule : List.of(recur.getMonthList(), recur.getWeekNoList(), recur.getYearDayList(), recur.getMonthDayList(),
-                recur.getDayList(), recur.getHourList(), recur.getMinuteList(), recur.getSecondList())) {
-            combinations *= Math.max(1, byRule.size());
-            if (combinations > MAX_BY_RULE_COMBINATIONS) {
-                return true;
-            }
-        }
-        return false;
+    // ical4j walks every period of the rule, even when few of them hold an occurrence
+    private static long walkedPeriods(Recur<?> recur, OffsetDateTime from, OffsetDateTime to) {
+        long units = Duration.between(from, to).dividedBy(SHORTEST_UNIT.get(recur.getFrequency()));
+        return Math.max(0, units / Math.max(recur.getInterval(), 1)) + 1;
+    }
+
+    /**
+     * Bounds the candidates ical4j builds in a period, repeated values included. BYDAY stands for every matching day of
+     * the period (53 weeks of a year, 5 of a month) and BYMONTHDAY of a YEARLY rule without BYMONTH for each month. A
+     * list that only filters the candidates (eg BYMONTH of a DAILY rule) is counted as well: this errs on the safe side.
+     */
+    private static long candidatesPerPeriod(Recur<?> recur) {
+        boolean yearly = recur.getFrequency() == Frequency.YEARLY;
+        long dayWeight = switch (recur.getFrequency()) {
+            case YEARLY -> recur.getWeekNoList().isEmpty() && recur.getMonthList().isEmpty() ? 53 : 5;
+            case MONTHLY -> 5;
+            default -> 1;
+        };
+        long monthDayWeight = yearly && recur.getMonthList().isEmpty() ? 12 : 1;
+        return Stream.of(
+                (long) recur.getSecondList().size(),
+                (long) recur.getMinuteList().size(),
+                (long) recur.getHourList().size(),
+                recur.getDayList().size() * dayWeight,
+                recur.getMonthDayList().size() * monthDayWeight,
+                (long) recur.getYearDayList().size(),
+                recur.getWeekNoList().size() * 7L,
+                (long) recur.getMonthList().size())
+            .mapToLong(Long::longValue)
+            .filter(size -> size > 0)
+            .reduce(1L, (a, b) -> Math.min(a * b, MAX_CANDIDATES_PER_PERIOD + 1));
     }
 
     // Mirrors Observance#getLatestOnset, including its default when DTSTART is missing

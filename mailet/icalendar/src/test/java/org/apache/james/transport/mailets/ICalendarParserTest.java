@@ -139,6 +139,10 @@ class ICalendarParserTest {
         return Stream.of(
             "FREQ=MINUTELY",
             "FREQ=SECONDLY",
+            // Each period is walked, even when few of them hold an occurrence
+            "FREQ=SECONDLY;BYMINUTE=0,15,30,45;BYSECOND=0",
+            // ical4j overflows the int multiplier of such an interval and loops without end
+            "FREQ=SECONDLY;INTERVAL=1073741824",
             "FREQ=YEARLY;BYHOUR=" + commaSeparatedRange(0, 24) + ";BYMINUTE=" + commaSeparatedRange(0, 60) + ";BYSECOND=" + commaSeparatedRange(0, 60));
     }
 
@@ -210,6 +214,15 @@ class ICalendarParserTest {
         assertThat(parse(calendar(timeZoneWithObservances("Custom Time",
             observance("STANDARD", "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\n"),
             observance("DAYLIGHT", "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\n"))))).hasSize(1);
+    }
+
+    @Test
+    void serviceShouldNotChargeTheOccurrencesOfARuleAfterItsUntil() throws Exception {
+        String[] timeZones = IntStream.range(0, 5)
+            .mapToObj(i -> timeZone("Custom Time " + i, "FREQ=DAILY;UNTIL=19800101T000000"))
+            .toArray(String[]::new);
+
+        assertThat(parse(calendar(timeZones))).hasSize(1);
     }
 
     @Test
