@@ -583,6 +583,42 @@ public interface UsersRepositoryContract {
         }
 
         @Test
+        default void listUsersOfADomainShouldNotListUsersOfADomainDifferingByAnUnderscore(TestSystem testSystem) throws Exception {
+            testSystem.domainList.addDomain(Domain.of("a_b.com"));
+            testee().addUser(Username.of("user1@a_b.com"), "password");
+
+            testSystem.domainList.addDomain(Domain.of("a-b.com"));
+            testee().addUser(Username.of("user2@a-b.com"), "password");
+
+            assertThat(Flux.from(testee().listUsersOfADomainReactive(Domain.of("a_b.com")))
+                .collectList()
+                .block())
+                .containsOnly(Username.of("user1@a_b.com"));
+        }
+
+        @Test
+        default void listUsersOfADomainShouldReturnEmptyWhenNoneInDomain(TestSystem testSystem) throws Exception {
+            testSystem.domainList.addDomain(Domain.of("empty.tld"));
+
+            assertThat(Flux.from(testee().listUsersOfADomainReactive(Domain.of("empty.tld")))
+                .collectList()
+                .block())
+                .isEmpty();
+        }
+
+        @Test
+        default void listUsersOfADomainShouldReturnAllUsersOfDomain(TestSystem testSystem) throws Exception {
+            testSystem.domainList.addDomain(Domain.of("domain.tld"));
+            testee().addUser(Username.of("alice@domain.tld"), "password");
+            testee().addUser(Username.of("bob@domain.tld"), "password");
+
+            assertThat(Flux.from(testee().listUsersOfADomainReactive(Domain.of("domain.tld")))
+                .collectList()
+                .block())
+                .containsExactlyInAnyOrder(Username.of("alice@domain.tld"), Username.of("bob@domain.tld"));
+        }
+
+        @Test
         default void addUserShouldThrowWhenUserDoesNotBelongToDomainList(TestSystem testSystem) {
             assertThatThrownBy(() -> testee().addUser(testSystem.userWithUnknownDomain, "password"))
                 .isInstanceOf(InvalidUsernameException.class)

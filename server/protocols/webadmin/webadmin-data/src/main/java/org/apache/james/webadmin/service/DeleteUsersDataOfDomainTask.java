@@ -34,6 +34,7 @@ import org.apache.james.task.Task;
 import org.apache.james.task.TaskExecutionDetails;
 import org.apache.james.task.TaskType;
 import org.apache.james.user.api.UsersRepository;
+import org.apache.james.user.api.UsersRepositoryException;
 import org.reactivestreams.Publisher;
 
 import com.google.common.annotations.VisibleForTesting;
@@ -151,11 +152,25 @@ public class DeleteUsersDataOfDomainTask implements Task {
 
     @Override
     public Result run() {
+        boolean supportVirtualHosting;
+        try {
+            supportVirtualHosting = usersRepository.supportVirtualHosting();
+        } catch (UsersRepositoryException e) {
+            LOGGER.error("Could not determine whether virtual hosting is supported", e);
+            return Result.PARTIAL;
+        }
         return Flux.from(usersRepository.listUsersOfADomainReactive(domain))
+            .filter(username -> belongsToDomain(username, supportVirtualHosting))
             .flatMap(deleteUserData(), LOW_CONCURRENCY)
             .reduce(Task::combine)
             .switchIfEmpty(Mono.just(Result.COMPLETED))
             .block();
+    }
+
+    private boolean belongsToDomain(Username username, boolean supportVirtualHosting) {
+        return username.getDomainPart()
+            .map(domain::equals)
+            .orElse(!supportVirtualHosting);
     }
 
     private Function<Username, Publisher<Result>> deleteUserData() {
