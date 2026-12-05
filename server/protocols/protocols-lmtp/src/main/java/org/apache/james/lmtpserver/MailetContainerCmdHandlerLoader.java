@@ -33,7 +33,6 @@ import org.apache.james.protocols.smtp.core.QuitCmdHandler;
 import org.apache.james.protocols.smtp.core.ReceivedDataLineFilter;
 import org.apache.james.protocols.smtp.core.RsetCmdHandler;
 import org.apache.james.protocols.smtp.core.VrfyCmdHandler;
-import org.apache.james.protocols.smtp.core.esmtp.MailSizeEsmtpExtension;
 import org.apache.james.protocols.smtp.core.log.HookResultLogger;
 import org.apache.james.smtpserver.AuthRequiredToRelayRcptHook;
 import org.apache.james.smtpserver.JamesDataCmdHandler;
@@ -59,7 +58,7 @@ public class MailetContainerCmdHandlerLoader implements HandlersPackage {
             ValidRcptHandler.class.getName(),
             RsetCmdHandler.class.getName(),
             VrfyCmdHandler.class.getName(),
-            MailSizeEsmtpExtension.class.getName(),
+            LMTPMailSizeEsmtpExtension.class.getName(),
             AuthRequiredToRelayRcptHook.class.getName(),
             PostmasterAbuseRcptHook.class.getName(),
             ReceivedDataLineFilter.class.getName(),
