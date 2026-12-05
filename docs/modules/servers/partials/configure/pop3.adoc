@@ -15,9 +15,7 @@ The optional `auth` element configures RFC 5034 AUTH.
 
 | `auth.requireSSL`
 | Configures whether plaintext password authentication requires a secure connection (TLS or STARTTLS).
-It applies to both AUTH PLAIN and legacy USER/PASS, and defaults to `true` for these mechanisms.
-OAuth mechanisms also honor this option when it is explicitly configured, but retain their historical default of `false` when it is absent.
-Configure it to `true` when enabling OAuth bearer mechanisms, as bearer tokens must be protected by TLS.
+It applies to AUTH PLAIN, legacy USER/PASS and the OAuth bearer mechanisms, and defaults to `true`.
 
 | `auth.plainAuthEnabled`
 | Enables the PLAIN mechanism for AUTH.

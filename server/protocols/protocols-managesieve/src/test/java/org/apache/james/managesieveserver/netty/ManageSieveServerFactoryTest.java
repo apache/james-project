@@ -49,8 +49,22 @@ class ManageSieveServerFactoryTest {
     }
 
     @Test
-    void defaultPlainMechanismShouldPreserveClearTextAuthentication() throws Exception {
+    void defaultMechanismsShouldRequireTlsWhenRequireSslIsAbsent() throws Exception {
+        BaseHierarchicalConfiguration configuration = oidcConfiguration("auth.oidc.");
+
+        ImmutableList<SaslMechanism> mechanisms = ManageSieveSaslMechanismLoader.defaultLoader().load(configuration);
+
+        assertThat(mechanisms).hasSize(3)
+            .allSatisfy(mechanism -> {
+                assertThat(mechanism.isAvailableOnTransport(false)).isFalse();
+                assertThat(mechanism.isAvailableOnTransport(true)).isTrue();
+            });
+    }
+
+    @Test
+    void defaultPlainMechanismShouldHonorRequireSslFalse() throws Exception {
         BaseHierarchicalConfiguration configuration = new BaseHierarchicalConfiguration();
+        configuration.addProperty("auth.requireSSL", false);
 
         SaslMechanism plain = ManageSieveSaslMechanismLoader.defaultLoader().load(configuration).getFirst();
 

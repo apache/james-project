@@ -53,13 +53,15 @@ import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
 
 public class ManageSieveServerFactory extends AbstractServerFactory {
+    public static final boolean REQUIRE_SSL_DEFAULT = true;
+
     @FunctionalInterface
     public interface ManageSieveSaslMechanismLoader {
         static ManageSieveSaslMechanismLoader defaultLoader() {
             ImmutableList<SaslMechanismFactory> defaultFactories = ImmutableList.of(
-                new PlainSaslMechanismFactory(false),
-                new OauthBearerSaslMechanismFactory(),
-                new XOauth2SaslMechanismFactory());
+                new PlainSaslMechanismFactory(REQUIRE_SSL_DEFAULT),
+                new OauthBearerSaslMechanismFactory(REQUIRE_SSL_DEFAULT),
+                new XOauth2SaslMechanismFactory(REQUIRE_SSL_DEFAULT));
             return configuration -> loadBuiltInMechanisms(defaultFactories, normalizeSaslConfiguration(configuration));
         }
 
