@@ -184,8 +184,9 @@ public class EventDispatcher {
     private Mono<Void> dispatchToRemoteListeners(Event event, Set<RegistrationKey> keys, boolean redelivery) {
         return Mono.fromCallable(() -> serializeFittingParts(event))
             .flatMap(fittingParts -> fittingParts
+                // A part failing to be published must not prevent the following ones from being published or dead-lettered
                 .map(parts -> Flux.fromIterable(parts)
-                    .concatMap(part -> Mono.zipDelayError(
+                    .concatMapDelayError(part -> Mono.zipDelayError(
                             remoteGroupsDispatch(part.serializedEvent(), part.event(), redelivery),
                             remoteKeysDispatch(part.serializedEvent(), keys))
                         .then())
@@ -255,7 +256,7 @@ public class EventDispatcher {
             .flatMap(serializedEvent -> {
                 if (exceedsMaxMessageSize(serializedEvent)) {
                     return Flux.fromIterable(events)
-                        .concatMap(event -> dispatchToRemoteListeners(event.event(), event.keys()))
+                        .concatMapDelayError(event -> dispatchToRemoteListeners(event.event(), event.keys()))
                         .then();
                 }
                 return Mono.zipDelayError(
