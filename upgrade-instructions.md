@@ -46,6 +46,13 @@ Change list:
  - [Pulsar verifies the TLS host name of its endpoints](#pulsar-verifies-the-tls-host-name-of-its-endpoints)
  - [Spring app generates its JMX password](#spring-app-generates-its-jmx-password)
  - [Scaling Pulsar SMTP app verifies the sender identity](#scaling-pulsar-smtp-app-verifies-the-sender-identity)
+ - [JMX server requires credential files](#jmx-server-requires-credential-files)
+ - [WebAdmin applies forwarded headers from trusted proxies only](#webadmin-applies-forwarded-headers-from-trusted-proxies-only)
+ - [Rspamd and SpamAssassin listeners learn added INBOX messages as ham on demand](#rspamd-and-spamassassin-listeners-learn-added-inbox-messages-as-ham-on-demand)
+ - [ManageSieve and POP3 PLAIN and OAuth authentication require TLS by default](#managesieve-and-pop3-plain-and-oauth-authentication-require-tls-by-default)
+ - [IMAP literals are limited to 100 MiB by default](#imap-literals-are-limited-to-100-mib-by-default)
+ - [The james.protocols.mdc.hostname option is removed](#the-jamesprotocolsmdchostname-option-is-removed)
+ - [Shipped SMTP and LMTP configurations limit the message size to 50M](#shipped-smtp-and-lmtp-configurations-limit-the-message-size-to-50m)
 
 ### OpenSearch normalizes indexed and searched text to NFC
 
@@ -149,6 +156,101 @@ Concerned products: the scaling Pulsar SMTP app.
 
 Its sample `smtpserver.xml` now sets `verifyIdentity` to `strict` on ports 465 and 587, and to `relaxed` on port 25,
 like the distributed app: an authenticated user can only send mail as one of its own addresses.
+
+### JMX server requires credential files
+
+Date: 05/12/2026
+
+Concerned products: the Guice apps starting the JMX server
+
+The JMX server no longer starts, and logs an error, when only one of `jmxremote.password` and `jmxremote.access`
+exists, or when none exists and their generation is disabled (`-Djames.jmx.credential.generation=false`, the default
+on Windows). Provide both files, or keep the generation enabled. To run the JMX server without authentication, set in
+`jmx.properties`:
+
+```
+jmx.authentication.disabled=true
+```
+
+### WebAdmin applies forwarded headers from trusted proxies only
+
+Date: 05/12/2026
+
+Concerned products: WebAdmin behind a reverse proxy
+
+WebAdmin ignores the `Forwarded` and `X-Forwarded-*` headers (client IP, scheme, host) by default. Deployments relying
+on them, for instance to log the client IP, must list the IP addresses of their reverse proxies in
+`webadmin.properties`:
+
+```
+trusted.proxies=10.0.0.1,10.0.0.2
+```
+
+### Rspamd and SpamAssassin listeners learn added INBOX messages as ham on demand
+
+Date: 05/12/2026
+
+Concerned products: deployments registering `RspamdListener` or `SpamAssassinListener`
+
+These listeners used to report every message added to the INBOX, incoming mails included, as ham. By default they now
+only report the messages moved to or out of the Spam mailbox. To keep the previous behaviour, set `reportAdded` in the
+configuration of the listener, in `listeners.xml`:
+
+```xml
+<listener>
+    <class>org.apache.james.rspamd.RspamdListener</class>
+    <configuration>
+        <reportAdded>true</reportAdded>
+    </configuration>
+</listener>
+```
+
+### ManageSieve and POP3 PLAIN and OAuth authentication require TLS by default
+
+Date: 05/12/2026
+
+Concerned products: ManageSieve and POP3 servers whose entries do not set `auth.requireSSL`
+
+`auth.requireSSL` now defaults to `true` for the `PLAIN` and OAuth bearer mechanisms of ManageSieve and POP3, as for
+SMTP and IMAP: they are refused on clear-text connections until `STARTTLS` succeeded. Deployments that intentionally
+allow clear-text authentication must add the following to each concerned `managesieveserver.xml` and
+`pop3server.xml` entry:
+
+```xml
+<auth>
+    <requireSSL>false</requireSSL>
+</auth>
+```
+
+### IMAP literals are limited to 100 MiB by default
+
+Date: 05/12/2026
+
+Concerned products: IMAP servers whose entries do not set `literalSizeLimit`
+
+`literalSizeLimit` used to default to unlimited, it now defaults to `100M`. An `APPEND` of a larger message is refused,
+and `APPENDLIMIT` announces this limit. Set `literalSizeLimit` on each concerned `imapserver.xml` entry to change it,
+`0` meaning unlimited.
+
+### The james.protocols.mdc.hostname option is removed
+
+Date: 05/12/2026
+
+Concerned products: all products exposing a protocol server (SMTP, LMTP, IMAP, POP3, ManageSieve)
+
+The logging context of protocol connections now holds the client IP only: the host name of the client is no longer
+resolved. The `james.protocols.mdc.hostname` system property, which controlled that resolution, is ignored and can be
+removed from `jvm.properties`. Log queries relying on the `host` field must rely on the `ip` field instead.
+
+### Shipped SMTP and LMTP configurations limit the message size to 50M
+
+Date: 05/12/2026
+
+Concerned products: deployments based on the sample `smtpserver.xml` and `lmtpserver.xml`
+
+The shipped configurations now set `maxmessagesize` to `50M` instead of `0` (unlimited), and LMTP accepts a size unit
+as SMTP does. Existing configuration files are not changed. Deployments built on the new samples that accept larger
+messages must raise `maxmessagesize`, `0` meaning unlimited.
 
 ### POP3 UIDL unique-ids include the mailbox UIDVALIDITY
 
