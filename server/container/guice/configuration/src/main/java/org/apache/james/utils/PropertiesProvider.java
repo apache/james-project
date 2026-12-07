@@ -34,6 +34,7 @@ import org.apache.commons.configuration2.convert.DefaultListDelimiterHandler;
 import org.apache.commons.configuration2.ex.ConfigurationException;
 import org.apache.james.filesystem.api.FileSystem;
 import org.apache.james.server.core.configuration.Configuration.ConfigurationPath;
+import org.apache.james.server.core.configuration.EnvironmentVariablesChecker;
 import org.apache.james.server.core.filesystem.FileSystemImpl;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -123,7 +124,9 @@ public class PropertiesProvider {
                 .setListDelimiterHandler(new DefaultListDelimiterHandler(COMMA))
                 .setFile(propertiesFile));
 
-        return new DelegatedPropertiesConfiguration(COMMA, builder.getConfiguration());
+        FileBasedConfiguration configuration = builder.getConfiguration();
+        EnvironmentVariablesChecker.INSTANCE.check(configuration, propertiesFile.getName());
+        return new DelegatedPropertiesConfiguration(COMMA, configuration);
     }
 
     private Optional<File> getConfigurationFile(String fileName) {

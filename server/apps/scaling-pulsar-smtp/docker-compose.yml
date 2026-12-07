@@ -1,3 +1,9 @@
+# Example setup, not meant for production.
+#
+# Secrets have no default value: docker compose refuses to start until each of them is set. Copy .env.example,
+# next to this file, to .env and set them there, or generate random ones with:
+#   for v in OBJECTSTORAGE_S3_ACCESSKEYID OBJECTSTORAGE_S3_SECRETKEY POSTGRESQL_PASSWORD; do echo "$v=$(openssl rand -hex 24)"; done > .env
+
 version: '3'
 
 services:
@@ -18,21 +24,21 @@ services:
       - "465:465"
       - "587:587"
       - "993:993"
-      - "8000:8000"
-      - "5005:5005"
+      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:5005:5005"
     environment:
       #- JDK_JAVA_OPTIONS=-Dlogback.configurationFile=/root/conf/logback.xml -agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=0.0.0.0:5005 -Dworking.directory=/root/
       - JDK_JAVA_OPTIONS=-Dlogback.configurationFile=/root/conf/logback.xml -Dworking.directory=/root/ --add-opens java.base/sun.net=ALL-UNNAMED
       - OBJECTSTORAGE_S3_ENDPOINT=http://s3.docker.test:8000/
       - OBJECTSTORAGE_S3_REGION=us-east-1
-      - OBJECTSTORAGE_S3_ACCESSKEYID=accessKey1
-      - OBJECTSTORAGE_S3_SECRETKEY=secretKey1
+      - OBJECTSTORAGE_S3_ACCESSKEYID=${OBJECTSTORAGE_S3_ACCESSKEYID:?OBJECTSTORAGE_S3_ACCESSKEYID must be set, see .env.example next to this file}
+      - OBJECTSTORAGE_S3_SECRETKEY=${OBJECTSTORAGE_S3_SECRETKEY:?OBJECTSTORAGE_S3_SECRETKEY must be set, see .env.example next to this file}
       - POSTGRESQL_DATABASE_NAME=postgres
       - POSTGRESQL_DATABASE_SCHEMA=public
       - POSTGRESQL_HOST=postgres
       - POSTGRESQL_PORT=5432
       - POSTGRESQL_USERNAME=postgres
-      - POSTGRESQL_PASSWORD=password
+      - POSTGRESQL_PASSWORD=${POSTGRESQL_PASSWORD:?POSTGRESQL_PASSWORD must be set, see .env.example next to this file}
       - PULSAR_BROKER_URI=pulsar://pulsar:6650
       - PULSAR_ADMIN_URI=http://pulsar:8080/
       - PULSAR_NAMESPACE=public/default
@@ -51,10 +57,10 @@ services:
     image: zenko/cloudserver:8.2.6
     container_name: s3.docker.test
     ports:
-      - "8001:8000"
+      - "127.0.0.1:8001:8000"
     environment:
-      - SCALITY_ACCESS_KEY_ID=accessKey1
-      - SCALITY_SECRET_ACCESS_KEY=secretKey1
+      - SCALITY_ACCESS_KEY_ID=${OBJECTSTORAGE_S3_ACCESSKEYID:?OBJECTSTORAGE_S3_ACCESSKEYID must be set, see .env.example next to this file}
+      - SCALITY_SECRET_ACCESS_KEY=${OBJECTSTORAGE_S3_SECRETKEY:?OBJECTSTORAGE_S3_SECRETKEY must be set, see .env.example next to this file}
       - S3BACKEND=mem
       - LOG_LEVEL=trace
       - REMOTE_MANAGEMENT_DISABLE=1
@@ -62,9 +68,9 @@ services:
   postgres:
     image: postgres:16.9
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     environment:
-      - POSTGRES_PASSWORD=password
+      - POSTGRES_PASSWORD=${POSTGRESQL_PASSWORD:?POSTGRESQL_PASSWORD must be set, see .env.example next to this file}
 
   pulsar:
     image: apachepulsar/pulsar:2.10.1

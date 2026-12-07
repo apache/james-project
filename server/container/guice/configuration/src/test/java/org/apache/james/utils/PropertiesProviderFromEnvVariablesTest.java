@@ -21,8 +21,10 @@ package org.apache.james.utils;
 
 import static com.github.stefanbirkner.systemlambda.SystemLambda.withEnvironmentVariable;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.apache.james.server.core.configuration.Configuration;
+import org.apache.james.server.core.configuration.EnvironmentVariablesChecker.MissingEnvironmentVariablesException;
 import org.apache.james.server.core.filesystem.FileSystemImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -56,5 +58,29 @@ class PropertiesProviderFromEnvVariablesTest {
                 assertThat(testee.getConfiguration("env")
                     .getStringArray("keyByEnv"))
                     .containsExactly("value1", "value2", "value3", "value4", "value5"));
+    }
+
+    @Test
+    void getConfigurationShouldFailWhenEnvVariableIsMissing() {
+        assertThatThrownBy(() -> testee.getConfiguration("env-missing"))
+            .isInstanceOf(MissingEnvironmentVariablesException.class)
+            .hasMessageContaining("env-missing.properties")
+            .hasMessageContaining("PROPERTIES_PROVIDER_MISSING_ENV_VARIABLE");
+    }
+
+    @Test
+    void getStringShouldUseDefaultValueWhenEnvVariableIsMissing() throws Exception {
+        withEnvironmentVariable("PROPERTIES_PROVIDER_ENV_VARIABLES", "value1")
+            .execute(() -> assertThat(testee.getConfiguration("env")
+                .getString("keyByMissingEnvWithDefault"))
+                .isEqualTo("defaultValue"));
+    }
+
+    @Test
+    void getStringShouldPreferEnvVariableOverDefaultValue() throws Exception {
+        withEnvironmentVariable("PROPERTIES_PROVIDER_ENV_VARIABLES", "value1")
+            .execute(() -> assertThat(testee.getConfiguration("env")
+                .getString("keyByEnvWithDefault"))
+                .isEqualTo("value1"));
     }
 }

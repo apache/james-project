@@ -32,6 +32,14 @@ To import the image locally:
 docker image load -i target/jib-image.tar
 ----
 
+The docker compose file has no default secret. Copy `.env.example` to `.env` and fill it in, following its comments,
+or generate random secrets in one command:
+
+[source]
+----
+for v in JAMES_AMQP_USERNAME JAMES_AMQP_PASSWORD OBJECTSTORAGE_S3_ACCESSKEYID OBJECTSTORAGE_S3_SECRETKEY; do echo "$v=$(openssl rand -hex 24)"; done > .env
+----
+
 Then run it along with its dependency:
 
 [source]

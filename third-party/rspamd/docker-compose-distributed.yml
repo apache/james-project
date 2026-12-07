@@ -1,3 +1,9 @@
+# Example setup, not meant for production.
+#
+# Secrets have no default value: docker compose refuses to start until each of them is set. Copy .env.example,
+# next to this file, to .env and set them there, or generate random ones with:
+#   for v in JAMES_AMQP_USERNAME JAMES_AMQP_PASSWORD OBJECTSTORAGE_S3_ACCESSKEYID OBJECTSTORAGE_S3_SECRETKEY RSPAMD_PASSWORD; do echo "$v=$(openssl rand -hex 24)"; done > .env
+
 version: '3'
 
 services:
@@ -19,6 +25,12 @@ services:
     image: apache/james:distributed-latest
     container_name: james
     hostname: james.local
+    environment:
+      - JAMES_AMQP_USERNAME=${JAMES_AMQP_USERNAME:?JAMES_AMQP_USERNAME must be set, see .env.example next to this file}
+      - JAMES_AMQP_PASSWORD=${JAMES_AMQP_PASSWORD:?JAMES_AMQP_PASSWORD must be set, see .env.example next to this file}
+      - OBJECTSTORAGE_S3_ACCESSKEYID=${OBJECTSTORAGE_S3_ACCESSKEYID:?OBJECTSTORAGE_S3_ACCESSKEYID must be set, see .env.example next to this file}
+      - OBJECTSTORAGE_S3_SECRETKEY=${OBJECTSTORAGE_S3_SECRETKEY:?OBJECTSTORAGE_S3_SECRETKEY must be set, see .env.example next to this file}
+      - RSPAMD_PASSWORD=${RSPAMD_PASSWORD:?RSPAMD_PASSWORD must be set, see .env.example next to this file}
     command:
       - --generate-keystore
     volumes:
@@ -37,7 +49,7 @@ services:
       - "465:465"
       - "587:587"
       - "993:993"
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     networks:
       - james
 
@@ -55,7 +67,7 @@ services:
   cassandra:
     image: cassandra:5.0.9
     ports:
-      - "9042:9042"
+      - "127.0.0.1:9042:9042"
     healthcheck:
       test: ["CMD", "cqlsh", "-e", "describe keyspaces"]
       interval: 3s
@@ -73,9 +85,12 @@ services:
 
   rabbitmq:
     image: rabbitmq:4.2.9-management
+    environment:
+      - RABBITMQ_DEFAULT_USER=${JAMES_AMQP_USERNAME:?JAMES_AMQP_USERNAME must be set, see .env.example next to this file}
+      - RABBITMQ_DEFAULT_PASS=${JAMES_AMQP_PASSWORD:?JAMES_AMQP_PASSWORD must be set, see .env.example next to this file}
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     networks:
       - james
 
@@ -83,8 +98,8 @@ services:
     image: ghcr.io/scality/cloudserver:c1ba296859690c1cbbec609aaae430f6b04b4745
     container_name: s3.docker.test
     environment:
-      - SCALITY_ACCESS_KEY_ID=accessKey1
-      - SCALITY_SECRET_ACCESS_KEY=secretKey1
+      - SCALITY_ACCESS_KEY_ID=${OBJECTSTORAGE_S3_ACCESSKEYID:?OBJECTSTORAGE_S3_ACCESSKEYID must be set, see .env.example next to this file}
+      - SCALITY_SECRET_ACCESS_KEY=${OBJECTSTORAGE_S3_SECRETKEY:?OBJECTSTORAGE_S3_SECRETKEY must be set, see .env.example next to this file}
       - S3BACKEND=mem
       - LOG_LEVEL=trace
       - REMOTE_MANAGEMENT_DISABLE=1
@@ -110,14 +125,14 @@ services:
     container_name: rspamd
     image: rspamd/rspamd:3.12.0
     environment:
-      - RSPAMD_PASSWORD=admin
+      - RSPAMD_PASSWORD=${RSPAMD_PASSWORD:?RSPAMD_PASSWORD must be set, see .env.example next to this file}
     volumes:
       - $PWD/sample-configuration/antivirus.conf:/etc/rspamd/local.d/antivirus.conf
       - $PWD/sample-configuration/statistic.conf:/etc/rspamd/local.d/statistic.conf
       - $PWD/sample-configuration/redis.conf:/etc/rspamd/local.d/redis.conf
       - $PWD/sample-configuration/worker-controller.inc:/etc/rspamd/local.d/worker-controller.inc
     ports:
-      - 11334:11334
+      - "127.0.0.1:11334:11334"
     networks:
       - james
 

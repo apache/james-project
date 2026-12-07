@@ -28,3 +28,4 @@ E.g:
 
 To run James with this ClamAV integration, please use James's jar extension mechanism.
 We also provide a sample [docker-compose.yml](docker-compose.yml) on how to setup the James <-> ClamAV integration.
+It has no default secret: copy [.env.example](.env.example) to `.env` and fill it in, following its comments.

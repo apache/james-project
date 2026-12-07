@@ -1,3 +1,9 @@
+# Example setup, not meant for production.
+#
+# Secrets have no default value: docker compose refuses to start until each of them is set. Copy .env.example,
+# next to this file, to .env and set them there, or generate random ones with:
+#   for v in POSTGRESQL_PASSWORD; do echo "$v=$(openssl rand -hex 24)"; done > .env
+
 version: '3'
 
 services:
@@ -8,6 +14,8 @@ services:
     image: apache/james:postgres-latest
     container_name: james
     hostname: james.local
+    environment:
+      - POSTGRESQL_PASSWORD=${POSTGRESQL_PASSWORD:?POSTGRESQL_PASSWORD must be set, see .env.example next to this file}
     command:
       - --generate-keystore
     ports:
@@ -18,7 +26,7 @@ services:
       - "465:465"
       - "587:587"
       - "993:993"
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./sample-configuration-single/search.properties:/root/conf/search.properties
       - ./sample-configuration/blob.properties:/root/conf/blob.properties
@@ -26,8 +34,8 @@ services:
   postgres:
     image: postgres:16.9
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     environment:
       - POSTGRES_DB=james
       - POSTGRES_USER=james
-      - POSTGRES_PASSWORD=secret1
+      - POSTGRES_PASSWORD=${POSTGRESQL_PASSWORD:?POSTGRESQL_PASSWORD must be set, see .env.example next to this file}
