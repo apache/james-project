@@ -1,3 +1,9 @@
+# Example setup, not meant for production.
+#
+# Secrets have no default value: docker compose refuses to start until each of them is set. Copy .env.example,
+# next to this file, to .env and set them there, or generate random ones with:
+#   for v in POSTGRESQL_PASSWORD JAMES_AMQP_USERNAME JAMES_AMQP_PASSWORD OBJECTSTORAGE_S3_ACCESSKEYID OBJECTSTORAGE_S3_SECRETKEY; do echo "$v=$(openssl rand -hex 24)"; done > .env
+
 version: '3'
 
 services:
@@ -15,6 +21,12 @@ services:
     image: apache/james:postgres-latest
     container_name: james
     hostname: james.local
+    environment:
+      - POSTGRESQL_PASSWORD=${POSTGRESQL_PASSWORD:?POSTGRESQL_PASSWORD must be set, see .env.example next to this file}
+      - JAMES_AMQP_USERNAME=${JAMES_AMQP_USERNAME:?JAMES_AMQP_USERNAME must be set, see .env.example next to this file}
+      - JAMES_AMQP_PASSWORD=${JAMES_AMQP_PASSWORD:?JAMES_AMQP_PASSWORD must be set, see .env.example next to this file}
+      - OBJECTSTORAGE_S3_ACCESSKEYID=${OBJECTSTORAGE_S3_ACCESSKEYID:?OBJECTSTORAGE_S3_ACCESSKEYID must be set, see .env.example next to this file}
+      - OBJECTSTORAGE_S3_SECRETKEY=${OBJECTSTORAGE_S3_SECRETKEY:?OBJECTSTORAGE_S3_SECRETKEY must be set, see .env.example next to this file}
     command:
       - --generate-keystore
     ports:
@@ -25,7 +37,7 @@ services:
       - "465:465"
       - "587:587"
       - "993:993"
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./sample-configuration-distributed/opensearch.properties:/root/conf/opensearch.properties
       - ./sample-configuration-distributed/blob.properties:/root/conf/blob.properties
@@ -52,11 +64,11 @@ services:
     image: postgres:16.9
     container_name: postgres
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     environment:
       - POSTGRES_DB=james
       - POSTGRES_USER=james
-      - POSTGRES_PASSWORD=secret1
+      - POSTGRES_PASSWORD=${POSTGRESQL_PASSWORD:?POSTGRESQL_PASSWORD must be set, see .env.example next to this file}
     networks:
       - james
 
@@ -64,8 +76,8 @@ services:
     image: ghcr.io/scality/cloudserver:c1ba296859690c1cbbec609aaae430f6b04b4745
     container_name: s3.docker.test
     environment:
-      - SCALITY_ACCESS_KEY_ID=accessKey1
-      - SCALITY_SECRET_ACCESS_KEY=secretKey1
+      - SCALITY_ACCESS_KEY_ID=${OBJECTSTORAGE_S3_ACCESSKEYID:?OBJECTSTORAGE_S3_ACCESSKEYID must be set, see .env.example next to this file}
+      - SCALITY_SECRET_ACCESS_KEY=${OBJECTSTORAGE_S3_SECRETKEY:?OBJECTSTORAGE_S3_SECRETKEY must be set, see .env.example next to this file}
       - LOG_LEVEL=trace
       - REMOTE_MANAGEMENT_DISABLE=1
     networks:
@@ -73,9 +85,12 @@ services:
 
   rabbitmq:
     image: rabbitmq:4.1.1-management
+    environment:
+      - RABBITMQ_DEFAULT_USER=${JAMES_AMQP_USERNAME:?JAMES_AMQP_USERNAME must be set, see .env.example next to this file}
+      - RABBITMQ_DEFAULT_PASS=${JAMES_AMQP_PASSWORD:?JAMES_AMQP_PASSWORD must be set, see .env.example next to this file}
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     networks:
       - james
 

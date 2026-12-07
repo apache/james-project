@@ -17,11 +17,17 @@ Third party compulsory dependencies:
  * RabbitMQ-Management 3.8.18
  * Zenko Cloudserver or AWS S3
 
+The image has no default secret: it reads the RabbitMQ and S3 credentials from the environment, and does not
+start without them. Set them in a `.env` file, copying and filling in `.env.example`, or generate random ones as below,
+then start the dependencies with them:
+
 [source]
 ----
-$ docker run -d --network james -p 9042:9042 --name=cassandra cassandra:4.1.9
-$ docker run -d --network james -p 5672:5672 -p 15672:15672 --name=rabbitmq rabbitmq:4.1.1-management
-$ docker run -d --network james --env 'REMOTE_MANAGEMENT_DISABLE=1' --env 'SCALITY_ACCESS_KEY_ID=accessKey1' --env 'SCALITY_SECRET_ACCESS_KEY=secretKey1' --name=s3 ghcr.io/scality/cloudserver:c1ba296859690c1cbbec609aaae430f6b04b4745
+$ for v in JAMES_AMQP_USERNAME JAMES_AMQP_PASSWORD OBJECTSTORAGE_S3_ACCESSKEYID OBJECTSTORAGE_S3_SECRETKEY; do echo "$v=$(openssl rand -hex 24)"; done > .env
+$ . ./.env
+$ docker run -d --network james --name=cassandra cassandra:4.1.9
+$ docker run -d --network james --env RABBITMQ_DEFAULT_USER=$JAMES_AMQP_USERNAME --env RABBITMQ_DEFAULT_PASS=$JAMES_AMQP_PASSWORD --name=rabbitmq rabbitmq:4.1.1-management
+$ docker run -d --network james --env 'REMOTE_MANAGEMENT_DISABLE=1' --env SCALITY_ACCESS_KEY_ID=$OBJECTSTORAGE_S3_ACCESSKEYID --env SCALITY_SECRET_ACCESS_KEY=$OBJECTSTORAGE_S3_SECRETKEY --name=s3 ghcr.io/scality/cloudserver:c1ba296859690c1cbbec609aaae430f6b04b4745
 ----
 
 == Docker distribution
@@ -37,7 +43,7 @@ Then run it:
 
 [source]
 ----
-docker run --network james apache/james:distributed-pop3-latest
+docker run --network james --env-file .env apache/james:distributed-pop3-latest
 ----
 
 For security reasons you are required to generate your own keystore, that you can mount into the container via a volume:
@@ -45,7 +51,7 @@ For security reasons you are required to generate your own keystore, that you ca
 [source]
 ----
 keytool -genkey -alias james -keyalg RSA -keystore keystore
-docker run --network james -v $PWD/keystore:/root/conf/keystore apache/james:distributed-pop3-latest
+docker run --network james --env-file .env -v $PWD/keystore:/root/conf/keystore apache/james:distributed-pop3-latest
 ----
 
 In the case of quick start James without manually creating a keystore (e.g. for development), just input the command argument `--generate-keystore` when running,
@@ -53,7 +59,7 @@ James will auto-generate keystore file with the default setting that is declared
 
 [source]
 ----
-docker run --network james apache/james:distributed-pop3-latest --generate-keystore
+docker run --network james --env-file .env apache/james:distributed-pop3-latest --generate-keystore
 ----
 
 Use the [JAVA_TOOL_OPTIONS environment option](https://github.com/GoogleContainerTools/jib/blob/master/docs/faq.md#jvm-flags)
@@ -61,7 +67,7 @@ to pass extra JVM flags. For instance:
 
 [source]
 ----
-docker run --network james -e "JAVA_TOOL_OPTIONS=-Xmx500m -Xms500m" apache/james:distributed-pop3-latest
+docker run --network james --env-file .env -e "JAVA_TOOL_OPTIONS=-Xmx500m -Xms500m" apache/james:distributed-pop3-latest
 ----
 
 The [CLI](https://james.apache.org/server/manage-cli.html) can easily be used:

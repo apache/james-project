@@ -14,6 +14,8 @@ Changes to apply between 3.9.1 and 3.9.2 will be reported here.
 
 Change list:
 
+ - [Missing environment variables referenced by the configuration prevent startup](#missing-environment-variables-referenced-by-the-configuration-prevent-startup)
+ - [Docker images read their secrets from the environment](#docker-images-read-their-secrets-from-the-environment)
  - [JAMES-4210 SMTP PLAIN/LOGIN authentication honors auth.requireSSL](#james-4210-smtp-plainlogin-authentication-honors-authrequiressl)
  - [Regex mappings are evaluated with RE2J](#regex-mappings-are-evaluated-with-re2j)
  - [WebAdmin CORS headers require cors.enable and cors.origin](#webadmin-cors-headers-require-corsenable-and-corsorigin)
@@ -30,6 +32,42 @@ Change list:
  - [IMAP literals are limited to 100 MiB by default](#imap-literals-are-limited-to-100-mib-by-default)
  - [The james.protocols.mdc.hostname option is removed](#the-jamesprotocolsmdchostname-option-is-removed)
  - [Shipped SMTP and LMTP configurations limit the message size to 50M](#shipped-smtp-and-lmtp-configurations-limit-the-message-size-to-50m)
+
+### Missing environment variables referenced by the configuration prevent startup
+
+Date: 07/12/2026
+
+Concerned products: all Guice based James apps
+
+A configuration file can reference an environment variable as `${env:MY_VAR}`. When `MY_VAR` was not set, James used
+to keep `${env:MY_VAR}` as the value, so that a password read from the environment silently became that literal text.
+
+James now refuses to load a configuration file referencing an environment variable that is not set, and thus to start,
+naming the missing variables. `${env:MY_VAR:-fallbackValue}` keeps working: its fallback value is used when `MY_VAR` is
+not set.
+
+Set the variables your configuration references, or give them a fallback value.
+
+### Docker images read their secrets from the environment
+
+Date: 07/12/2026
+
+Concerned products: the `distributed`, `distributed-pop3` and `postgres` Docker images
+
+The configuration embedded in these images no longer ships default credentials for the services James connects to.
+It reads them from the environment, without default value:
+
+| Image | Variables |
+|---|---|
+| `distributed`, `distributed-pop3` | `JAMES_AMQP_USERNAME`, `JAMES_AMQP_PASSWORD` (RabbitMQ), `OBJECTSTORAGE_S3_ACCESSKEYID`, `OBJECTSTORAGE_S3_SECRETKEY` (S3) |
+| `postgres` | `POSTGRESQL_PASSWORD` |
+
+These images do not start unless these variables are set. Set them to the credentials of your RabbitMQ, S3 and
+PostgreSQL, or mount your own `rabbitmq.properties`, `blob.properties` and `postgres.properties`.
+
+The docker compose files of the project follow the same rule: they publish only the mail ports on every interface,
+the other ports (WebAdmin, databases, brokers, consoles) on `127.0.0.1` only, and they require their secrets to be set
+in a `.env` file: copy the commented `.env.example` next to each of them and fill it in.
 
 ### Spring app IMAP enables STARTTLS
 

@@ -4,7 +4,7 @@ services:
     image: opensearchproject/opensearch-dashboards:2.11.1
     container_name: opensearch-dashboards
     ports:
-      - 5601:5601
+      - "127.0.0.1:5601:5601"
     expose:
       - "5601"
     environment:

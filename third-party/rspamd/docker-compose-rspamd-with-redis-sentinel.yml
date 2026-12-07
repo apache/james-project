@@ -1,3 +1,9 @@
+# Example setup, not meant for production.
+#
+# Secrets have no default value: docker compose refuses to start until each of them is set. Copy .env.example,
+# next to this file, to .env and set them there, or generate random ones with:
+#   for v in RSPAMD_PASSWORD; do echo "$v=$(openssl rand -hex 24)"; done > .env
+
 version: '3'
 
 services:
@@ -9,6 +15,8 @@ services:
     image: apache/james:memory-latest
     container_name: james
     hostname: james.local
+    environment:
+      - RSPAMD_PASSWORD=${RSPAMD_PASSWORD:?RSPAMD_PASSWORD must be set, see .env.example next to this file}
     command:
       - --generate-keystore
     volumes:
@@ -27,7 +35,7 @@ services:
       - "465:465"
       - "587:587"
       - "993:993"
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
 
   redis-master:
     image: redis:8.0.2
@@ -104,10 +112,10 @@ services:
     container_name: rspamd
     image: rspamd/rspamd:3.12.0
     environment:
-      - RSPAMD_PASSWORD=admin
+      - RSPAMD_PASSWORD=${RSPAMD_PASSWORD:?RSPAMD_PASSWORD must be set, see .env.example next to this file}
     volumes:
       - ./sample-configuration/classifier-bayes.conf:/etc/rspamd/local.d/classifier-bayes.conf
       - ./sample-configuration/rspamd-redis-sentinel.conf:/etc/rspamd/local.d/redis.conf
       - ./sample-configuration/worker-controller.inc:/etc/rspamd/local.d/worker-controller.inc
     ports:
-      - 11334:11334
+      - "127.0.0.1:11334:11334"
