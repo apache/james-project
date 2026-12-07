@@ -114,6 +114,7 @@ public interface Mail extends Serializable, Cloneable {
     AttributeName SMTP_SESSION_ID = AttributeName.of("org.apache.james.SMTPSessionID");
     AttributeName MAILET_ERROR = AttributeName.of("org.apache.james.MailetError");
     Attribute SENT_BY_MAILET_ATTRIBUTE = Attribute.convertToAttribute("org.apache.james.SentByMailet", true);
+    Attribute SENT_BY_WEBADMIN_ATTRIBUTE = Attribute.convertToAttribute("org.apache.james.SentByWebAdmin", true);
 
     @Deprecated
     String SMTP_AUTH_USER_ATTRIBUTE_NAME = SMTP_AUTH_USER.asString();

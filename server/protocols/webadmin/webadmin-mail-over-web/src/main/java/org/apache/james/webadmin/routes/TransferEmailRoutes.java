@@ -35,6 +35,7 @@ import org.apache.james.queue.api.MailQueueFactory;
 import org.apache.james.server.core.MailImpl;
 import org.apache.james.webadmin.Routes;
 import org.apache.james.webadmin.utils.ErrorResponder;
+import org.apache.mailet.Mail;
 import org.eclipse.jetty.http.HttpStatus;
 
 import spark.HaltException;
@@ -74,6 +75,7 @@ public class TransferEmailRoutes implements Routes {
     public void defineReceiveMailFromWebService(Service service) {
         service.post(BASE_URL, (request, response) -> {
             MailImpl mail = parseMail(request);
+            mail.setAttribute(Mail.SENT_BY_WEBADMIN_ATTRIBUTE);
             //Send to queue api for mail processing
             queue.enQueue(mail);
             response.body("");
