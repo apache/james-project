@@ -507,6 +507,7 @@ class RabbitMQEventBusTest implements GroupContract.SingleEventBusGroupContract,
 
         @AfterEach
         void tearDown() {
+            rabbitMQExtension.getRabbitMQ().unpause();
             limitedEventBus.stop();
             rabbitMQExtension.getSender().delete(QueueSpecification.queue(probeQueueName)).block();
         }
@@ -601,6 +602,39 @@ class RabbitMQEventBusTest implements GroupContract.SingleEventBusGroupContract,
 
             assertThat(dequeueEventsWithin(Duration.ofSeconds(3))).isEmpty();
             assertThat(memoryEventDeadLetters.failedIds(dispatchingFailureGroup).collectList().block()).isEmpty();
+        }
+
+        @Test
+        void dispatchShouldStoreEveryPartOfASplitEventInDeadLettersWhenPublishingFails() {
+            String username = Strings.repeat("a", 100) + Strings.repeat("b", 100);
+            rabbitMQExtension.getRabbitMQ().pause();
+
+            assertThatThrownBy(() -> limitedEventBus.dispatch(new SplittableTestEvent(Event.EventId.random(), Username.of(username)), NO_KEYS).block());
+
+            assertThat(dispatchingFailureEvents())
+                .extracting(event -> event.getUsername().asString())
+                .containsExactly(Strings.repeat("a", 100), Strings.repeat("b", 100));
+        }
+
+        @Test
+        void dispatchShouldStoreEveryEventOfAnOversizedBatchInDeadLettersWhenPublishingFails() {
+            Event first = new TestEvent(Event.EventId.random(), Username.of(Strings.repeat("a", 100)));
+            Event second = new TestEvent(Event.EventId.random(), Username.of(Strings.repeat("b", 100)));
+            rabbitMQExtension.getRabbitMQ().pause();
+
+            assertThatThrownBy(() -> limitedEventBus.dispatch(ImmutableList.of(
+                    new EventBus.EventWithRegistrationKey(first, NO_KEYS),
+                    new EventBus.EventWithRegistrationKey(second, NO_KEYS)))
+                .block());
+
+            assertThat(dispatchingFailureEvents()).containsExactly(first, second);
+        }
+
+        private List<Event> dispatchingFailureEvents() {
+            return memoryEventDeadLetters.failedIds(dispatchingFailureGroup)
+                .flatMap(insertionId -> memoryEventDeadLetters.failedEvent(dispatchingFailureGroup, insertionId))
+                .collectList()
+                .block();
         }
 
         private List<Event> dequeueEventsWithin(Duration timeout) {
