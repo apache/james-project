@@ -24,6 +24,12 @@ Change list:
  - [Pulsar verifies the TLS host name of its endpoints](#pulsar-verifies-the-tls-host-name-of-its-endpoints)
  - [Spring app generates its JMX password](#spring-app-generates-its-jmx-password)
  - [Scaling Pulsar SMTP app verifies the sender identity](#scaling-pulsar-smtp-app-verifies-the-sender-identity)
+ - [JMX server requires credential files](#jmx-server-requires-credential-files)
+ - [WebAdmin applies forwarded headers from trusted proxies only](#webadmin-applies-forwarded-headers-from-trusted-proxies-only)
+ - [Rspamd and SpamAssassin listeners learn added INBOX messages as ham on demand](#rspamd-and-spamassassin-listeners-learn-added-inbox-messages-as-ham-on-demand)
+ - [IMAP literals are limited to 100 MiB by default](#imap-literals-are-limited-to-100-mib-by-default)
+ - [The james.protocols.mdc.hostname option is removed](#the-jamesprotocolsmdchostname-option-is-removed)
+ - [Shipped SMTP and LMTP configurations limit the message size to 50M](#shipped-smtp-and-lmtp-configurations-limit-the-message-size-to-50m)
 
 ### Spring app IMAP enables STARTTLS
 
@@ -51,6 +57,84 @@ Concerned products: configurations listing IPv6 networks, for instance `authoriz
 The prefix length of an IPv6 network (`2001:db8::/48`) was turned into a mask of whole bytes, which matched much wider
 or narrower networks than written. It now applies bit by bit, an address without prefix stands for itself (`/128`),
 and a prefix beyond 128 is refused. Review the IPv6 networks of your configuration.
+
+### JMX server requires credential files
+
+Date: 05/12/2026
+
+Concerned products: the Guice apps starting the JMX server
+
+The JMX server no longer starts, and logs an error, when only one of `jmxremote.password` and `jmxremote.access`
+exists, or when none exists and their generation is disabled (`-Djames.jmx.credential.generation=false`, the default
+on Windows). Provide both files, or keep the generation enabled. To run the JMX server without authentication, set in
+`jmx.properties`:
+
+```
+jmx.authentication.disabled=true
+```
+
+### WebAdmin applies forwarded headers from trusted proxies only
+
+Date: 05/12/2026
+
+Concerned products: WebAdmin behind a reverse proxy
+
+WebAdmin ignores the `Forwarded` and `X-Forwarded-*` headers (client IP, scheme, host) by default. Deployments relying
+on them, for instance to log the client IP, must list the IP addresses of their reverse proxies in
+`webadmin.properties`:
+
+```
+trusted.proxies=10.0.0.1,10.0.0.2
+```
+
+### Rspamd and SpamAssassin listeners learn added INBOX messages as ham on demand
+
+Date: 05/12/2026
+
+Concerned products: deployments registering `RspamdListener` or `SpamAssassinListener`
+
+These listeners used to report every message added to the INBOX, incoming mails included, as ham. By default they now
+only report the messages moved to or out of the Spam mailbox. To keep the previous behaviour, set `reportAdded` in the
+configuration of the listener, in `listeners.xml`:
+
+```xml
+<listener>
+    <class>org.apache.james.rspamd.RspamdListener</class>
+    <configuration>
+        <reportAdded>true</reportAdded>
+    </configuration>
+</listener>
+```
+
+### IMAP literals are limited to 100 MiB by default
+
+Date: 05/12/2026
+
+Concerned products: IMAP servers whose entries do not set `literalSizeLimit`
+
+`literalSizeLimit` used to default to unlimited, it now defaults to `100M`. An `APPEND` of a larger message is refused,
+and `APPENDLIMIT` announces this limit. Set `literalSizeLimit` on each concerned `imapserver.xml` entry to change it,
+`0` meaning unlimited.
+
+### The james.protocols.mdc.hostname option is removed
+
+Date: 05/12/2026
+
+Concerned products: all products exposing a protocol server (SMTP, LMTP, IMAP, POP3, ManageSieve)
+
+The logging context of protocol connections now holds the client IP only: the host name of the client is no longer
+resolved. The `james.protocols.mdc.hostname` system property, which controlled that resolution, is ignored and can be
+removed from `jvm.properties`. Log queries relying on the `host` field must rely on the `ip` field instead.
+
+### Shipped SMTP and LMTP configurations limit the message size to 50M
+
+Date: 05/12/2026
+
+Concerned products: deployments based on the sample `smtpserver.xml` and `lmtpserver.xml`
+
+The shipped configurations now set `maxmessagesize` to `50M` instead of `0` (unlimited), and LMTP accepts a size unit
+as SMTP does. Existing configuration files are not changed. Deployments built on the new samples that accept larger
+messages must raise `maxmessagesize`, `0` meaning unlimited.
 
 ### JAMES-4210 SMTP PLAIN/LOGIN authentication honors auth.requireSSL
 
