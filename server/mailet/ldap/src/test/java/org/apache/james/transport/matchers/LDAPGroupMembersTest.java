@@ -20,6 +20,7 @@
 package org.apache.james.transport.matchers;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -34,6 +35,8 @@ import org.junit.jupiter.api.Test;
 
 import com.unboundid.ldap.sdk.Attribute;
 import com.unboundid.ldap.sdk.LDAPConnectionPool;
+import com.unboundid.ldap.sdk.LDAPException;
+import com.unboundid.ldap.sdk.ResultCode;
 import com.unboundid.ldap.sdk.SearchResultEntry;
 
 class LDAPGroupMembersTest {
@@ -120,6 +123,33 @@ class LDAPGroupMembersTest {
             .thenReturn(new SearchResultEntry("uid=a", new Attribute[] {new Attribute("mail", "a@james.org")}));
         when(ldapConnectionPool.getEntry(eq("uid=b"), any(String[].class)))
             .thenReturn(new SearchResultEntry("uid=b", new Attribute[] {new Attribute("mail", "b@james.org")}));
+
+        assertThat(testee.get()).containsOnly(new MailAddress("a@james.org"), new MailAddress("b@james.org"));
+    }
+
+    @Test
+    void getShouldSkipAMemberWhoseEntryIsNotAccessible() throws Exception {
+        when(ldapConnectionPool.getEntry(GROUP_DN, "member"))
+            .thenReturn(group(new Attribute("member", "uid=a", "uid=b")));
+        when(ldapConnectionPool.getEntry(eq("uid=a"), any(String[].class)))
+            .thenThrow(new LDAPException(ResultCode.INSUFFICIENT_ACCESS_RIGHTS));
+        when(ldapConnectionPool.getEntry(eq("uid=b"), any(String[].class)))
+            .thenReturn(new SearchResultEntry("uid=b", new Attribute[] {new Attribute("mail", "b@james.org")}));
+
+        assertThat(testee.get()).containsOnly(new MailAddress("b@james.org"));
+    }
+
+    @Test
+    void getShouldFailWithoutCachingTheMembersWhenTheServerIsDownWhileReadingThem() throws Exception {
+        when(ldapConnectionPool.getEntry(GROUP_DN, "member"))
+            .thenReturn(group(new Attribute("member", "uid=a", "uid=b")));
+        when(ldapConnectionPool.getEntry(eq("uid=a"), any(String[].class)))
+            .thenThrow(new LDAPException(ResultCode.SERVER_DOWN))
+            .thenReturn(new SearchResultEntry("uid=a", new Attribute[] {new Attribute("mail", "a@james.org")}));
+        when(ldapConnectionPool.getEntry(eq("uid=b"), any(String[].class)))
+            .thenReturn(new SearchResultEntry("uid=b", new Attribute[] {new Attribute("mail", "b@james.org")}));
+
+        assertThatThrownBy(() -> testee.get());
 
         assertThat(testee.get()).containsOnly(new MailAddress("a@james.org"), new MailAddress("b@james.org"));
     }
