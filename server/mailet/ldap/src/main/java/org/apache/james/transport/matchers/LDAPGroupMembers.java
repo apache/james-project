@@ -41,6 +41,7 @@ import com.google.common.collect.ImmutableSet;
 import com.unboundid.ldap.sdk.Attribute;
 import com.unboundid.ldap.sdk.LDAPConnectionPool;
 import com.unboundid.ldap.sdk.LDAPException;
+import com.unboundid.ldap.sdk.ResultCode;
 import com.unboundid.ldap.sdk.SearchResultEntry;
 
 /**
@@ -54,6 +55,11 @@ class LDAPGroupMembers {
     // Bounds the requests for a group returned by ranges, should a server keep answering with the same range
     private static final int MAX_RANGE_REQUESTS = 1000;
     static final Duration CACHE_DURATION = Duration.ofMinutes(1);
+    // Failures specific to a member entry, any other one fails the whole load
+    private static final Set<ResultCode> SKIPPABLE_MEMBER_FAILURES = ImmutableSet.of(
+        ResultCode.NO_SUCH_OBJECT,
+        ResultCode.INSUFFICIENT_ACCESS_RIGHTS,
+        ResultCode.INVALID_DN_SYNTAX);
 
     private final LDAPConnectionPool ldapConnectionPool;
     private final LdapRepositoryConfiguration configuration;
@@ -72,7 +78,7 @@ class LDAPGroupMembers {
     }
 
     /**
-     * Member entries that cannot be read, that lack the user id attribute, or whose user id is not a mail address are
+     * Member entries that cannot be read (missing, not accessible, invalid DN), that lack the user id attribute, or whose user id is not a mail address are
      * skipped.
      */
     private Set<MailAddress> load() {
@@ -190,6 +196,10 @@ class LDAPGroupMembers {
         try {
             return Optional.ofNullable(ldapConnectionPool.getEntry(memberDN, configuration.getReturnedAttributes())).stream();
         } catch (LDAPException e) {
+            if (!SKIPPABLE_MEMBER_FAILURES.contains(e.getResultCode())) {
+                // The server is unavailable: failing keeps the partial members from being cached
+                throw new RuntimeException("Failed reading the entry of group member " + memberDN + " of " + groupDN, e);
+            }
             LOGGER.info("Could not read the entry of group member {} of {}, skipping it", memberDN, groupDN, e);
             return Stream.empty();
         }
