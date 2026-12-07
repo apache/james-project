@@ -4846,6 +4846,24 @@ Response body is a JSON array:
 ]
 ....
 
+=== Read a Deleted Message
+
+The content of a deleted message of a specific user can be downloaded by calling the following endpoint:
+
+....
+curl -XGET http://ip:port/deletedMessages/users/user@domain.ext/messages/3294a976-ce63-491e-bd52-1b6f465ed7a2
+....
+
+The `messageId` is one returned by link:#_browse_deleted_messages[Browse Deleted Messages].
+
+Response code:
+
+* 200: The body is the raw MIME message, with the `message/rfc822` content type
+* 400: Bad request:
+** user parameter is invalid
+** messageId parameter is invalid
+* 404: User not found, or the vault of this user does not hold this message
+
 === Restore Deleted Messages
 
 Deleted messages of a specific user can be restored by calling the

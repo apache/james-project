@@ -21,10 +21,13 @@ package org.apache.james.webadmin.vault.routes;
 
 import static org.apache.james.webadmin.Constants.SEPARATOR;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.Optional;
 
 import jakarta.inject.Inject;
 import jakarta.mail.internet.AddressException;
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.james.core.MailAddress;
@@ -34,10 +37,12 @@ import org.apache.james.task.Task;
 import org.apache.james.task.TaskManager;
 import org.apache.james.user.api.UsersRepository;
 import org.apache.james.user.api.UsersRepositoryException;
+import org.apache.james.vault.DeletedMessageContentNotFoundException;
 import org.apache.james.vault.DeletedMessageVault;
 import org.apache.james.vault.dto.query.QueryElement;
 import org.apache.james.vault.dto.query.QueryTranslator;
 import org.apache.james.vault.search.Query;
+import org.apache.james.webadmin.Constants;
 import org.apache.james.webadmin.Routes;
 import org.apache.james.webadmin.tasks.TaskFromRequest;
 import org.apache.james.webadmin.tasks.TaskFromRequestRegistry;
@@ -51,7 +56,9 @@ import org.eclipse.jetty.http.HttpStatus;
 import com.google.common.annotations.VisibleForTesting;
 
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 import spark.Request;
+import spark.Response;
 import spark.Route;
 import spark.Service;
 
@@ -67,7 +74,7 @@ public class DeletedMessagesVaultRoutes implements Routes {
     private static final String MESSAGE_ID_PARAM = ":messageId";
     static final String USER_PATH = ROOT_PATH + SEPARATOR + USERS + SEPARATOR + USER_PATH_PARAM;
     static final String MESSAGES_PATH = ROOT_PATH + SEPARATOR + USERS + SEPARATOR + USER_PATH_PARAM + SEPARATOR + MESSAGE_PATH_PARAM;
-    private static final String DELETE_PATH = MESSAGES_PATH + SEPARATOR + MESSAGE_ID_PARAM;
+    private static final String MESSAGE_PATH = MESSAGES_PATH + SEPARATOR + MESSAGE_ID_PARAM;
     private static final String SCOPE_QUERY_PARAM = "scope";
     private static final String EXPORT_TO_QUERY_PARAM = "exportTo";
     private static final String FORCE_QUERY_PARAM = "force";
@@ -110,7 +117,9 @@ public class DeletedMessagesVaultRoutes implements Routes {
         service.delete(ROOT_PATH, deleteWithScope(), jsonTransformer);
 
         TaskFromRequest deleteTaskFromRequest = this::deleteMessage;
-        service.delete(DELETE_PATH, deleteTaskFromRequest.asRoute(taskManager), jsonTransformer);
+        service.delete(MESSAGE_PATH, deleteTaskFromRequest.asRoute(taskManager), jsonTransformer);
+
+        service.get(MESSAGE_PATH, this::getMessage);
     }
 
     private Route userActions() {
@@ -134,6 +143,38 @@ public class DeletedMessagesVaultRoutes implements Routes {
             .map(DeletedMessageDTO::from)
             .collectList()
             .block();
+    }
+
+    private Object getMessage(Request request, Response response) {
+        Username username = extractUser(request);
+        validateUserExist(request, username);
+        MessageId messageId = parseMessageId(request);
+
+        try (InputStream content = loadMimeMessage(username, messageId)) {
+            HttpServletResponse rawResponse = response.raw();
+            rawResponse.setContentType(Constants.RFC822_CONTENT_TYPE);
+            content.transferTo(rawResponse.getOutputStream());
+            rawResponse.flushBuffer();
+            return rawResponse;
+        } catch (IOException e) {
+            throw ErrorResponder.builder()
+                .statusCode(HttpStatus.INTERNAL_SERVER_ERROR_500)
+                .type(ErrorResponder.ErrorType.SERVER_ERROR)
+                .message("Unable to read deleted message %s of user %s", messageId.serialize(), username.asString())
+                .cause(e)
+                .haltError();
+        }
+    }
+
+    private InputStream loadMimeMessage(Username username, MessageId messageId) {
+        return Mono.from(deletedMessageVault.loadMimeMessage(username, messageId))
+            .onErrorResume(DeletedMessageContentNotFoundException.class, e -> Mono.empty())
+            .blockOptional()
+            .orElseThrow(() -> ErrorResponder.builder()
+                .statusCode(HttpStatus.NOT_FOUND_404)
+                .type(ErrorResponder.ErrorType.NOT_FOUND)
+                .message("Deleted message %s of user %s does not exist", messageId.serialize(), username.asString())
+                .haltError());
     }
 
     private Task restore(Request request) throws JsonExtractException {
