@@ -111,6 +111,7 @@ import org.apache.james.task.MemoryTaskManager;
 import org.apache.james.user.memory.MemoryUsersRepository;
 import org.apache.james.utils.UpdatableTickingClock;
 import org.apache.james.vault.DeletedMessage;
+import org.apache.james.vault.DeletedMessageContentNotFoundException;
 import org.apache.james.vault.DeletedMessageVault;
 import org.apache.james.vault.DeletedMessageZipper;
 import org.apache.james.vault.VaultConfiguration;
@@ -120,6 +121,7 @@ import org.apache.james.vault.blob.BucketNameGenerator;
 import org.apache.james.vault.dto.query.QueryTranslator;
 import org.apache.james.vault.memory.metadata.MemoryDeletedMessageMetadataVault;
 import org.apache.james.vault.search.Query;
+import org.apache.james.webadmin.Constants;
 import org.apache.james.webadmin.WebAdminServer;
 import org.apache.james.webadmin.WebAdminUtils;
 import org.apache.james.webadmin.routes.TasksRoutes;
@@ -2471,6 +2473,86 @@ class DeletedMessagesVaultRoutesTest {
                 .statusCode(HttpStatus.OK_200)
                 .body("", hasSize(1))
                 .body("[0].messageId", is(MESSAGE_ID.serialize()));
+        }
+    }
+
+    @Nested
+    class GetMessageTest {
+
+        @Test
+        void getMessageShouldReturnTheMessageContent() {
+            storeDeletedMessage(DELETED_MESSAGE);
+
+            byte[] body = given()
+            .when()
+                .get(BOB_DELETE_PATH)
+            .then()
+                .statusCode(HttpStatus.OK_200)
+                .contentType(Constants.RFC822_CONTENT_TYPE)
+                .extract()
+                .asByteArray();
+
+            assertThat(body).isEqualTo(CONTENT);
+        }
+
+        @Test
+        void getMessageShouldReturn404WhenMessageIsNotInTheVault() {
+            given()
+            .when()
+                .get(BOB_DELETE_PATH)
+            .then()
+                .statusCode(HttpStatus.NOT_FOUND_404);
+        }
+
+        @Test
+        void getMessageShouldReturn404WhenContentIsMissing() {
+            storeDeletedMessage(DELETED_MESSAGE);
+            doReturn(Mono.error(new DeletedMessageContentNotFoundException(USERNAME, MESSAGE_ID)))
+                .when(vault).loadMimeMessage(USERNAME, MESSAGE_ID);
+
+            given()
+            .when()
+                .get(BOB_DELETE_PATH)
+            .then()
+                .statusCode(HttpStatus.NOT_FOUND_404);
+        }
+
+        @Test
+        void getMessageShouldNotReturnMessagesOfOtherUsers() {
+            Mono.from(vault.append(DELETED_MESSAGE_OTHER_USER, new ByteArrayInputStream(CONTENT))).block();
+
+            given()
+            .when()
+                .get(BOB_PATH + SEPARATOR + MESSAGE_PATH_PARAM + SEPARATOR + DELETED_MESSAGE_OTHER_USER.getMessageId().serialize())
+            .then()
+                .statusCode(HttpStatus.NOT_FOUND_404);
+        }
+
+        @Test
+        void getMessageShouldReturn404WhenUserDoesNotExist() {
+            given()
+            .when()
+                .get(USERS + SEPARATOR + "unknown@apache.org" + SEPARATOR + DELETED_MESSAGE_PARAM_PATH)
+            .then()
+                .statusCode(HttpStatus.NOT_FOUND_404);
+        }
+
+        @Test
+        void getMessageShouldReturn400WhenMessageIdIsInvalid() {
+            given()
+            .when()
+                .get(BOB_PATH + SEPARATOR + MESSAGE_PATH_PARAM + SEPARATOR + "invalid")
+            .then()
+                .statusCode(HttpStatus.BAD_REQUEST_400);
+        }
+
+        @Test
+        void getMessageShouldReturn400WhenUserIsInvalid() {
+            given()
+            .when()
+                .get(USERS + SEPARATOR + "bad@bad@apache.org" + SEPARATOR + DELETED_MESSAGE_PARAM_PATH)
+            .then()
+                .statusCode(HttpStatus.BAD_REQUEST_400);
         }
     }
 }
