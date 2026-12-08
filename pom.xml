@@ -624,7 +624,7 @@
 
         <james.groupId>org.apache.james</james.groupId>
         <james.protocols.groupId>${james.groupId}.protocols</james.protocols.groupId>
-        <apache-mime4j.version>0.8.15</apache-mime4j.version>
+        <apache-mime4j.version>0.8.16</apache-mime4j.version>
         <apache.openjpa.version>4.1.1</apache.openjpa.version>
         <!-- Align with EE10 Persistence 3.1 & Transactions 2.0: https://openjpa.apache.org/ -->
         <h2.version>2.5.252</h2.version>
@@ -640,7 +640,7 @@
         <jsieve.version>0.8</jsieve.version>
         <spring.version>6.2.19</spring.version>
         <activmq-artemis.version>2.57.0</activmq-artemis.version>
-        <apache-jspf-resolver.version>1.0.5</apache-jspf-resolver.version>
+        <apache-jspf-resolver.version>1.0.6</apache-jspf-resolver.version>
         <angus-mail.version>2.0.5</angus-mail.version>
         <angus-activation.version>2.0.3</angus-activation.version><!-- Align with EE10 Activation 2.1: https://eclipse-ee4j.github.io/angus-activation/ -->
         <slf4j.version>2.0.20</slf4j.version>
