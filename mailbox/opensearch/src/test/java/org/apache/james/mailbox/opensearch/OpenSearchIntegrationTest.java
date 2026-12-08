@@ -544,6 +544,54 @@ class OpenSearchIntegrationTest extends AbstractMessageSearchIndexTest {
     }
 
     @Test
+    void headerContainsShouldNotMatchOtherAddressesOfTheSameDomain() throws Exception {
+        MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);
+        MailboxSession session = MailboxSessionUtil.create(USERNAME);
+        MessageManager messageManager = storeMailboxManager.getMailbox(mailboxPath, session);
+
+        messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", "alice@domain.local"))
+                    .build()),
+            session);
+
+        awaitForOpenSearch(QueryBuilders.matchAll().build().toQuery(), 14);
+
+        assertThat(Flux.from(messageManager.search(SearchQuery.of(SearchQuery.headerContains("From", "carol@domain.local")), session)).toStream())
+            .isEmpty();
+    }
+
+    @Test
+    void headerContainsShouldMatchEveryWordOfTheValue() throws Exception {
+        MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);
+        MailboxSession session = MailboxSessionUtil.create(USERNAME);
+        MessageManager messageManager = storeMailboxManager.getMailbox(mailboxPath, session);
+
+        messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("a1-xyz")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .build()),
+            session);
+        ComposedMessageId b2MessageId = messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("b2-xyz")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .build()),
+            session).getId();
+
+        awaitForOpenSearch(QueryBuilders.matchAll().build().toQuery(), 15);
+
+        assertThat(Flux.from(messageManager.search(SearchQuery.of(SearchQuery.headerContains("Subject", "b2-xyz")), session)).toStream())
+            .containsOnly(b2MessageId.getUid());
+    }
+
+    @Test
     void multiMailboxSearchShouldBeSupportedWhenUsersHaveManyMailboxes() throws Exception {
         MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);
         MailboxSession session = MailboxSessionUtil.create(USERNAME);
