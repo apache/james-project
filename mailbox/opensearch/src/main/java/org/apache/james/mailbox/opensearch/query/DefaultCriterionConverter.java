@@ -174,6 +174,7 @@ public class DefaultCriterionConverter implements CriterionConverter {
                     .must(new MatchQuery.Builder()
                         .field(JsonMessageConstants.HEADERS + "." + JsonMessageConstants.HEADER.VALUE)
                         .query(new FieldValue.Builder().stringValue(nfc(operator.getValue())).build())
+                        .operator(Operator.And)
                         .build()
                         .toQuery())
                     .build()
