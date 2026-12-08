@@ -47,6 +47,7 @@ import org.apache.james.mailbox.MessageManager.AppendCommand
 import org.apache.james.mailbox.model.MailboxACL.Right
 import org.apache.james.mailbox.model.{MailboxACL, MailboxId, MailboxPath, MessageId}
 import org.apache.james.mime4j.dom.Message
+import org.apache.james.mime4j.stream.RawField
 import org.apache.james.modules.{ACLProbeImpl, MailboxProbeImpl}
 import org.apache.james.utils.DataProbeImpl
 import org.awaitility.Awaitility
@@ -2261,6 +2262,192 @@ trait EmailSubmissionSetMethodContract {
         .isArray
         .hasSize(1)
     }
+  }
+
+  @Test
+  def delegatedSubmissionShouldDiscloseTheDelegateeWhenRestrictedToSendingOnBehalf(server: GuiceJamesServer): Unit = {
+    val (messageId, bobInboxId) = prepareDelegatedSubmission(server, None)
+    delegateBobAccountToAndre(sendAs = Some(false))
+
+    assertThatJson(submitAsAndreInBobAccount(server, messageId))
+      .inPath("methodResponses[0][1].created.k1490")
+      .isObject
+
+    awaitAtMostTenSeconds.untilAsserted { () =>
+      assertThatJson(receivedSender(bobInboxId))
+        .isEqualTo(s"""[{"name": null, "email": "${andreUsername.asString}"}]""")
+    }
+  }
+
+  @Test
+  def delegatedSubmissionShouldNotDiscloseTheDelegateeByDefault(server: GuiceJamesServer): Unit = {
+    val (messageId, bobInboxId) = prepareDelegatedSubmission(server, None)
+    delegateBobAccountToAndre(sendAs = None)
+
+    assertThatJson(submitAsAndreInBobAccount(server, messageId))
+      .inPath("methodResponses[0][1].created.k1490")
+      .isObject
+
+    awaitAtMostTenSeconds.untilAsserted { () =>
+      assertThatJson(receivedSender(bobInboxId)).isEqualTo("null")
+    }
+  }
+
+  @Test
+  def delegatedSubmissionShouldKeepTheDelegateeSenderWhenRestrictedToSendingOnBehalf(server: GuiceJamesServer): Unit = {
+    val (messageId, bobInboxId) = prepareDelegatedSubmission(server, Some(andreUsername.asString))
+    delegateBobAccountToAndre(sendAs = Some(false))
+
+    assertThatJson(submitAsAndreInBobAccount(server, messageId))
+      .inPath("methodResponses[0][1].created.k1490")
+      .isObject
+
+    awaitAtMostTenSeconds.untilAsserted { () =>
+      assertThatJson(receivedSender(bobInboxId))
+        .isEqualTo(s"""[{"name": null, "email": "${andreUsername.asString}"}]""")
+    }
+  }
+
+  @Test
+  def delegatedSubmissionShouldRejectAnotherSenderWhenRestrictedToSendingOnBehalf(server: GuiceJamesServer): Unit = {
+    val (messageId, _) = prepareDelegatedSubmission(server, Some(bobUsername.asString))
+    delegateBobAccountToAndre(sendAs = Some(false))
+
+    assertThatJson(submitAsAndreInBobAccount(server, messageId))
+      .inPath("methodResponses[0][1].notCreated.k1490")
+      .isEqualTo(
+        s"""{
+           |  "type": "forbiddenFrom",
+           |  "description": "Attempt to send a mail whose MimeMessage From and Sender fields not allowed for connected user: List(${bobUsername.asString})",
+           |  "properties": ["sender"]
+           |}""".stripMargin)
+  }
+
+  @Test
+  def delegatedSubmissionShouldRejectAnUnparseableSenderAsInvalidWhenRestrictedToSendingOnBehalf(server: GuiceJamesServer): Unit = {
+    val (messageId, _) = prepareDelegatedSubmission(server, Some("<<bad"))
+    delegateBobAccountToAndre(sendAs = Some(false))
+
+    assertThatJson(submitAsAndreInBobAccount(server, messageId))
+      .inPath("methodResponses[0][1].notCreated.k1490")
+      .isEqualTo(
+        """{
+          |  "type": "invalidArguments",
+          |  "description": "Invalid mail address: <<bad in sender header"
+          |}""".stripMargin)
+  }
+
+  @Test
+  def delegatedSubmissionShouldReplaceABlankSenderWhenRestrictedToSendingOnBehalf(server: GuiceJamesServer): Unit = {
+    val (messageId, bobInboxId) = prepareDelegatedSubmission(server, Some(" "))
+    delegateBobAccountToAndre(sendAs = Some(false))
+
+    assertThatJson(submitAsAndreInBobAccount(server, messageId))
+      .inPath("methodResponses[0][1].created.k1490")
+      .isObject
+
+    awaitAtMostTenSeconds.untilAsserted { () =>
+      assertThatJson(receivedSender(bobInboxId))
+        .isEqualTo(s"""[{"name": null, "email": "${andreUsername.asString}"}]""")
+    }
+  }
+
+  // A mail from Bob to Bob, in Bob's Drafts
+  private def prepareDelegatedSubmission(server: GuiceJamesServer, sender: Option[String]): (MessageId, MailboxId) = {
+    val builder = Message.Builder
+      .of
+      .setSubject("test")
+      .setFrom(bobUsername.asString)
+      .setTo(bobUsername.asString)
+      .setBody("testmail", StandardCharsets.UTF_8)
+    sender.foreach(value => builder.setField(new RawField("Sender", value)))
+
+    val bobDraftsPath = MailboxPath.forUser(bobUsername, DefaultMailboxes.DRAFTS)
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(bobDraftsPath)
+    val bobInboxId = server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+    val messageId = server.getProbe(classOf[MailboxProbeImpl]).appendMessage(bobUsername.asString(), bobDraftsPath, AppendCommand.builder()
+      .build(builder.build))
+      .getMessageId
+    (messageId, bobInboxId)
+  }
+
+  private def delegateBobAccountToAndre(sendAs: Option[Boolean]): Unit = {
+    val sendAsProperty = sendAs.map(value => s""", "sendAs": $value""").getOrElse("")
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(
+        s"""{
+           |  "using": ["urn:ietf:params:jmap:core", "urn:apache:james:params:jmap:delegation"],
+           |  "methodCalls": [["Delegate/set", {
+           |    "accountId": "$bobAccountId",
+           |    "create": {"d1": {"username": "${andreUsername.asString}"$sendAsProperty}}
+           |  }, "c1"]]
+           |}""".stripMargin)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response).inPath("methodResponses[0][1].created.d1").isObject
+  }
+
+  private def submitAsAndreInBobAccount(server: GuiceJamesServer, messageId: MessageId): String =
+    `given`(
+      baseRequestSpecBuilder(server)
+        .setAuth(authScheme(UserCredential(andreUsername, ANDRE_PASSWORD)))
+        .addHeader(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+        .setBody(
+          s"""{
+             |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission"],
+             |  "methodCalls": [["EmailSubmission/set", {
+             |    "accountId": "$bobAccountId",
+             |    "create": {
+             |      "k1490": {
+             |        "identityId": "${identityIdOf(bobUsername)}",
+             |        "emailId": "${messageId.serialize}",
+             |        "envelope": {
+             |          "mailFrom": {"email": "${bobUsername.asString}"},
+             |          "rcptTo": [{"email": "${bobUsername.asString}"}]
+             |        }
+             |      }
+             |    }
+             |  }, "c1"]]
+             |}""".stripMargin)
+        .build, new ResponseSpecBuilder().build)
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+  // The Sender of the single mail Bob received
+  private def receivedSender(bobInboxId: MailboxId): String = {
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(
+        s"""{
+           |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+           |  "methodCalls": [
+           |    ["Email/query", {"accountId": "$bobAccountId", "filter": {"inMailbox": "${bobInboxId.serialize}"}}, "c1"],
+           |    ["Email/get", {"accountId": "$bobAccountId", "properties": ["sender"],
+           |      "#ids": {"resultOf": "c1", "name": "Email/query", "path": "/ids"}}, "c2"]]
+           |}""".stripMargin)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response).inPath("methodResponses[1][1].list").isArray.hasSize(1)
+    Json.stringify((Json.parse(response) \ "methodResponses" \ 1 \ 1 \ "list" \ 0 \ "sender").get)
   }
 
   @Test

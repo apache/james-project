@@ -41,6 +41,7 @@ import org.apache.james.domainlist.lib.DomainListConfiguration;
 import org.apache.james.domainlist.memory.MemoryDomainList;
 import org.apache.james.filesystem.api.FileSystem;
 import org.apache.james.mailbox.Authorizator;
+import org.apache.james.mailbox.DelegatedSendAs;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailrepository.api.MailRepositoryStore;
 import org.apache.james.mailrepository.api.Protocol;
@@ -101,6 +102,7 @@ class SMTPServerTestSystem {
 
     SMTPServer smtpServer;
     MemoryRecipientRewriteTable rewriteTable;
+    MemoryDelegatedSendAs delegatedSendAs;
 
     void setUp(String configuration) throws Exception {
         setUp(FileConfigurationProvider.getConfig(
@@ -198,6 +200,8 @@ class SMTPServerTestSystem {
         queueFactory = createMailQueueFactory();
         queue = queueFactory.createQueue(MailQueueFactory.SPOOL);
 
+        delegatedSendAs = new MemoryDelegatedSendAs();
+
         chain = MockProtocolHandlerLoader.builder()
             .put(binder -> binder.bind(DomainList.class).toInstance(domainList))
             .put(binder -> binder.bind(Clock.class).toInstance(CLOCK))
@@ -211,6 +215,7 @@ class SMTPServerTestSystem {
             .put(binder -> binder.bind(MetricFactory.class).to(RecordingMetricFactory.class))
             .put(binder -> binder.bind(UserEntityValidator.class).toInstance(UserEntityValidator.NOOP))
             .put(binder -> binder.bind(Authorizator.class).toInstance(authorizator))
+            .put(binder -> binder.bind(DelegatedSendAs.class).toInstance(delegatedSendAs))
             .build();
     }
 

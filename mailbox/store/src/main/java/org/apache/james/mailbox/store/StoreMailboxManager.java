@@ -786,7 +786,8 @@ public class StoreMailboxManager implements MailboxManager {
                                 "toMailboxPath", result.getDestinationPath().asString())))
                             .log("Mailbox Rename"))
                         .collectList())
-                    .flatMap(renamedResults -> renameSubscriptionsIfNeeded(renamedResults, option, fromSession, toSession));
+                    .flatMap(renamedResults -> renameSubscriptionsIfNeeded(renamedResults, option, fromSession, toSession))
+                    .flatMap(renamedResults -> keepReadOnlyAnnotationsOnInbox(renamedResults).thenReturn(renamedResults));
             });
     }
 
@@ -845,6 +846,27 @@ public class StoreMailboxManager implements MailboxManager {
         return Mono.justOrEmpty(quotaComponents.getCurrentQuotaManager())
             .flatMap(currentQuotaManager -> Mono.from(currentQuotaManager.decrease(new QuotaOperation(usageMove.from(), usageMove.count(), usageMove.size())))
                 .then(Mono.from(currentQuotaManager.increase(new QuotaOperation(usageMove.to(), usageMove.count(), usageMove.size())))));
+    }
+
+    /**
+     * The server manages read-only annotations of INBOX, such as delegation restrictions: renaming INBOX must not
+     * get rid of them. They move to a new INBOX, which RFC 9051 section 6.3.6 has the server create anyway.
+     *
+     * An INBOX renamed into the account of another user (username change) becomes the INBOX of that user: its
+     * annotations go along.
+     */
+    private Mono<Void> keepReadOnlyAnnotationsOnInbox(List<MailboxRenamedResult> renamedResults) {
+        return Flux.fromIterable(renamedResults)
+            .filter(result -> result.getOriginPath().isInbox())
+            .filter(result -> result.getOriginPath().getUser().equals(result.getDestinationPath().getUser()))
+            .concatMap(result -> {
+                MailboxPath inbox = result.getOriginPath();
+                MailboxSession ownerSession = createSystemSession(inbox.getUser());
+                Mono<MailboxId> newInbox = Mono.from(createMailboxReactive(inbox, ownerSession))
+                    .onErrorResume(MailboxExistsException.class, e -> getMailboxReactive(inbox, ownerSession).map(MessageManager::getId));
+                return Mono.from(annotationManager.moveReadOnlyAnnotations(result.getMailboxId(), newInbox, ownerSession));
+            })
+            .then();
     }
 
     /**

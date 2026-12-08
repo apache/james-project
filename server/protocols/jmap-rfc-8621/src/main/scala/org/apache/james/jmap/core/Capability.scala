@@ -334,8 +334,9 @@ case object IdentitySortOrderCapabilityFactory extends CapabilityFactory {
   override def create(urlPrefixes: UrlPrefixes, username: Username): Capability = IdentitySortOrderCapability()
 }
 
+// sendAsSupported: a delegator can restrict a delegatee to sending on behalf of them (Delegate sendAs)
 final case class DelegationCapabilityProperties() extends CapabilityProperties {
-  override def jsonify(): JsObject = Json.obj()
+  override def jsonify(): JsObject = Json.obj("sendAsSupported" -> true)
 }
 
 final case class DelegationCapability(properties: DelegationCapabilityProperties = DelegationCapabilityProperties(),

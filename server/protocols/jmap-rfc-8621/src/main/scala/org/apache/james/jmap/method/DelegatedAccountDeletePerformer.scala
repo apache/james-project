@@ -26,7 +26,7 @@ import org.apache.james.jmap.core.SetError
 import org.apache.james.jmap.core.SetError.SetErrorDescription
 import org.apache.james.jmap.delegation.{DelegatedAccountSetRequest, DelegationId, UnparsedDelegateId}
 import org.apache.james.jmap.method.DelegatedAccountDeletePerformer.{DelegatedAccountDeletionFailure, DelegatedAccountDeletionResult, DelegatedAccountDeletionResults, DelegatedAccountDeletionSuccess}
-import org.apache.james.mailbox.MailboxSession
+import org.apache.james.mailbox.{DelegatedSendAs, MailboxSession}
 import org.apache.james.user.api.DelegationStore
 import org.apache.james.util.{AuditTrail, ReactorUtils}
 import org.slf4j.LoggerFactory
@@ -64,7 +64,7 @@ object DelegatedAccountDeletePerformer {
   }
 }
 
-class DelegatedAccountDeletePerformer @Inject()(delegationStore: DelegationStore) {
+class DelegatedAccountDeletePerformer @Inject()(delegationStore: DelegationStore, delegatedSendAs: DelegatedSendAs) {
   def delete(request: DelegatedAccountSetRequest, mailboxSession: MailboxSession): SMono[DelegatedAccountDeletionResults] =
     SFlux.fromIterable(request.destroy.getOrElse(Seq()))
       .flatMap(unparsedId => delete(unparsedId, mailboxSession.getUser)
@@ -79,7 +79,12 @@ class DelegatedAccountDeletePerformer @Inject()(delegationStore: DelegationStore
         id => SFlux(delegationStore.delegatedUsers(baseUser))
           .filter(delegatedUser => DelegationId.from(delegatedUser, baseUser).equals(id))
           .next()
+          // The access goes first, so that a failure never relaxes the restriction of a delegatee keeping it.
+          // A leftover restriction is harmless: delegating again without sendAs lifts it
           .flatMap(delegatedUser => SMono(delegationStore.removeDelegatedUser(baseUser, delegatedUser))
+            .`then`(SMono(delegatedSendAs.setSendAs(delegatedUser, baseUser, true))
+              .onErrorResume(e => SMono.fromCallable(() => DelegatedAccountDeletePerformer.LOGGER.warn("Failed to lift the restriction of {} by {}, left stale", baseUser.asString(), delegatedUser.asString(), e))
+                .`then`()))
             .`then`(SMono(ReactorUtils.logAsMono(() => AuditTrail.entry
               .username(() => baseUser.asString())
               .protocol("JMAP")

@@ -752,11 +752,24 @@ ifndef::no-delegation[]
 curl -XPUT http://ip:port/users/baseUser/authorizedUsers/delegatedUser
 ....
 
+The optional `sendAs` query parameter says whether the delegated user can send emails as the base user (`true`), or only
+on behalf of them (`false`): they then have to name themselves in the `Sender` header field, which the server adds when
+missing.
+
+....
+curl -XPUT http://ip:port/users/baseUser/authorizedUsers/delegatedUser?sendAs=false
+....
+
+Without it, a new delegated user sends as the base user, and an already delegated user keeps what was set.
+
 Response codes:
 
 * 200: Addition of the delegated user succeeded
 * 404: The base user does not exist
-* 400: The delegated user does not exist
+* 400: The delegated user does not exist, `sendAs` is neither `true` nor `false`, the server has no mailboxes to
+restrict the delegated user with, the delegated user does not exist and `sendAs` is `false`, or the delegated user
+belongs to another domain while cross-domain access is disabled (JVM property `james.rights.crossdomain.allow`, false by
+default). Delegations to another domain created before that check can still be updated.
 
 Note: Delegation is only available on top of {backend-name} products and not implemented yet on top of JPA backends.
 
@@ -766,11 +779,34 @@ Note: Delegation is only available on top of {backend-name} products and not imp
 curl -XDELETE http://ip:port/users/baseUser/authorizedUsers/delegatedUser
 ....
 
+Removing a delegated user also lifts their restriction to sending on behalf of the base user.
+
 Response codes:
 
 * 200: Removal of the delegated user succeeded
 * 404: The base user does not exist
 * 400: The delegated user does not exist
+
+Note: Delegation is only available on top of {backend-name} products and not implemented yet on top of JPA backends.
+
+=== Retrieving a delegated user of a base user
+
+....
+curl -XGET http://ip:port/users/baseUser/authorizedUsers/delegatedUser
+....
+
+The answer looks like:
+
+....
+{"username":"bob@domain.tld","sendAs":false}
+....
+
+`sendAs` says whether the delegated user can send emails as the base user, or only on behalf of them.
+
+Response codes:
+
+* 200: The delegated user was successfully retrieved
+* 404: The base user does not exist, or the user is not a delegated user of the base user
 
 Note: Delegation is only available on top of {backend-name} products and not implemented yet on top of JPA backends.
 
@@ -786,6 +822,16 @@ The answer looks like:
 ["alice@domain.tld","bob@domain.tld"]
 ....
 
+With `details=true`, each delegated user comes with whether they can send emails as the base user:
+
+....
+curl -XGET http://ip:port/users/baseUser/authorizedUsers?details=true
+....
+
+....
+[{"username":"alice@domain.tld","sendAs":true},{"username":"bob@domain.tld","sendAs":false}]
+....
+
 Response codes:
 
 * 200: The list was successfully retrieved
@@ -798,6 +844,8 @@ Note: Delegation is only available on top of {backend-name} products and not imp
 ....
 curl -XDELETE http://ip:port/users/baseUser/authorizedUsers
 ....
+
+This also lifts their restrictions to sending on behalf of the base user.
 
 Response codes:
 

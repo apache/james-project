@@ -46,6 +46,7 @@ import org.apache.james.mime4j.message.DefaultMessageBuilder
 import org.apache.james.mime4j.stream.{MimeConfig, RawField}
 import org.apache.james.modules.MailboxProbeImpl
 import org.apache.james.utils.DataProbeImpl
+import org.assertj.core.api.Assertions.assertThat
 import org.awaitility.Awaitility
 import org.awaitility.Durations.ONE_HUNDRED_MILLISECONDS
 import org.awaitility.core.ConditionFactory
@@ -260,6 +261,104 @@ trait MDNSendMethodContract {
         |  {"id": "${messageId.serialize}", "keywords": {"$$mdnsent": true}},
         |  {"id": "${otherMessageId.serialize}", "keywords": {}}
         |]""".stripMargin)
+  }
+
+  private def delegateAndreAccountToDavid(sendAs: Option[Boolean]): Unit = {
+    val sendAsProperty = sendAs.map(value => s""", "sendAs": $value""").getOrElse("")
+    val response = `given`
+      .body(
+        s"""{
+           |  "using": ["urn:ietf:params:jmap:core", "urn:apache:james:params:jmap:delegation"],
+           |  "methodCalls": [["Delegate/set", {
+           |    "accountId": "$andreAccountId",
+           |    "create": {"d1": {"username": "${davidUsername.asString}"$sendAsProperty}}
+           |  }, "c1"]]
+           |}""".stripMargin)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response).inPath("methodResponses[0][1].created.d1").isObject
+  }
+
+  // A mail of Bob, asking Andre for a read receipt
+  private def appendMailAskingForAReadReceipt(server: GuiceJamesServer): MessageId = {
+    val mailboxProbe: MailboxProbeImpl = server.getProbe(classOf[MailboxProbeImpl])
+    mailboxProbe.createMailbox(MailboxPath.inbox(bobUsername))
+    val andreInbox: MailboxPath = MailboxPath.inbox(andreUsername)
+    mailboxProbe.createMailbox(andreInbox)
+    mailboxProbe
+      .appendMessage(andreUsername.asString(), andreInbox, AppendCommand.builder()
+        .build(buildOriginalMessage("1")))
+      .getMessageId
+  }
+
+  // David sends the read receipt from Andre's account
+  private def sendMDNAsDavidInAndreAccount(server: GuiceJamesServer, relatedEmailId: MessageId): Unit = {
+    val response = `given`(baseRequestSpecBuilder(server)
+        .setAuth(authScheme(UserCredential(davidUsername, davidUsername.asString())))
+        .addHeader(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+        .build())
+      .body(
+        s"""{
+           |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:mdn"],
+           |  "methodCalls": [["MDN/send", {
+           |    "accountId": "$andreAccountId",
+           |    "identityId": "$andreIdentityId",
+           |    "send": {
+           |      "k1546": {
+           |        "forEmailId": "${relatedEmailId.serialize()}",
+           |        "disposition": {
+           |          "actionMode": "manual-action",
+           |          "sendingMode": "mdn-sent-manually",
+           |          "type": "displayed"
+           |        }
+           |      }
+           |    }
+           |  }, "c1"]]
+           |}""".stripMargin)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response).inPath("methodResponses[0][1].sent.k1546").isObject
+  }
+
+  @Test
+  def mdnSendShouldDiscloseTheDelegateeWhenRestrictedToSendingOnBehalf(server: GuiceJamesServer): Unit = {
+    val relatedEmailId = appendMailAskingForAReadReceipt(server)
+    delegateAndreAccountToDavid(sendAs = Some(false))
+
+    sendMDNAsDavidInAndreAccount(server, relatedEmailId)
+
+    awaitAtMostTenSeconds.untilAsserted { () =>
+      val mdn: Option[Message] = getFirstMessageInMailBox(server, bobUsername)
+      assertThat(mdn.isDefined).isTrue
+      assertThat(mdn.get.getFrom.get(0).getAddress).isEqualTo(andreUsername.asString)
+      assertThat(mdn.get.getSender.getAddress).isEqualTo(davidUsername.asString)
+    }
+  }
+
+  @Test
+  def mdnSendShouldNotDiscloseTheDelegateeByDefault(server: GuiceJamesServer): Unit = {
+    val relatedEmailId = appendMailAskingForAReadReceipt(server)
+    delegateAndreAccountToDavid(sendAs = None)
+
+    sendMDNAsDavidInAndreAccount(server, relatedEmailId)
+
+    awaitAtMostTenSeconds.untilAsserted { () =>
+      val mdn: Option[Message] = getFirstMessageInMailBox(server, bobUsername)
+      assertThat(mdn.isDefined).isTrue
+      assertThat(mdn.get.getSender).isNull()
+    }
   }
 
   @Test

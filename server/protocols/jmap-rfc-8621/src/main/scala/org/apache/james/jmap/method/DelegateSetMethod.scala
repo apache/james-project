@@ -33,6 +33,7 @@ import org.apache.james.metrics.api.MetricFactory
 import reactor.core.scala.publisher.SMono
 
 class DelegateSetMethod @Inject()(createPerformer: DelegateSetCreatePerformer,
+                                  updatePerformer: DelegateSetUpdatePerformer,
                                   deletePerformer: DelegateSetDeletePerformer,
                                   val configuration: JmapRfc8621Configuration,
                                   val metricFactory: MetricFactory,
@@ -49,6 +50,7 @@ class DelegateSetMethod @Inject()(createPerformer: DelegateSetCreatePerformer,
     if (isPrimaryAccount(mailboxSession)) {
       for {
         creationResults <- createPerformer.create(request, mailboxSession)
+        updated <- updatePerformer.update(request, mailboxSession)
         destroyed <- deletePerformer.delete(request, mailboxSession)
       } yield InvocationWithContext(
         invocation = Invocation(
@@ -59,6 +61,8 @@ class DelegateSetMethod @Inject()(createPerformer: DelegateSetCreatePerformer,
             newState = UuidState.INSTANCE,
             created = creationResults.created.filter(_.nonEmpty),
             notCreated = creationResults.notCreated.filter(_.nonEmpty),
+            updated = Some(updated.updated).filter(_.nonEmpty),
+            notUpdated = Some(updated.notUpdated).filter(_.nonEmpty),
             destroyed =  Some(destroyed.destroyed).filter(_.nonEmpty),
             notDestroyed = Some(destroyed.retrieveErrors).filter(_.nonEmpty)))),
           methodCallId = invocation.invocation.methodCallId),

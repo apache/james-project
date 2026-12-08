@@ -30,7 +30,7 @@ import org.apache.james.jmap.method.{GetRequest, WithAccountId}
 import scala.util.Try
 
 object DelegateGet {
-  val allProperties: Properties = Properties("id", "username")
+  val allProperties: Properties = Properties("id", "username", "sendAs")
   val idProperty: Properties = Properties("id")
   def propertiesFiltered(requestedProperties: Properties): Properties = idProperty ++ requestedProperties
 }
@@ -53,8 +53,10 @@ case class DelegateGetRequest(accountId: AccountId,
                               properties: Option[Properties]) extends WithAccountId with GetRequest {
   override def idCount: Option[Int] = ids.map(_.value).map(_.size)
 }
+// sendAs: whether the delegatee can send mails as the delegator, or only on behalf of it (disclosing itself in Sender)
 case class Delegate(id: DelegationId,
-                    username: Username) {
+                    username: Username,
+                    sendAs: Boolean) {
   def delegationIdAsId(): Id = Id.validate(id.serialize) match {
     case Right(value) => value
     case Left(error) => throw error
