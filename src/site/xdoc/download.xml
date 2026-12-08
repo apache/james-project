@@ -116,12 +116,12 @@
 
   <section name="Apache Mime4J">
   
-    <p>Apache Mime4J 0.8.15 is the latest stable version.</p>
+    <p>Apache Mime4J 0.8.16 is the latest stable version.</p>
 
     <p>Sources:
-      <a href="https://www.apache.org/dyn/closer.lua/james/mime4j/0.8.15/james-mime4j-sources-0.8.15.zip">(Zip)</a>
-      [<a href="https://downloads.apache.org/james/mime4j/0.8.15/james-mime4j-sources-0.8.15.zip.sha512">SHA-512</a>]
-      [<a href="https://downloads.apache.org/james/mime4j/0.8.15/james-mime4j-sources-0.8.15.zip.asc">PGP</a>]
+      <a href="https://www.apache.org/dyn/closer.lua/james/mime4j/0.8.16/james-mime4j-sources-0.8.16.zip">(Zip)</a>
+      [<a href="https://downloads.apache.org/james/mime4j/0.8.16/james-mime4j-sources-0.8.16.zip.sha512">SHA-512</a>]
+      [<a href="https://downloads.apache.org/james/mime4j/0.8.16/james-mime4j-sources-0.8.16.zip.asc">PGP</a>]
     </p>
 
     <p>You can directly use the core library with maven:</p>
@@ -131,15 +131,15 @@
   &lt;dependency&gt;
     &lt;groupId&gt;org.apache.james&lt;/groupId&gt;
     &lt;artifactId&gt;apache-mime4j-core&lt;/artifactId&gt;
-    &lt;version&gt;0.8.15&lt;/version&gt;
+    &lt;version&gt;0.8.16&lt;/version&gt;
   &lt;/dependency&gt;
      </code>
     </pre>
 
     <p>Direct download link:
-      <a href="https://www.apache.org/dyn/closer.lua/james/mime4j/0.8.15/apache-mime4j-core-0.8.15.jar">(Jar)</a>
-      [<a href="https://downloads.apache.org/james/mime4j/0.8.15/apache-mime4j-core-0.8.15.jar.sha512">SHA-512</a>]
-      [<a href="https://downloads.apache.org/james/mime4j/0.8.15/apache-mime4j-core-0.8.15.jar.asc">PGP</a>]
+      <a href="https://www.apache.org/dyn/closer.lua/james/mime4j/0.8.16/apache-mime4j-core-0.8.16.jar">(Jar)</a>
+      [<a href="https://downloads.apache.org/james/mime4j/0.8.16/apache-mime4j-core-0.8.16.jar.sha512">SHA-512</a>]
+      [<a href="https://downloads.apache.org/james/mime4j/0.8.16/apache-mime4j-core-0.8.16.jar.asc">PGP</a>]
       </p>
 
     <p>In order to use Mime-4j DOM:</p>
@@ -149,15 +149,15 @@
   &lt;dependency&gt;
     &lt;groupId&gt;org.apache.james&lt;/groupId&gt;
     &lt;artifactId&gt;apache-mime4j-dom&lt;/artifactId&gt;
-    &lt;version&gt;0.8.15&lt;/version&gt;
+    &lt;version&gt;0.8.16&lt;/version&gt;
   &lt;/dependency&gt;
      </code>
     </pre>
 
     <p>Direct download link:
-      <a href="https://www.apache.org/dyn/closer.lua/james/mime4j/0.8.15/apache-mime4j-dom-0.8.15.jar">(Jar)</a>
-      [<a href="https://downloads.apache.org/james/mime4j/0.8.15/apache-mime4j-dom-0.8.15.jar.sha512">SHA-512</a>]
-      [<a href="https://downloads.apache.org/james/mime4j/0.8.15/apache-mime4j-dom-0.8.15.jar.asc">PGP</a>]
+      <a href="https://www.apache.org/dyn/closer.lua/james/mime4j/0.8.16/apache-mime4j-dom-0.8.16.jar">(Jar)</a>
+      [<a href="https://downloads.apache.org/james/mime4j/0.8.16/apache-mime4j-dom-0.8.16.jar.sha512">SHA-512</a>]
+      [<a href="https://downloads.apache.org/james/mime4j/0.8.16/apache-mime4j-dom-0.8.16.jar.asc">PGP</a>]
     </p>
 
     <p>An aggregator project is also available:</p>
@@ -167,27 +167,27 @@
   &lt;dependency&gt;
     &lt;groupId&gt;org.apache.james&lt;/groupId&gt;
     &lt;artifactId&gt;apache-mime4j&lt;/artifactId&gt;
-    &lt;version&gt;0.8.15&lt;/version&gt;
+    &lt;version&gt;0.8.16&lt;/version&gt;
   &lt;/dependency&gt;
      </code>
     </pre>
 
     <p>Direct download link:
-      <a href="https://www.apache.org/dyn/closer.lua/james/mime4j/0.8.15/apache-mime4j-0.8.15-bin.zip">(Zip)</a>
-      [<a href="https://downloads.apache.org/james/mime4j/0.8.15/apache-mime4j-0.8.15-bin.zip.sha512">SHA-512</a>]
-      [<a href="https://downloads.apache.org/james/mime4j/0.8.15/apache-mime4j-0.8.15-bin.zip.asc">PGP</a>]
+      <a href="https://www.apache.org/dyn/closer.lua/james/mime4j/0.8.16/apache-mime4j-0.8.16-bin.zip">(Zip)</a>
+      [<a href="https://downloads.apache.org/james/mime4j/0.8.16/apache-mime4j-0.8.16-bin.zip.sha512">SHA-512</a>]
+      [<a href="https://downloads.apache.org/james/mime4j/0.8.16/apache-mime4j-0.8.16-bin.zip.asc">PGP</a>]
     </p>
   
   </section>
 
   <section name="Apache jSPF">
   
-    <p>Apache James jSPF 1.0.5 is the latest jSPF stable version.</p>
+    <p>Apache James jSPF 1.0.6 is the latest jSPF stable version.</p>
 
     <p>Sources:
-      <a href="https://www.apache.org/dyn/closer.lua/james/jspf/1.0.5/apache-jspf-sources-1.0.5.zip">(Zip)</a>
-      [<a href="https://downloads.apache.org/james/jspf/1.0.5/apache-jspf-sources-1.0.5.zip.sha512">SHA-512</a>]
-      [<a href="https://downloads.apache.org/james/jspf/1.0.5/apache-jspf-sources-1.0.5.zip.asc">PGP</a>]
+      <a href="https://www.apache.org/dyn/closer.lua/james/jspf/1.0.6/apache-jspf-sources-1.0.6.zip">(Zip)</a>
+      [<a href="https://downloads.apache.org/james/jspf/1.0.6/apache-jspf-sources-1.0.6.zip.sha512">SHA-512</a>]
+      [<a href="https://downloads.apache.org/james/jspf/1.0.6/apache-jspf-sources-1.0.6.zip.asc">PGP</a>]
     </p>
 
     <p>You can directly use it with maven:</p>
@@ -197,15 +197,15 @@
   &lt;dependency&gt;
     &lt;groupId&gt;org.apache.james.jspf&lt;/groupId&gt;
     &lt;artifactId&gt;apache-jspf&lt;/artifactId&gt;
-    &lt;version&gt;1.0.5&lt;/version&gt;
+    &lt;version&gt;1.0.6&lt;/version&gt;
   &lt;/dependency&gt;
       </code>
     </pre>
 
     <p>Direct download link:
-      <a href="https://www.apache.org/dyn/closer.lua/james/jspf/1.0.5/apache-jspf-1.0.5-bin.zip">(Zip)</a>
-      [<a href="https://downloads.apache.org/james/jspf/1.0.5/apache-jspf-1.0.5-bin.zip.sha512">SHA-512</a>]
-      [<a href="https://downloads.apache.org/james/jspf/1.0.5/apache-jspf-1.0.5-bin.zip.asc">PGP</a>]
+      <a href="https://www.apache.org/dyn/closer.lua/james/jspf/1.0.6/apache-jspf-1.0.6-bin.zip">(Zip)</a>
+      [<a href="https://downloads.apache.org/james/jspf/1.0.6/apache-jspf-1.0.6-bin.zip.sha512">SHA-512</a>]
+      [<a href="https://downloads.apache.org/james/jspf/1.0.6/apache-jspf-1.0.6-bin.zip.asc">PGP</a>]
     </p>
   
   </section>
