@@ -44,6 +44,7 @@ import org.apache.james.mailbox.cassandra.ids.CassandraId;
 import org.apache.james.mailbox.cassandra.ids.CassandraMessageId;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.exception.MailboxNotFoundException;
+import org.apache.james.mailbox.exception.TooManyUserFlagsException;
 import org.apache.james.mailbox.model.ComposedMessageId;
 import org.apache.james.mailbox.model.ComposedMessageIdWithMetaData;
 import org.apache.james.mailbox.model.Mailbox;
@@ -288,31 +289,20 @@ public class CassandraMessageIdMapper implements MessageIdMapper {
 
     @Override
     public Mono<Multimap<MailboxId, UpdatedFlags>> setFlags(MessageId messageId, List<MailboxId> mailboxIds, Flags newState, MessageManager.FlagsUpdateMode updateMode) {
-        return validateUserFlagsLimit(messageId, mailboxIds, new FlagsUpdateCalculator(newState, updateMode))
-            .thenMany(Flux.fromIterable(mailboxIds))
+        return Flux.fromIterable(mailboxIds)
             .distinct()
             .map(CassandraId.class::cast)
-            .concatMap(mailboxId -> flagsUpdateWithRetry(newState, updateMode, mailboxId, messageId))
-            .flatMap(this::updateCounts, ReactorUtils.DEFAULT_CONCURRENCY)
+            // Delay errors (eg too many user flags in a mailbox): the counters of the mailboxes already updated are still updated
+            .concatMapDelayError(mailboxId -> flagsUpdateWithRetry(newState, updateMode, mailboxId, messageId))
+            .flatMapDelayError(this::updateCounts, ReactorUtils.DEFAULT_CONCURRENCY, ReactorUtils.DEFAULT_CONCURRENCY)
             .collect(ImmutableListMultimap.toImmutableListMultimap(Pair::getLeft, Pair::getRight));
-    }
-
-    // Nothing is written unless the update fits in every mailbox
-    private Mono<Void> validateUserFlagsLimit(MessageId messageId, List<MailboxId> mailboxIds, FlagsUpdateCalculator flagsUpdateCalculator) {
-        if (!flagsUpdateCalculator.mayAddUserFlags()) {
-            return Mono.empty();
-        }
-        return imapUidDAO.retrieve((CassandraMessageId) messageId, Optional.empty(), chooseReadConsistencyUponWrites())
-            .map(CassandraMessageMetadata::getComposedMessageId)
-            .filter(metadata -> mailboxIds.contains(metadata.getComposedMessageId().getMailboxId()))
-            .map(ComposedMessageIdWithMetaData::getFlags)
-            .collectList()
-            .flatMap(flagsUpdateCalculator::validateUserFlagsLimitReactive);
     }
 
     private Flux<Pair<MailboxId, UpdatedFlags>> flagsUpdateWithRetry(Flags newState, MessageManager.FlagsUpdateMode updateMode, MailboxId mailboxId, MessageId messageId) {
         return updateFlags(mailboxId, messageId, newState, updateMode)
-            .retry(cassandraConfiguration.getFlagsUpdateMessageIdMaxRetry())
+            .retryWhen(Retry.max(cassandraConfiguration.getFlagsUpdateMessageIdMaxRetry())
+                .filter(e -> !(e instanceof TooManyUserFlagsException))
+                .onRetryExhaustedThrow((spec, signal) -> signal.failure()))
             .onErrorResume(MailboxDeleteDuringUpdateException.class, e -> {
                 LOGGER.info("Mailbox {} was deleted during flag update", mailboxId);
                 return Mono.empty();
@@ -354,6 +344,8 @@ public class CassandraMessageIdMapper implements MessageIdMapper {
         Flags newFlags = new FlagsUpdateCalculator(newState, updateMode).buildNewFlags(oldComposedId.getFlags());
         if (identicalFlags(oldComposedId, newFlags)) {
             return Mono.just(Pair.of(oldComposedId.getFlags(), oldMetadata));
+        } else if (TooManyUserFlagsException.exceedsLimit(oldComposedId.getFlags(), newFlags)) {
+            return Mono.error(new TooManyUserFlagsException(newFlags.getUserFlags().length));
         } else {
             return modSeqProvider.nextModSeqReactive(cassandraId)
                 .map(modSeq -> new ComposedMessageIdWithMetaData(
