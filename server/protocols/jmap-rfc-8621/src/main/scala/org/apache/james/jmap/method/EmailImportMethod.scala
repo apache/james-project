@@ -35,7 +35,7 @@ import org.apache.james.jmap.mail.{BlobId, EmailCreationId, EmailCreationRespons
 import org.apache.james.jmap.method.EmailImportMethod.{ImportFailure, ImportResult, ImportResults, ImportSuccess, ImportWithBlob}
 import org.apache.james.jmap.routes.{Blob, BlobNotFoundException, BlobResolvers, ProcessingContext, SessionSupplier}
 import org.apache.james.mailbox.MessageManager.AppendCommand
-import org.apache.james.mailbox.exception.{MailboxNotFoundException, OverQuotaException}
+import org.apache.james.mailbox.exception.{MailboxNotFoundException, OverQuotaException, TooManyUserFlagsException}
 import org.apache.james.mailbox.{MailboxManager, MailboxSession, MessageManager}
 import org.apache.james.metrics.api.MetricFactory
 import org.apache.james.mime4j.codec.DecodeMonitor
@@ -86,6 +86,9 @@ object EmailImportMethod {
       case e: OverQuotaException =>
         LOGGER.info(s"Could not import email as the user is overquota", e)
         SetError.overQuota(SetErrorDescription(e.getMessage))
+      case e: TooManyUserFlagsException =>
+        LOGGER.info(s"Could not import email: ${e.getMessage}")
+        SetError.tooManyKeywords(SetErrorDescription(e.getMessage))
       case _ =>
         LOGGER.error("Failed to import email", e)
         SetError.serverFail(SetErrorDescription(e.getMessage))

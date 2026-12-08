@@ -65,6 +65,7 @@ import org.apache.james.mailbox.store.mail.model.impl.SimpleMailboxMessage;
 import org.apache.james.util.streams.Limit;
 import org.jooq.Record;
 
+import com.google.common.collect.ImmutableList;
 import com.google.common.io.ByteSource;
 
 import reactor.core.publisher.Flux;
@@ -292,7 +293,11 @@ public class PostgresMessageMapper implements MessageMapper {
                                             FlagsUpdateCalculator flagsUpdateCalculator) {
         // Allocated upon the first flags change only: an update changing nothing keeps the highest mod-sequence
         Mono<ModSeq> newModSeq = modSeqProvider.nextModSeqReactive(mailbox.getMailboxId()).cache();
-        return Flux.fromIterable(listMessagesMetaData)
+        // Nothing is written unless every message accepts the update
+        return flagsUpdateCalculator.validateUserFlagsLimitReactive(listMessagesMetaData.stream()
+                .map(ComposedMessageIdWithMetaData::getFlags)
+                .collect(ImmutableList.toImmutableList()))
+            .thenMany(Flux.fromIterable(listMessagesMetaData))
             .flatMapSequential(messageMetaData -> updateFlags(messageMetaData, flagsUpdateCalculator, newModSeq), DEFAULT_CONCURRENCY);
     }
 

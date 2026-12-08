@@ -34,7 +34,7 @@ import org.apache.james.jmap.mail.{AttachmentNotFoundException, AttachmentsTooLa
 import org.apache.james.jmap.method.EmailSetCreatePerformer.{CreationFailure, CreationResult, CreationResults, CreationSuccess}
 import org.apache.james.jmap.routes.{BlobNotFoundException, BlobResolvers}
 import org.apache.james.mailbox.MessageManager.AppendCommand
-import org.apache.james.mailbox.exception.{MailboxNotFoundException, OverQuotaException}
+import org.apache.james.mailbox.exception.{MailboxNotFoundException, OverQuotaException, TooManyUserFlagsException}
 import org.apache.james.mailbox.model.MailboxId
 import org.apache.james.mailbox.{MailboxManager, MailboxSession}
 import org.apache.james.mime4j.dom.Message
@@ -95,6 +95,9 @@ object EmailSetCreatePerformer {
       case e: OverQuotaException =>
         LOGGER.info("Email/set failed because overquota")
         SetError.overQuota(SetErrorDescription(e.getMessage))
+      case e: TooManyUserFlagsException =>
+        LOGGER.info(s"Email/set create failed: ${e.getMessage}")
+        SetError.tooManyKeywords(SetErrorDescription(e.getMessage))
       case _ =>
         LOGGER.error("Email/set failed to create a message", e)
         SetError.serverFail(SetErrorDescription(e.getMessage))

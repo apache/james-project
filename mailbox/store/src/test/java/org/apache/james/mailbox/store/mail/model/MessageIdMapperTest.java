@@ -38,6 +38,7 @@ import org.apache.james.mailbox.MessageManager.FlagsUpdateMode;
 import org.apache.james.mailbox.ModSeq;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.exception.MailboxNotFoundException;
+import org.apache.james.mailbox.exception.TooManyUserFlagsException;
 import org.apache.james.mailbox.model.ByteContent;
 import org.apache.james.mailbox.model.Mailbox;
 import org.apache.james.mailbox.model.MailboxId;
@@ -63,6 +64,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMultimap;
 import com.google.common.collect.Multimap;
 
+import reactor.core.Exceptions;
 import reactor.core.publisher.Flux;
 
 public abstract class MessageIdMapperTest {
@@ -646,6 +648,35 @@ public abstract class MessageIdMapperTest {
         assertThat(messages).hasSize(2);
         assertThat(messages.get(0).isAnswered()).isTrue();
         assertThat(messages.get(1).isAnswered()).isTrue();
+    }
+
+    @Test
+    void setFlagsShouldRejectUserFlagsBeyondTheLimitAndUpdateNoMailbox() throws Exception {
+        message1.setUid(mapperProvider.generateMessageUid(benwaInboxMailbox));
+        message1.setModSeq(mapperProvider.generateModSeq(benwaInboxMailbox));
+        sut.save(message1);
+
+        SimpleMailboxMessage message1InOtherMailbox = SimpleMailboxMessage.copy(benwaWorkMailbox.getMailboxId(), message1);
+        message1InOtherMailbox.setUid(mapperProvider.generateMessageUid(benwaWorkMailbox));
+        message1InOtherMailbox.setModSeq(mapperProvider.generateModSeq(benwaWorkMailbox));
+        message1InOtherMailbox.setFlags(userFlags(TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE));
+        sut.save(message1InOtherMailbox);
+
+        MessageId messageId = message1.getMessageId();
+        assertThatThrownBy(() -> sut.setFlags(messageId, ImmutableList.of(message1.getMailboxId(), message1InOtherMailbox.getMailboxId()),
+                new Flags("oneTooMany"), FlagsUpdateMode.ADD).block())
+            .satisfies(e -> assertThat(Exceptions.unwrap(e)).isInstanceOf(TooManyUserFlagsException.class));
+
+        assertThat(sut.find(ImmutableList.of(messageId), FetchType.METADATA))
+            .allSatisfy(message -> assertThat(message.createFlags().contains("oneTooMany")).isFalse());
+    }
+
+    private static Flags userFlags(int count) {
+        FlagsBuilder builder = new FlagsBuilder();
+        for (int i = 0; i < count; i++) {
+            builder.add("flag" + i);
+        }
+        return builder.build();
     }
 
     @Test

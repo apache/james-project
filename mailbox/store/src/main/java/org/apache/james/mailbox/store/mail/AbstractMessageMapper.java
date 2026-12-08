@@ -86,15 +86,18 @@ public abstract class AbstractMessageMapper extends TransactionalMapper implemen
     @Override
     public Iterator<UpdatedFlags> updateFlags(Mailbox mailbox, FlagsUpdateCalculator flagsUpdateCalculator, MessageRange set) throws MailboxException {
         final List<UpdatedFlags> updatedFlags = new ArrayList<>();
-        Iterator<MailboxMessage> messages = findInMailbox(mailbox, set, FetchType.METADATA, UNLIMITED);
+        List<MailboxMessage> messages = ImmutableList.copyOf(findInMailbox(mailbox, set, FetchType.METADATA, UNLIMITED));
 
-        if (!messages.hasNext()) {
+        if (messages.isEmpty()) {
             return ImmutableList.<UpdatedFlags>of().iterator();
         }
+        // Nothing is written unless every message accepts the update
+        flagsUpdateCalculator.validateUserFlagsLimit(messages.stream()
+            .map(MailboxMessage::createFlags)
+            .collect(ImmutableList.toImmutableList()));
         // Allocated upon the first flags change only: an update changing nothing keeps the highest mod-sequence
         ModSeq modSeq = null;
-        while (messages.hasNext()) {
-            final MailboxMessage member = messages.next();
+        for (MailboxMessage member : messages) {
             Flags originalFlags = member.createFlags();
             member.setFlags(flagsUpdateCalculator.buildNewFlags(originalFlags));
             Flags newFlags = member.createFlags();
