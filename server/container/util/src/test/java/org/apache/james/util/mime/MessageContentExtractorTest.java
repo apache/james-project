@@ -516,13 +516,13 @@ class MessageContentExtractorTest {
     }
 
     @Test
-    void extractShouldUseUSASCIIWhenNoCharset() throws IOException {
+    void extractShouldPreserveTextWhenNoCharset() throws IOException {
         String text = "éééé\r\nèèèè\r\nàààà";
         Message message = Message.Builder.of()
                 .setBody(text, null)
                 .build();
         MessageContent actual = testee.extract(message);
-        assertThat(actual.getTextBody()).contains("????\r\n????\r\n????");
+        assertThat(actual.getTextBody()).contains(text);
     }
 
     @Test
