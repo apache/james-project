@@ -39,6 +39,7 @@ object SetError {
   val mdnAlreadySentValue: SetErrorType = "mdnAlreadySent"
   val forbiddenFromValue: SetErrorType = "forbiddenFrom"
   val tooLargeValue: SetErrorType = "tooLarge"
+  val tooManyKeywordsValue: SetErrorType = "tooManyKeywords"
 
   def invalidArguments(description: SetErrorDescription, properties: Option[Properties] = None): SetError =
     SetError(invalidArgumentValue, description, properties)
@@ -73,6 +74,9 @@ object SetError {
   def tooLarge(description: SetErrorDescription): SetError = {
     SetError(SetError.tooLargeValue, description, None)
   }
+
+  def tooManyKeywords(description: SetErrorDescription): SetError =
+    SetError(SetError.tooManyKeywordsValue, description, None)
 }
 
 case class SetError(`type`: SetErrorType, description: SetErrorDescription, properties: Option[Properties])

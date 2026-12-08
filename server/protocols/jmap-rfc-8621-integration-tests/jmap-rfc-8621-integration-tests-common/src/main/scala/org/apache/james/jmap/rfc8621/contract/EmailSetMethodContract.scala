@@ -47,6 +47,7 @@ import org.apache.james.jmap.rfc8621.contract.probe.DelegationProbe
 import org.apache.james.jmap.rfc8621.contract.tags.CategoryTags
 import org.apache.james.jmap.{JmapGuiceProbe, MessageIdProbe}
 import org.apache.james.mailbox.MessageManager.AppendCommand
+import org.apache.james.mailbox.exception.TooManyUserFlagsException
 import org.apache.james.mailbox.model.MailboxACL.Right
 import org.apache.james.mailbox.model.{ComposedMessageId, MailboxACL, MailboxConstants, MailboxId, MailboxPath, MessageId}
 import org.apache.james.mailbox.probe.MailboxProbe
@@ -5931,6 +5932,107 @@ trait EmailSetMethodContract {
           |    }
           |}
       """.stripMargin, messageId.serialize))
+  }
+
+  @Test
+  def emailSetUpdateShouldRejectTooManyKeywords(server: GuiceJamesServer): Unit = {
+    val message: Message = Fixture.createTestMessage
+
+    val bobPath = MailboxPath.inbox(BOB)
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(bobPath)
+    val messageId: MessageId = server.getProbe(classOf[MailboxProbeImpl]).appendMessage(BOB.asString(), bobPath, AppendCommand.builder()
+      .withFlags(new Flags("music"))
+      .build(message))
+      .getMessageId
+
+    val tooManyKeywords: String = (0 to TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE)
+      .map(i => s""""keyword$i": true""")
+      .mkString(", ")
+    val request =
+      s"""{
+         |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+         |  "methodCalls": [
+         |    ["Email/set", {
+         |      "accountId": "$ACCOUNT_ID",
+         |      "update": {
+         |        "${messageId.serialize}":{
+         |          "keywords": { $tooManyKeywords }
+         |        }
+         |      }
+         |    }, "c1"],
+         |    ["Email/get",
+         |     {
+         |       "accountId": "$ACCOUNT_ID",
+         |       "ids": ["${messageId.serialize}"],
+         |       "properties": ["keywords"]
+         |     },
+         |     "c2"]]
+         |}""".stripMargin
+
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(request)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response)
+      .inPath(s"methodResponses[0][1].notUpdated.${messageId.serialize}")
+      .isEqualTo(
+        s"""{
+           |  "type": "tooManyKeywords",
+           |  "description": "A message can not have more than ${TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE} user flags (got ${TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE + 1})"
+           |}""".stripMargin)
+    assertThatJson(response)
+      .inPath("methodResponses[1][1].list[0]")
+      .isEqualTo(
+        s"""{
+           |  "id": "${messageId.serialize}",
+           |  "keywords": {
+           |    "music": true
+           |  }
+           |}""".stripMargin)
+  }
+
+  @Test
+  def emailSetCreateShouldRejectTooManyKeywords(server: GuiceJamesServer): Unit = {
+    val bobPath = MailboxPath.inbox(BOB)
+    val mailboxId = server.getProbe(classOf[MailboxProbeImpl]).createMailbox(bobPath)
+
+    val tooManyKeywords: String = (0 to TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE)
+      .map(i => s""""keyword$i": true""")
+      .mkString(", ")
+    val request =
+      s"""{
+         |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+         |  "methodCalls": [
+         |    ["Email/set", {
+         |      "accountId": "$ACCOUNT_ID",
+         |      "create": {
+         |        "aaaaaa":{
+         |          "mailboxIds": {
+         |             "${mailboxId.serialize}": true
+         |          },
+         |          "keywords": { $tooManyKeywords }
+         |        }
+         |      }
+         |    }, "c1"]]
+         |}""".stripMargin
+
+    `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(request)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .body("methodResponses[0][1].notCreated.aaaaaa.type", equalTo("tooManyKeywords"))
   }
 
   @Test

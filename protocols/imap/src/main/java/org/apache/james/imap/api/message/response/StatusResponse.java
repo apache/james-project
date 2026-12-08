@@ -157,6 +157,9 @@ public interface StatusResponse extends ImapResponseMessage {
         private static final ResponseCode TRYCREATE = new ResponseCode("TRYCREATE");
         private static final ResponseCode OVERQUOTA = new ResponseCode("OVERQUOTA");
 
+        /** RFC5530 <code>LIMIT</code> response code */
+        private static final ResponseCode LIMIT = new ResponseCode("LIMIT");
+
         /** RFC5162 <code>CLOSED</code> response code */
         private static final ResponseCode CLOSED = new ResponseCode("CLOSED");
 
@@ -310,6 +313,15 @@ public interface StatusResponse extends ImapResponseMessage {
 
         public static ResponseCode overQuota() {
             return OVERQUOTA;
+        }
+
+        /**
+         * Gets RFC5530 <code>LIMIT</code> response code.
+         *
+         * @return <code>ResponseCode</code>, not null
+         */
+        public static ResponseCode limit() {
+            return LIMIT;
         }
 
         /**

@@ -23,6 +23,7 @@ import static org.apache.james.mailbox.store.mail.model.ListMessageAssert.assert
 import static org.apache.james.mailbox.store.mail.model.ListMessagePropertiesAssert.assertProperties;
 import static org.apache.james.mailbox.store.mail.model.MessageAssert.assertThat;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.time.Duration;
@@ -41,6 +42,7 @@ import org.apache.james.mailbox.MessageManager.FlagsUpdateMode;
 import org.apache.james.mailbox.MessageUid;
 import org.apache.james.mailbox.ModSeq;
 import org.apache.james.mailbox.exception.MailboxException;
+import org.apache.james.mailbox.exception.TooManyUserFlagsException;
 import org.apache.james.mailbox.model.ByteContent;
 import org.apache.james.mailbox.model.Content;
 import org.apache.james.mailbox.model.Mailbox;
@@ -62,6 +64,7 @@ import org.apache.james.mailbox.store.mail.model.impl.SimpleMailboxMessage;
 import org.apache.james.util.concurrency.ConcurrentTestRunner;
 import org.apache.james.util.streams.Iterators;
 import org.apache.james.utils.UpdatableTickingClock;
+import org.assertj.core.api.SoftAssertions;
 import org.junit.Assume;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -69,6 +72,8 @@ import org.junit.jupiter.api.Test;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Lists;
+
+import reactor.core.Exceptions;
 
 public abstract class MessageMapperTest {
 
@@ -1008,13 +1013,67 @@ public abstract class MessageMapperTest {
     }
 
     @Test
+    void updateFlagsShouldAcceptUpToTheUserFlagsLimit() throws Exception {
+        saveMessages();
+
+        messageMapper.updateFlags(benwaInboxMailbox, message1.getUid(),
+            new FlagsUpdateCalculator(userFlags(TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE), FlagsUpdateMode.ADD));
+
+        assertThat(retrieveMessageFromStorage(message1).createFlags().getUserFlags())
+            .hasSize(TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE);
+    }
+
+    @Test
+    void updateFlagsShouldRejectUserFlagsBeyondTheLimitAndUpdateNoMessage() throws Exception {
+        saveMessages();
+        messageMapper.updateFlags(benwaInboxMailbox, message1.getUid(),
+            new FlagsUpdateCalculator(userFlags(TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE - 1), FlagsUpdateMode.ADD));
+
+        Flags twoMoreFlags = new FlagsBuilder().add("extra1", "extra2").build();
+        assertThatThrownBy(() -> messageMapper.updateFlagsReactive(benwaInboxMailbox,
+                new FlagsUpdateCalculator(twoMoreFlags, FlagsUpdateMode.ADD),
+                MessageRange.range(message1.getUid(), message2.getUid()))
+            .block())
+            .satisfies(e -> assertThat(Exceptions.unwrap(e)).isInstanceOf(TooManyUserFlagsException.class));
+
+        Flags message1Flags = retrieveMessageFromStorage(message1).createFlags();
+        Flags message2Flags = retrieveMessageFromStorage(message2).createFlags();
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(message1Flags.getUserFlags())
+                .hasSize(TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE - 1);
+            softly.assertThat(message2Flags.getUserFlags())
+                .isEmpty();
+        });
+    }
+
+    @Test
+    void updateFlagsShouldAllowRemovingUserFlagsAboveTheLimit() throws Exception {
+        message1.setFlags(userFlags(TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE + 1));
+        saveMessages();
+
+        messageMapper.updateFlags(benwaInboxMailbox, message1.getUid(),
+            new FlagsUpdateCalculator(new Flags("flag0"), FlagsUpdateMode.REMOVE));
+
+        assertThat(retrieveMessageFromStorage(message1).createFlags().getUserFlags())
+            .hasSize(TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE);
+    }
+
+    private static Flags userFlags(int count) {
+        FlagsBuilder builder = new FlagsBuilder();
+        for (int i = 0; i < count; i++) {
+            builder.add("flag" + i);
+        }
+        return builder.build();
+    }
+
+    @Test
     public void userFlagsUpdateShouldWorkInConcurrentEnvironment() throws Exception {
         Assume.assumeTrue(mapperProvider.getSupportedCapabilities().contains(MapperProvider.Capabilities.THREAD_SAFE_FLAGS_UPDATE));
 
         saveMessages();
 
         int threadCount = 8;
-        int updateCount = 40;
+        int updateCount = 16; // 8 * 16 = 128 user flags, the per message limit
         ConcurrentTestRunner.builder()
             .operation((threadNumber, step) -> messageMapper.updateFlags(benwaInboxMailbox, message1.getUid(),
                 new FlagsUpdateCalculator(new Flags("custom-" + threadNumber + "-" + step), FlagsUpdateMode.ADD)))
@@ -1034,7 +1093,7 @@ public abstract class MessageMapperTest {
         saveMessages();
 
         int threadCount = 8;
-        int updateCount = 40;
+        int updateCount = 32; // at most 8 * 16 = 128 user flags at once, the per message limit
         ConcurrentTestRunner.builder()
             .operation((threadNumber, step) -> {
                 if (step < updateCount / 2) {

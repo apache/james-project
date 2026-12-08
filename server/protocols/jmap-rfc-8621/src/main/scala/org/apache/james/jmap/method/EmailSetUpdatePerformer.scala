@@ -30,7 +30,7 @@ import org.apache.james.jmap.mail.KeywordsFactory.LENIENT_KEYWORDS_FACTORY
 import org.apache.james.jmap.mail.{EmailSet, EmailSetRequest, EmailWithoutMailboxException, Keyword, Keywords, MailboxIds, UnparsedMessageId, ValidatedEmailSetUpdate}
 import org.apache.james.jmap.method.EmailSetUpdatePerformer.{EmailUpdateFailure, EmailUpdateResult, EmailUpdateResults, EmailUpdateSuccess, RANGE_THRESHOLD}
 import org.apache.james.mailbox.MessageManager.FlagsUpdateMode
-import org.apache.james.mailbox.exception.{MailboxNotFoundException, OverQuotaException}
+import org.apache.james.mailbox.exception.{MailboxNotFoundException, OverQuotaException, TooManyUserFlagsException}
 import org.apache.james.mailbox.model.{ComposedMessageIdWithMetaData, MailboxId, MessageId, MessageRange}
 import org.apache.james.mailbox.{MailboxManager, MailboxSession, MessageIdManager, MessageManager}
 import org.slf4j.LoggerFactory
@@ -61,6 +61,9 @@ object EmailSetUpdatePerformer {
       case e: OverQuotaException =>
         LOGGER.info(s"Overquota in email set update")
         SetError.overQuota(SetErrorDescription(e.getMessage))
+      case e: TooManyUserFlagsException =>
+        LOGGER.info(s"Too many keywords in Email/set update: ${e.getMessage}")
+        SetError.tooManyKeywords(SetErrorDescription(e.getMessage))
       case _ =>
         LOGGER.error("Failed to update email", e)
         SetError.serverFail(SetErrorDescription(e.getMessage))
@@ -87,7 +90,19 @@ object EmailSetUpdatePerformer {
  * Flags to remove then to add for a keyword update of a message, each mailbox of the message keeping its other flags:
  * IMAP flags that are not JMAP keywords, \Deleted and \Recent.
  */
-private case class FlagsDelta(toAdd: Flags, toRemove: Flags)
+private case class FlagsDelta(toAdd: Flags, toRemove: Flags) {
+  /**
+   * The delta is applied in two steps (removal then addition): check the end result against the user flags limit
+   * first, so that a rejected update leaves the message untouched.
+   */
+  def validateUserFlagsLimit(storedMetaData: Iterable[ComposedMessageIdWithMetaData]): SMono[Unit] =
+    SMono.fromCallable(() => storedMetaData.foreach(metaData => {
+      val newFlags = new Flags(metaData.getFlags)
+      newFlags.remove(toRemove)
+      newFlags.add(toAdd)
+      TooManyUserFlagsException.validate(metaData.getFlags, newFlags)
+    })).`then`()
+}
 
 private object FlagsDelta {
   def of(update: ValidatedEmailSetUpdate, storedMetaData: Iterable[ComposedMessageIdWithMetaData]): FlagsDelta = {
@@ -271,7 +286,8 @@ class EmailSetUpdatePerformer @Inject() (serializer: EmailSetSerializer,
         // JAMS-3728 Handling move nd flags update at once prevents data race
         val targetIds = update.mailboxIdsTransformation.apply(mailboxIds)
         val flagsUpdate = FlagsDelta.of(update, storedMetaData)
-        SMono(messageIdManager.updateEmail(messageId, targetIds.value.asJava, flagsUpdate.toAdd, flagsUpdate.toRemove, session))
+        flagsUpdate.validateUserFlagsLimit(storedMetaData)
+          .`then`(SMono(messageIdManager.updateEmail(messageId, targetIds.value.asJava, flagsUpdate.toAdd, flagsUpdate.toRemove, session)))
           .`then`(SMono.just[EmailUpdateResult](EmailUpdateSuccess(messageId)))
           .onErrorResume(e => SMono.just[EmailUpdateResult](EmailUpdateFailure(EmailSet.asUnparsed(messageId), e)))
           .switchIfEmpty(SMono.just[EmailUpdateResult](EmailUpdateSuccess(messageId)))
@@ -303,7 +319,8 @@ class EmailSetUpdatePerformer @Inject() (serializer: EmailSetSerializer,
       val flagsUpdate = FlagsDelta.of(update, storedMetaData)
       val targetMailboxIds = ImmutableList.copyOf(mailboxIds.value.asJavaCollection)
 
-      setFlagsIfAny(flagsUpdate.toRemove, FlagsUpdateMode.REMOVE, messageId, targetMailboxIds, session)
+      flagsUpdate.validateUserFlagsLimit(storedMetaData)
+        .`then`(setFlagsIfAny(flagsUpdate.toRemove, FlagsUpdateMode.REMOVE, messageId, targetMailboxIds, session))
         .`then`(setFlagsIfAny(flagsUpdate.toAdd, FlagsUpdateMode.ADD, messageId, targetMailboxIds, session))
         .`then`(SMono.just[EmailUpdateResult](EmailUpdateSuccess(messageId)))
     } else {

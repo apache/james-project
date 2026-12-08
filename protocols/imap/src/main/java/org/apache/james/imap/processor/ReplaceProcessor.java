@@ -45,6 +45,7 @@ import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.exception.MailboxNotFoundException;
 import org.apache.james.mailbox.exception.MessageRangeException;
 import org.apache.james.mailbox.exception.OverQuotaException;
+import org.apache.james.mailbox.exception.TooManyUserFlagsException;
 import org.apache.james.mailbox.model.ComposedMessageId;
 import org.apache.james.mailbox.model.Content;
 import org.apache.james.mailbox.model.MailboxACL;
@@ -121,6 +122,11 @@ public class ReplaceProcessor extends AbstractMailboxProcessor<ReplaceRequest> i
                 // Indicates that the mailbox does not exist
                 // So TRY CREATE
                 no(request, responder, HumanReadableText.FAILURE_OVERQUOTA, ResponseCode.overQuota());
+                return Mono.empty();
+            })
+            .doOnEach(logOnError(TooManyUserFlagsException.class, e -> LOGGER.info("Replace failed for mailbox {}: {}", mailboxPath, e.getMessage())))
+            .onErrorResume(TooManyUserFlagsException.class, e -> {
+                no(request, responder, HumanReadableText.FAILURE_TOO_MANY_USER_FLAGS, ResponseCode.limit());
                 return Mono.empty();
             })
             .doOnEach(logOnError(InsufficientRightsException.class, e -> LOGGER.info("Replace failed for mailbox {}: {}", mailboxPath, e.getMessage())))

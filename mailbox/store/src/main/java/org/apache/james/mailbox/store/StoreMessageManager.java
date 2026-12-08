@@ -66,6 +66,7 @@ import org.apache.james.mailbox.events.MailboxIdRegistrationKey;
 import org.apache.james.mailbox.exception.InsufficientRightsException;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.exception.ReadOnlyException;
+import org.apache.james.mailbox.exception.TooManyUserFlagsException;
 import org.apache.james.mailbox.exception.UnsupportedRightException;
 import org.apache.james.mailbox.model.ComposedMessageId;
 import org.apache.james.mailbox.model.ComposedMessageIdWithMetaData;
@@ -355,6 +356,9 @@ public class StoreMessageManager implements MessageManager {
         if (!isWriteable(mailboxSession)) {
             throw new ReadOnlyException(getMailboxPath());
         }
+        if (flagsToBeSet != null) {
+            TooManyUserFlagsException.validate(flagsToBeSet);
+        }
 
         try {
             // Create a temporary file and copy the message to it. We will work
@@ -412,6 +416,9 @@ public class StoreMessageManager implements MessageManager {
             }
             if (!storeRightManager.myRights(mailbox, mailboxSession).contains(MailboxACL.Right.Insert)) {
                 throw new InsufficientRightsException("Append messages requires 'i' right");
+            }
+            if (flagsToBeSet != null) {
+                TooManyUserFlagsException.validate(flagsToBeSet);
             }
 
             try (InputStream contentStream = msgIn.getInputStream();

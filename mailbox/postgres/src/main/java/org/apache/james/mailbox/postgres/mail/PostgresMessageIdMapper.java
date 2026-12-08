@@ -178,11 +178,24 @@ public class PostgresMessageIdMapper implements MessageIdMapper {
 
     @Override
     public Mono<Multimap<MailboxId, UpdatedFlags>> setFlags(MessageId messageId, List<MailboxId> mailboxIds, Flags newState, MessageManager.FlagsUpdateMode updateMode) {
-        return Flux.fromIterable(mailboxIds)
+        return validateUserFlagsLimit(messageId, mailboxIds, new FlagsUpdateCalculator(newState, updateMode))
+            .thenMany(Flux.fromIterable(mailboxIds))
             .distinct()
             .map(PostgresMailboxId.class::cast)
             .concatMap(mailboxId -> flagsUpdateWithRetry(newState, updateMode, mailboxId, messageId))
             .collect(ImmutableListMultimap.toImmutableListMultimap(Pair::getLeft, Pair::getRight));
+    }
+
+    // Nothing is written unless the update fits in every mailbox
+    private Mono<Void> validateUserFlagsLimit(MessageId messageId, List<MailboxId> mailboxIds, FlagsUpdateCalculator flagsUpdateCalculator) {
+        if (!flagsUpdateCalculator.mayAddUserFlags()) {
+            return Mono.empty();
+        }
+        return mailboxMessageDAO.findMetadataByMessageId((PostgresMessageId) messageId)
+            .filter(metadata -> mailboxIds.contains(metadata.getComposedMessageId().getMailboxId()))
+            .map(ComposedMessageIdWithMetaData::getFlags)
+            .collectList()
+            .flatMap(flagsUpdateCalculator::validateUserFlagsLimitReactive);
     }
 
     private Flux<Pair<MailboxId, UpdatedFlags>> flagsUpdateWithRetry(Flags newState, MessageManager.FlagsUpdateMode updateMode, MailboxId mailboxId, MessageId messageId) {

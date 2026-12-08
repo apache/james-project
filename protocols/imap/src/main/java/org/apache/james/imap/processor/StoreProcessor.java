@@ -53,6 +53,7 @@ import org.apache.james.mailbox.ModSeq;
 import org.apache.james.mailbox.NullableMessageSequenceNumber;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.exception.MessageRangeException;
+import org.apache.james.mailbox.exception.TooManyUserFlagsException;
 import org.apache.james.mailbox.model.ComposedMessageIdWithMetaData;
 import org.apache.james.mailbox.model.MessageRange;
 import org.apache.james.metrics.api.MetricFactory;
@@ -118,6 +119,10 @@ public class StoreProcessor extends AbstractMailboxProcessor<StoreRequest> {
             .onErrorResume(MessageRangeException.class, e -> {
                 taggedBad(request, responder, HumanReadableText.INVALID_MESSAGESET);
                 return ReactorUtils.logAsMono(() -> LOGGER.debug("Store failed for mailbox {} because of an invalid sequence-set {}", session.getSelected().getMailboxId(), idSet, e));
+            })
+            .onErrorResume(TooManyUserFlagsException.class, e -> {
+                no(request, responder, HumanReadableText.FAILURE_TOO_MANY_USER_FLAGS, ResponseCode.limit());
+                return ReactorUtils.logAsMono(() -> LOGGER.info("Store failed for mailbox {} and sequence-set {}: {}", selectedMailboxId(session), idSet, e.getMessage()));
             })
             .onErrorResume(MailboxException.class, e -> {
                 no(request, responder, HumanReadableText.SAVE_FAILED);

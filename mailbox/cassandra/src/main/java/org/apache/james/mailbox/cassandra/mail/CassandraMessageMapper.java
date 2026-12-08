@@ -443,7 +443,15 @@ public class CassandraMessageMapper implements MessageMapper {
         Flux<ComposedMessageIdWithMetaData> toBeUpdated = messageIdDAO.retrieveMessages(mailboxId, set, Limit.unlimited())
             .map(CassandraMessageMetadata::getComposedMessageId);
 
-        return updateFlags(flagsUpdateCalculator, mailboxId, toBeUpdated);
+        if (!flagsUpdateCalculator.mayAddUserFlags()) {
+            return updateFlags(flagsUpdateCalculator, mailboxId, toBeUpdated);
+        }
+        return toBeUpdated.collectList()
+            // Nothing is written unless every message accepts the update
+            .flatMap(messages -> flagsUpdateCalculator.validateUserFlagsLimitReactive(messages.stream()
+                    .map(ComposedMessageIdWithMetaData::getFlags)
+                    .collect(ImmutableList.toImmutableList()))
+                .then(updateFlags(flagsUpdateCalculator, mailboxId, Flux.fromIterable(messages))));
     }
 
     private Mono<List<UpdatedFlags>> updateFlags(FlagsUpdateCalculator flagUpdateCalculator, CassandraId mailboxId, Flux<ComposedMessageIdWithMetaData> toBeUpdated) {
