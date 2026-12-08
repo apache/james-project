@@ -54,6 +54,7 @@ import org.opensearch.client.opensearch._types.query_dsl.SimpleQueryStringQuery;
 import org.opensearch.client.opensearch._types.query_dsl.TermQuery;
 import org.opensearch.client.opensearch._types.query_dsl.TermsQuery;
 import org.opensearch.client.opensearch._types.query_dsl.TermsQueryField;
+import org.opensearch.client.opensearch._types.query_dsl.WildcardQuery;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.CharMatcher;
@@ -695,13 +696,20 @@ public class DefaultCriterionConverter implements CriterionConverter {
                 .operator(Operator.And)
                 .build()
                 .toQuery())
-            .should(new MatchQuery.Builder()
+            .should(new WildcardQuery.Builder()
                 .field(getFieldNameFromHeaderName(headerName) + "." + JsonMessageConstants.EMailer.ADDRESS + "." + RAW)
-                .query(new FieldValue.Builder().stringValue(value).build())
+                .value("*" + escapeWildcard(value) + "*")
+                .caseInsensitive(true)
                 .build()
                 .toQuery())
             .build()
             .toQuery();
+    }
+
+    private String escapeWildcard(String value) {
+        return value.replace("\\", "\\\\")
+            .replace("*", "\\*")
+            .replace("?", "\\?");
     }
 
     protected String getFieldNameFromHeaderName(String headerName) {
