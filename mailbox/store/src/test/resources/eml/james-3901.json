@@ -25,9 +25,9 @@
     {"name":"folder","value":"\\Drew_Fossum_Dec2000_June2001_2\\Notes Folders\\Sent"},
     {"name":"date","value":"Wed, 4 Apr 2001 13:19:00 -0700 (PDT),Wed, 4 Apr 2001 13:19:00 -0700  (PDT)"},
     {"name":"status","value":"RO"},
-    {"name":"cc","value":" "},
+    {"name":"cc","value":""},
     {"name":"x-libpst-forensic-sender", "value":"Drew Fossum"},
-    {"name":"x-libpst-forensic-bcc","value":" "},
+    {"name":"x-libpst-forensic-bcc","value":""},
     {"name":"mime-version","value":"1.0"},
     {"name":"content-type","value":"multipart/mixed;\tboundary=\"--boundary-LibPST-iamunique-1722682679_-_-\""}
   ],
