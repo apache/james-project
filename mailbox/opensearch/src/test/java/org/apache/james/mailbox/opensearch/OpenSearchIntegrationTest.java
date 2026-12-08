@@ -544,6 +544,64 @@ class OpenSearchIntegrationTest extends AbstractMessageSearchIndexTest {
     }
 
     @Test
+    void addressShouldNotMatchOtherAddressesOfTheSameDomainWhenTheDomainHasNoKnownTld() throws Exception {
+        MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);
+        MailboxSession session = MailboxSessionUtil.create(USERNAME);
+        MessageManager messageManager = storeMailboxManager.getMailbox(mailboxPath, session);
+
+        messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", "alice@domain.local"))
+                    .build()),
+            session);
+        ComposedMessageId bobMessageId = messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", "bob@domain.local"))
+                    .build()),
+            session).getId();
+
+        awaitForOpenSearch(QueryBuilders.matchAll().build().toQuery(), 15);
+
+        assertThat(Flux.from(messageManager.search(SearchQuery.of(SearchQuery.address(SearchQuery.AddressType.From, "bob@domain.local")), session)).toStream())
+            .containsOnly(bobMessageId.getUid());
+    }
+
+    @Test
+    void addressShouldMatchEveryWordOfADisplayName() throws Exception {
+        MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);
+        MailboxSession session = MailboxSessionUtil.create(USERNAME);
+        MessageManager messageManager = storeMailboxManager.getMailbox(mailboxPath, session);
+
+        ComposedMessageId johnSmithMessageId = messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", "John Smith <john.smith@domain.tld>"))
+                    .build()),
+            session).getId();
+        messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", "John Doe <john.doe@domain.tld>"))
+                    .build()),
+            session);
+
+        awaitForOpenSearch(QueryBuilders.matchAll().build().toQuery(), 15);
+
+        assertThat(Flux.from(messageManager.search(SearchQuery.of(SearchQuery.address(SearchQuery.AddressType.From, "John Smith")), session)).toStream())
+            .containsOnly(johnSmithMessageId.getUid());
+    }
+
+    @Test
     void headerContainsShouldNotMatchOtherAddressesOfTheSameDomain() throws Exception {
         MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);
         MailboxSession session = MailboxSessionUtil.create(USERNAME);
