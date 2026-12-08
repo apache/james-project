@@ -54,6 +54,7 @@ import org.junit.jupiter.api.Test;
 import com.google.common.collect.ImmutableList;
 
 import nl.jqno.equalsverifier.EqualsVerifier;
+import nl.jqno.equalsverifier.Warning;
 
 class MDNTest {
 
@@ -77,6 +78,8 @@ class MDNTest {
                 ImmutableList.of(
                     new Error(Text.fromRawText("error 2")),
                     ExtensionField.builder().fieldName("name2").rawValue("value2").build()))
+            // mime4j Message does not override equals: the original message is compared by reference
+            .suppress(Warning.REFERENCE_EQUALITY)
             .verify();
     }
 
