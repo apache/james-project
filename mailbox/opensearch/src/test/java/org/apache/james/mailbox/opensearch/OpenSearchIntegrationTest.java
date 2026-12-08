@@ -572,6 +572,28 @@ class OpenSearchIntegrationTest extends AbstractMessageSearchIndexTest {
             .containsOnly(bobMessageId.getUid());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"42 domain", "42@domain.tld", "mail@mail.domain.tld", "mail3.domain.tld"})
+    void addressShouldNotMatchWhenTheDomainMissesAWordOfTheValue(String address) throws Exception {
+        MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);
+        MailboxSession session = MailboxSessionUtil.create(USERNAME);
+        MessageManager messageManager = storeMailboxManager.getMailbox(mailboxPath, session);
+
+        messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", "noreply@mail.domain.tld"))
+                    .build()),
+            session);
+
+        awaitForOpenSearch(QueryBuilders.matchAll().build().toQuery(), 14);
+
+        assertThat(Flux.from(messageManager.search(SearchQuery.of(SearchQuery.address(SearchQuery.AddressType.From, address)), session)).toStream())
+            .isEmpty();
+    }
+
     @Test
     void addressShouldMatchEveryWordOfADisplayName() throws Exception {
         MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);

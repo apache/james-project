@@ -20,7 +20,7 @@
 package org.apache.james.mailbox.opensearch.query;
 
 import static org.apache.james.backends.opensearch.IndexCreationFactory.RAW;
-import static org.apache.james.mailbox.opensearch.DefaultMailboxMappingFactory.SIMPLE;
+import static org.apache.james.mailbox.opensearch.DefaultMailboxMappingFactory.STANDARD;
 import static org.apache.james.mailbox.opensearch.OpenSearchMailboxConfiguration.DEFAULT_TEXT_FUZZINESS_SEARCH;
 
 import java.text.Normalizer;
@@ -691,7 +691,7 @@ public class DefaultCriterionConverter implements CriterionConverter {
             .should(new MatchQuery.Builder()
                 .field(getFieldNameFromHeaderName(headerName) + "." + JsonMessageConstants.EMailer.DOMAIN)
                 .query(new FieldValue.Builder().stringValue(value).build())
-                .analyzer(SIMPLE)
+                .analyzer(STANDARD)
                 .operator(Operator.And)
                 .build()
                 .toQuery())
