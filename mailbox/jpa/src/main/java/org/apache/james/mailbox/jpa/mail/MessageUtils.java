@@ -60,11 +60,16 @@ class MessageUtils {
         ImmutableList.Builder<UpdatedFlags> updatedFlags = ImmutableList.builder();
         ImmutableList.Builder<MailboxMessage> changedFlags = ImmutableList.builder();
 
+        List<MailboxMessage> members = ImmutableList.copyOf(messages);
+        // Nothing is written unless every message accepts the update
+        flagsUpdateCalculator.validateUserFlagsLimit(members.stream()
+            .map(MailboxMessage::createFlags)
+            .collect(ImmutableList.toImmutableList()));
+
         // Allocated upon the first flags change only: an update changing nothing keeps the highest mod-sequence
         ModSeq modSeq = null;
 
-        while (messages.hasNext()) {
-            MailboxMessage member = messages.next();
+        for (MailboxMessage member : members) {
             Flags originalFlags = member.createFlags();
             member.setFlags(flagsUpdateCalculator.buildNewFlags(originalFlags));
             Flags newFlags = member.createFlags();

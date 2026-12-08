@@ -55,4 +55,12 @@ public abstract class UserFlagsSupport implements ImapTestConstants {
             .run("UserFlagsSupport");
     }
 
+    @Test
+    public void userFlagsShouldBeLimitedPerMessage() throws Exception {
+        Assume.assumeTrue(system.supports(ImapFeatures.Feature.USER_FLAGS_SUPPORT));
+        simpleScriptedTestProtocol
+            .withLocale(Locale.US)
+            .run("UserFlagsLimit");
+    }
+
 }

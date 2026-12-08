@@ -45,6 +45,7 @@ import org.apache.james.mailbox.MessageManager;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.exception.MailboxNotFoundException;
 import org.apache.james.mailbox.exception.OverQuotaException;
+import org.apache.james.mailbox.exception.TooManyUserFlagsException;
 import org.apache.james.mailbox.model.ComposedMessageId;
 import org.apache.james.mailbox.model.Content;
 import org.apache.james.mailbox.model.MailboxPath;
@@ -115,6 +116,11 @@ public class AppendProcessor extends AbstractMailboxProcessor<AppendRequest> imp
             .doOnEach(logOnError(OverQuotaException.class, e -> LOGGER.info("Append failed for mailbox {} because overquota", mailboxPath)))
             .onErrorResume(OverQuotaException.class, e -> {
                 no(request, responder, HumanReadableText.FAILURE_OVERQUOTA, StatusResponse.ResponseCode.overQuota());
+                return Mono.empty();
+            })
+            .doOnEach(logOnError(TooManyUserFlagsException.class, e -> LOGGER.info("Append failed for mailbox {}: {}", mailboxPath, e.getMessage())))
+            .onErrorResume(TooManyUserFlagsException.class, e -> {
+                no(request, responder, HumanReadableText.FAILURE_TOO_MANY_USER_FLAGS, StatusResponse.ResponseCode.limit());
                 return Mono.empty();
             })
             .doOnEach(logOnError(MailboxException.class, e -> LOGGER.error("Append failed for mailbox {}", mailboxPath, e)))
