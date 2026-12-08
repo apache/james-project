@@ -115,9 +115,11 @@ class EmailSubmissionSetMethodTest {
       .isEqualTo(ForbiddenFromException(Nil, Properties("sender")))
 
   @Test
-  def shouldRejectAFieldNameHoldingAComment(): Unit =
-    assertThatThrownBy(() => EmailSubmissionSetMethod.validateHeaderFields(message("From: bob@example.com\r\nFrom(x): ceo@example.com\r\n")).block())
-      .isInstanceOf(classOf[IllegalArgumentException])
+  def shouldNotReadAFieldNameHoldingParenthesesAsAFromField(): Unit = {
+    val mimeMessage = message("From: bob@example.com\r\nFrom(x): ceo@example.com\r\n")
+
+    assertThat(EmailSubmissionSetMethod.validateHeaderFields(mimeMessage).block()).isSameAs(mimeMessage)
+  }
 
   @Test
   def shouldAcceptASingleFromAndSender(): Unit = {
