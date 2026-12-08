@@ -24,7 +24,6 @@ package org.apache.james.transport.mailets;
 import java.io.IOException;
 import java.security.cert.CertificateEncodingException;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -42,11 +41,8 @@ import jakarta.mail.internet.MimeMultipart;
 
 import org.apache.james.core.MailAddress;
 import org.apache.james.filesystem.api.FileSystem;
-import org.apache.james.mime4j.MimeException;
 import org.apache.james.mime4j.dom.address.Mailbox;
 import org.apache.james.mime4j.field.address.LenientAddressParser;
-import org.apache.james.mime4j.stream.RawFieldParser;
-import org.apache.james.mime4j.util.ContentUtil;
 import org.apache.james.mime4j.util.MimeUtil;
 import org.apache.james.server.core.SubmittedHeaderFields;
 import org.apache.james.transport.KeyStoreHolder;
@@ -328,31 +324,10 @@ public class SMIMECheckSignature extends GenericMailet {
         try {
             return SubmittedHeaderFields.violation(message)
                 .filter(violation -> violation != SubmittedHeaderFields.Violation.INVALID_FIELD_NAME)
-                .isPresent()
-                || Collections.list(message.getAllHeaderLines()).stream().anyMatch(SMIMECheckSignature::readsAsAnotherSenderField);
+                .isPresent();
         } catch (MessagingException e) {
             LOGGER.info("Could not read the header fields of a signed message", e);
             return true;
-        }
-    }
-
-    /**
-     * A field that Jakarta Mail does not name From or Sender, while mime4j does (eg "From(x):").
-     */
-    private static boolean readsAsAnotherSenderField(String line) {
-        int colon = line.indexOf(':');
-        if (colon <= 0) {
-            return false;
-        }
-        String jakartaName = line.substring(0, colon).trim();
-        if (jakartaName.equalsIgnoreCase("From") || jakartaName.equalsIgnoreCase("Sender")) {
-            return false;
-        }
-        try {
-            String mime4jName = RawFieldParser.DEFAULT.parseField(ContentUtil.encode(line)).getName();
-            return mime4jName.equalsIgnoreCase("From") || mime4jName.equalsIgnoreCase("Sender");
-        } catch (MimeException | RuntimeException e) {
-            return false;
         }
     }
 

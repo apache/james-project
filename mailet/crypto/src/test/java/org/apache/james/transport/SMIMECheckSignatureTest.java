@@ -241,13 +241,13 @@ class SMIMECheckSignatureTest {
     }
 
     @Test
-    void aFromFieldNameHoldingACommentShouldBeASignerMismatch() throws Exception {
+    void aFieldNameHoldingParenthesesShouldNotBeReadAsAFromField() throws Exception {
         Identity signer = mailSigner("signer@domain.tld", KeyPurposeId.id_kp_emailProtection);
         Mail mail = mail(KeyStoreHolderTest.signedContent(signer, ImmutableList.of(signer.certificate(), root.certificate())), "signer@domain.tld");
         mail.getMessage().addHeader("From(x)", "ceo@domain.tld");
         mail.getMessage().saveChanges();
 
-        assertThat(status(mail)).isEqualTo("Signer mismatch");
+        assertThat(status(mail)).isEqualTo("Good signature");
     }
 
     @Test

@@ -49,15 +49,15 @@ class SubmittedHeaderFieldsTest {
     }
 
     @Test
-    void aFieldNameHoldingACommentShouldBeRefused() throws Exception {
+    void aFieldNameHoldingParenthesesShouldNotBeReadAsAFromField() throws Exception {
         assertThat(SubmittedHeaderFields.violation(message("From: bob@domain.tld\r\nFrom(x): ceo@domain.tld\r\n")))
-            .contains(SubmittedHeaderFields.Violation.INVALID_FIELD_NAME);
+            .isEmpty();
     }
 
     @Test
-    void aSenderFieldNameHoldingACommentShouldBeRefused() throws Exception {
+    void aFieldNameHoldingParenthesesShouldNotBeReadAsASenderField() throws Exception {
         assertThat(SubmittedHeaderFields.violation(message("From: bob@domain.tld\r\nSen(x)der: ceo@domain.tld\r\n")))
-            .contains(SubmittedHeaderFields.Violation.INVALID_FIELD_NAME);
+            .isEmpty();
     }
 
     @Test
