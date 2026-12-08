@@ -79,9 +79,12 @@ class DelegateSetDeletePerformer @Inject()(delegationStore: DelegationStore, del
         id => SFlux(delegationStore.authorizedUsers(baseUser))
           .filter(authorizedUser => DelegationId.from(baseUser, authorizedUser).equals(id))
           .next()
-          // The restriction is lifted first: a failure leaves the delegation, which can be destroyed again
-          .flatMap(authorizedUser => SMono(delegatedSendAs.setSendAs(baseUser, authorizedUser, true))
-            .`then`(SMono(delegationStore.removeAuthorizedUser(baseUser, authorizedUser)))
+          // The access goes first, so that a failure never relaxes the restriction of a delegatee keeping it.
+          // A leftover restriction is harmless: delegating again without sendAs lifts it
+          .flatMap(authorizedUser => SMono(delegationStore.removeAuthorizedUser(baseUser, authorizedUser))
+            .`then`(SMono(delegatedSendAs.setSendAs(baseUser, authorizedUser, true))
+              .onErrorResume(e => SMono.fromCallable(() => DelegateSetDeletePerformer.LOGGER.warn("Failed to lift the restriction of {} by {}, left stale", authorizedUser.asString(), baseUser.asString(), e))
+                .`then`()))
             .`then`(SMono(ReactorUtils.logAsMono(() => AuditTrail.entry
               .username(() => baseUser.asString())
               .protocol("JMAP")

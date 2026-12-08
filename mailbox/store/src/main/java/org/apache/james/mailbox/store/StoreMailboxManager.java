@@ -851,10 +851,14 @@ public class StoreMailboxManager implements MailboxManager {
     /**
      * The server manages read-only annotations of INBOX, such as delegation restrictions: renaming INBOX must not
      * get rid of them. They move to a new INBOX, which RFC 9051 section 6.3.6 has the server create anyway.
+     *
+     * An INBOX renamed into the account of another user (username change) becomes the INBOX of that user: its
+     * annotations go along.
      */
     private Mono<Void> keepReadOnlyAnnotationsOnInbox(List<MailboxRenamedResult> renamedResults) {
         return Flux.fromIterable(renamedResults)
             .filter(result -> result.getOriginPath().isInbox())
+            .filter(result -> result.getOriginPath().getUser().equals(result.getDestinationPath().getUser()))
             .concatMap(result -> {
                 MailboxPath inbox = result.getOriginPath();
                 MailboxSession ownerSession = createSystemSession(inbox.getUser());

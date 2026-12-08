@@ -360,13 +360,13 @@ public class UserRoutes implements Routes {
             Username baseUser = extractUsername(request);
 
             if (userService.userExists(baseUser)) {
-                // A delegatee given access again sends as the base user unless told otherwise. Lifted first: a
-                // failure leaves the delegations, which can be removed again
-                Flux.from(delegationStore.authorizedUsers(baseUser))
+                // The access goes first, so that a failure never relaxes the restriction of a delegatee keeping it
+                List<Username> delegatees = Flux.from(delegationStore.authorizedUsers(baseUser)).collectList().block();
+                Mono.from(delegationStore.clear(baseUser)).block();
+                Flux.fromIterable(delegatees)
                     .concatMap(delegatee -> liftRestriction(baseUser, delegatee))
                     .then()
                     .block();
-                Mono.from(delegationStore.clear(baseUser)).block();
                 return Constants.EMPTY_BODY;
             } else {
                 throw ErrorResponder.notFound("User '%s' does not exist", baseUser.asString());
@@ -443,12 +443,11 @@ public class UserRoutes implements Routes {
             if (!userService.userExists(baseUser)) {
                 throw ErrorResponder.notFound("User '%s' does not exist", baseUser.asString());
             } else {
-                // Given access again, the delegatee sends as the base user unless told otherwise. Lifted first: a
-                // failure leaves the delegation, which can be removed again
-                liftRestriction(baseUser, delegatedUser).block();
+                // The access goes first, so that a failure never relaxes the restriction of a delegatee keeping it
                 Mono.from(delegationStore.removeAuthorizedUser(delegatedUser)
                     .forUser(baseUser))
                     .block();
+                liftRestriction(baseUser, delegatedUser).block();
                 return Constants.EMPTY_BODY;
             }
         } catch (NotImplementedException e) {
@@ -499,8 +498,13 @@ public class UserRoutes implements Routes {
             .orElse(Mono.empty());
     }
 
+    // Once the access is removed: a leftover restriction is harmless, as delegating again without sendAs lifts it
     private Mono<Void> liftRestriction(Username baseUser, Username delegatedUser) {
-        return setSendAs(baseUser, delegatedUser, true);
+        return setSendAs(baseUser, delegatedUser, true)
+            .onErrorResume(e -> {
+                LOGGER.warn("Failed to lift the restriction of {} by {}, left stale", delegatedUser.asString(), baseUser.asString(), e);
+                return Mono.empty();
+            });
     }
 
     private Optional<Boolean> extractSendAs(Request request) {

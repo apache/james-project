@@ -28,6 +28,7 @@ import org.apache.james.mailbox.inmemory.InMemoryMailboxManager;
 import org.apache.james.mailbox.inmemory.manager.InMemoryIntegrationResources;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.mailbox.store.DelegatedSendAsImpl;
+import org.apache.james.mailbox.store.StoreSubscriptionManager;
 import org.apache.james.user.memory.MemoryDelegationStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,13 +45,37 @@ class DelegatedSendAsUsernameChangeTaskStepTest {
     private MemoryDelegationStore delegationStore;
     private DelegatedSendAs delegatedSendAs;
     private DelegatedSendAsUsernameChangeTaskStep testee;
+    private MailboxUsernameChangeTaskStep mailboxStep;
 
     @BeforeEach
     void setUp() {
-        mailboxManager = InMemoryIntegrationResources.defaultResources().getMailboxManager();
+        InMemoryIntegrationResources resources = InMemoryIntegrationResources.builder()
+            .preProvisionnedFakeAuthenticator()
+            .fakeAuthorizator()
+            .inVmEventBus()
+            .defaultAnnotationLimits()
+            .defaultMessageParser()
+            .scanningSearchIndex()
+            .noPreDeletionHooks()
+            .storeQuotaManager()
+            .readOnlyAnnotations(DelegatedSendAsImpl.READ_ONLY_ANNOTATIONS)
+            .build();
+        mailboxManager = resources.getMailboxManager();
         delegationStore = new MemoryDelegationStore();
         delegatedSendAs = new DelegatedSendAsImpl(mailboxManager, mailboxManager.getMapperFactory());
         testee = new DelegatedSendAsUsernameChangeTaskStep(delegationStore, delegatedSendAs, mailboxManager);
+        mailboxStep = new MailboxUsernameChangeTaskStep(mailboxManager,
+            new StoreSubscriptionManager(mailboxManager.getMapperFactory(), mailboxManager.getMapperFactory(), resources.getEventBus()));
+    }
+
+    // Steps run by ascending priority
+    private void changeUsername(Username oldUsername, Username newUsername) {
+        Mono.from(testee.changeUsername(oldUsername, newUsername)).block();
+        Mono.from(mailboxStep.changeUsername(oldUsername, newUsername)).block();
+    }
+
+    private boolean hasInbox(Username username) {
+        return Mono.from(mailboxManager.mailboxExists(MailboxPath.inbox(username), mailboxManager.createSystemSession(username))).block();
     }
 
     private void delegate(Username delegator, Username delegatee, boolean sendAs) {
@@ -106,6 +131,38 @@ class DelegatedSendAsUsernameChangeTaskStepTest {
 
         assertThat(Mono.from(mailboxManager.mailboxExists(MailboxPath.inbox(ROBERT), mailboxManager.createSystemSession(ROBERT))).block())
             .isFalse();
+    }
+
+    @Test
+    void renamingADelegatorShouldKeepTheRestrictions() throws Exception {
+        createInbox(BOB);
+        delegate(BOB, CEDRIC, false);
+
+        changeUsername(BOB, ROBERT);
+
+        assertThat(canSendAs(ROBERT, CEDRIC)).isFalse();
+        assertThat(hasInbox(BOB)).isFalse();
+    }
+
+    @Test
+    void renamingADelegatorWhoseNewInboxExistsShouldKeepTheRestrictions() throws Exception {
+        createInbox(BOB);
+        delegate(BOB, CEDRIC, false);
+        createInbox(ROBERT);
+
+        changeUsername(BOB, ROBERT);
+
+        assertThat(canSendAs(ROBERT, CEDRIC)).isFalse();
+    }
+
+    @Test
+    void renamingADelegateeShouldKeepItsRestriction() throws Exception {
+        createInbox(ALICE);
+        delegate(ALICE, BOB, false);
+
+        changeUsername(BOB, ROBERT);
+
+        assertThat(canSendAs(ALICE, ROBERT)).isFalse();
     }
 
     @Test
