@@ -21,26 +21,18 @@ package org.apache.james.server.core;
 
 import java.io.IOException;
 import java.util.Collections;
-import java.util.List;
 import java.util.Optional;
 
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 
-import org.apache.james.mime4j.MimeException;
-import org.apache.james.mime4j.stream.RawFieldParser;
-import org.apache.james.mime4j.util.ContentUtil;
-
 /**
  * Checks done on messages submitted by authenticated users, before their sender fields are checked.
  *
  * Mail readers and the checks may otherwise read different From or Sender fields: Jakarta Mail joins several From
- * fields and returns the first Sender field only, and mime4j names a field "From(x):" From while Jakarta Mail names
- * it "From(x)".
+ * fields and returns the first Sender field only.
  */
 public class SubmittedHeaderFields {
-    private static final List<String> SENDER_FIELDS = List.of("From", "Sender");
-
     public enum Violation {
         SEVERAL_FROM("More than one From field"),
         SEVERAL_SENDER("More than one Sender field"),
@@ -101,25 +93,12 @@ public class SubmittedHeaderFields {
         if (colon <= 0) {
             return false;
         }
-        boolean parentheses = false;
         for (int i = 0; i < colon; i++) {
             char c = line.charAt(i);
             if (c < 33 || c > 126) {
                 return false;
             }
-            parentheses |= c == '(' || c == ')';
         }
-        return !parentheses || !readsAsSenderField(line);
-    }
-
-    // Parentheses are allowed by ftext, but mime4j reads them as a comment while Jakarta Mail reads them as part of
-    // the name: "From(x)" is a From field for mime4j only.
-    private static boolean readsAsSenderField(String line) {
-        try {
-            String mime4jName = RawFieldParser.DEFAULT.parseField(ContentUtil.encode(line)).getName();
-            return SENDER_FIELDS.stream().anyMatch(mime4jName::equalsIgnoreCase);
-        } catch (MimeException | RuntimeException e) {
-            return true;
-        }
+        return true;
     }
 }
