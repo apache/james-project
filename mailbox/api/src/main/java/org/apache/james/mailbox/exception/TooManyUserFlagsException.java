@@ -26,9 +26,14 @@ import jakarta.mail.Flags;
 /**
  * {@link MailboxException} raised when an operation would leave a message with more than
  * {@link #MAX_USER_FLAGS_PER_MESSAGE} user flags (IMAP keywords / JMAP keywords).
+ *
+ * The limit defaults to {@value #DEFAULT_MAX_USER_FLAGS_PER_MESSAGE} and can be changed with the
+ * {@value #MAX_USER_FLAGS_PER_MESSAGE_PROPERTY} system property.
  */
 public class TooManyUserFlagsException extends MailboxException {
-    public static final int MAX_USER_FLAGS_PER_MESSAGE = 128;
+    public static final String MAX_USER_FLAGS_PER_MESSAGE_PROPERTY = "james.mailbox.max.user.flags.per.message";
+    public static final int DEFAULT_MAX_USER_FLAGS_PER_MESSAGE = 128;
+    public static final int MAX_USER_FLAGS_PER_MESSAGE = maxUserFlagsPerMessage();
 
     private static final long serialVersionUID = 1L;
 
@@ -59,6 +64,14 @@ public class TooManyUserFlagsException extends MailboxException {
         String[] newUserFlags = newFlags.getUserFlags();
         return newUserFlags.length > MAX_USER_FLAGS_PER_MESSAGE
             && !Arrays.stream(newUserFlags).allMatch(oldFlags::contains);
+    }
+
+    private static int maxUserFlagsPerMessage() {
+        int value = Integer.getInteger(MAX_USER_FLAGS_PER_MESSAGE_PROPERTY, DEFAULT_MAX_USER_FLAGS_PER_MESSAGE);
+        if (value < 1) {
+            throw new IllegalArgumentException(MAX_USER_FLAGS_PER_MESSAGE_PROPERTY + " must be strictly positive, got " + value);
+        }
+        return value;
     }
 
     public TooManyUserFlagsException(int userFlagCount) {
