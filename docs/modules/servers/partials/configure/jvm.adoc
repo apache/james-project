@@ -123,6 +123,17 @@ Ex in `jvm.properties`:
 james.jmap.email.set.range.threshold=3
 ----
 
+== Maximum number of user flags per message
+
+Adding a user flag (IMAP keyword, JMAP keyword) that would leave a message with more user flags than this limit
+is rejected: IMAP answers `NO [LIMIT]`, JMAP answers a `tooManyKeywords` error. Removing user flags stays possible.
+Defaults to 128.
+
+Ex in `jvm.properties`:
+----
+james.mailbox.max.user.flags.per.message=128
+----
+
 == JMAP MDC: configure value for original IP header
 
 Configure the header to get the original JMAP client's IP address. This is useful when James is behind a reverse proxy.
