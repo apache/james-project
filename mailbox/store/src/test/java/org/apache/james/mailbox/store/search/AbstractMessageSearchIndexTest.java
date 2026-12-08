@@ -36,6 +36,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import jakarta.mail.Flags;
 
@@ -75,6 +76,7 @@ import org.apache.james.mime4j.dom.Multipart;
 import org.apache.james.mime4j.message.BodyPartBuilder;
 import org.apache.james.mime4j.message.MultipartBuilder;
 import org.apache.james.mime4j.message.SingleBodyBuilder;
+import org.apache.james.mime4j.stream.RawField;
 import org.apache.james.util.ClassLoaderUtils;
 import org.apache.james.util.streams.Limit;
 import org.apache.james.util.streams.Offset;
@@ -83,6 +85,10 @@ import org.awaitility.Awaitility;
 import org.awaitility.core.ConditionFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.google.common.collect.ImmutableList;
 
@@ -534,6 +540,249 @@ public abstract class AbstractMessageSearchIndexTest {
 
         assertThat(messageSearchIndex.search(session, mailbox, searchQuery).toStream())
             .containsOnly(m11.getUid());
+    }
+
+    @Test
+    void addressShouldNotMatchOtherAddressesOfTheSameDomainWhenTheDomainHasNoKnownTld() throws Exception {
+        MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);
+        MailboxSession session = MailboxSessionUtil.create(USERNAME);
+        MessageManager messageManager = storeMailboxManager.getMailbox(mailboxPath, session);
+
+        messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", "alice@domain.local"))
+                    .build()),
+            session);
+        ComposedMessageId bobMessageId = messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", "bob@domain.local"))
+                    .build()),
+            session).getId();
+
+        awaitMessageCount(ImmutableList.of(), SearchQuery.matchAll(), 15);
+
+        assertThat(Flux.from(messageManager.search(SearchQuery.of(SearchQuery.address(AddressType.From, "bob@domain.local")), session)).toStream())
+            .containsOnly(bobMessageId.getUid());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"42 domain", "42@domain.tld", "mail@mail.domain.tld", "mail3.domain.tld"})
+    void addressShouldNotMatchWhenTheDomainMissesAWordOfTheValue(String address) throws Exception {
+        MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);
+        MailboxSession session = MailboxSessionUtil.create(USERNAME);
+        MessageManager messageManager = storeMailboxManager.getMailbox(mailboxPath, session);
+
+        messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", "noreply@mail.domain.tld"))
+                    .build()),
+            session);
+
+        awaitMessageCount(ImmutableList.of(), SearchQuery.matchAll(), 14);
+
+        assertThat(Flux.from(messageManager.search(SearchQuery.of(SearchQuery.address(AddressType.From, address)), session)).toStream())
+            .isEmpty();
+    }
+
+    static Stream<Arguments> startOfTheAddress() {
+        return Stream.of(
+            Arguments.of("bob@domain.local", "bob@domain"),
+            Arguments.of("bob@domain.local", "bob@domain.lo"),
+            Arguments.of("bob@mail2.domain.tld", "bob@mail2"),
+            Arguments.of("bob@domain-2.tld", "bob@domain-2"),
+            Arguments.of("bob@domain-2.tld", "bob@domain-2.tld"));
+    }
+
+    static Stream<Arguments> domainPartOfTheAddress() {
+        return Stream.of(
+            Arguments.of("bob@mail2.domain.tld", "mail2"),
+            Arguments.of("bob@mail2.domain.tld", "mail2.domain"),
+            Arguments.of("bob@mail2.domain.tld", "mail2.domain.tld"),
+            Arguments.of("bob@sub-1.domain.tld", "sub-1"),
+            Arguments.of("bob@sub-1.domain.tld", "sub-1.domain"),
+            Arguments.of("bob@sub-1.domain.tld", "sub-1.domain.tld"),
+            Arguments.of("bob@domain-2.tld", "domain-2"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("startOfTheAddress")
+    void addressShouldMatchTheStartOfTheAddress(String address, String searchedValue) throws Exception {
+        MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);
+        MailboxSession session = MailboxSessionUtil.create(USERNAME);
+        MessageManager messageManager = storeMailboxManager.getMailbox(mailboxPath, session);
+
+        ComposedMessageId messageId = messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", address))
+                    .build()),
+            session).getId();
+        messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", "zed@other.tld"))
+                    .build()),
+            session);
+
+        awaitMessageCount(ImmutableList.of(), SearchQuery.matchAll(), 15);
+
+        assertThat(Flux.from(messageManager.search(SearchQuery.of(SearchQuery.address(AddressType.From, searchedValue)), session)).toStream())
+            .containsOnly(messageId.getUid());
+    }
+
+    @ParameterizedTest
+    @MethodSource("domainPartOfTheAddress")
+    public void addressShouldMatchADomainPartOfTheAddress(String address, String searchedValue) throws Exception {
+        MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);
+        MailboxSession session = MailboxSessionUtil.create(USERNAME);
+        MessageManager messageManager = storeMailboxManager.getMailbox(mailboxPath, session);
+
+        ComposedMessageId messageId = messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", address))
+                    .build()),
+            session).getId();
+        messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", "zed@other.tld"))
+                    .build()),
+            session);
+
+        awaitMessageCount(ImmutableList.of(), SearchQuery.matchAll(), 15);
+
+        assertThat(Flux.from(messageManager.search(SearchQuery.of(SearchQuery.address(AddressType.From, searchedValue)), session)).toStream())
+            .containsOnly(messageId.getUid());
+    }
+
+    static Stream<Arguments> notPartOfTheAddress() {
+        return Stream.of(
+            Arguments.of("bob@domain.local", "alice@domain"),
+            Arguments.of("bob@domain.local", "bob@other"),
+            Arguments.of("bob@mail2.domain.tld", "mail3"),
+            Arguments.of("bob@mail2.domain.tld", "mail3.domain"),
+            Arguments.of("bob@sub-1.domain.tld", "sub-2"),
+            Arguments.of("bob@domain-2.tld", "domain-3"),
+            Arguments.of("bob@domain-2.tld", "bob@domain-3"),
+            Arguments.of("bob@domain.local", "b*b"),
+            Arguments.of("bob@domain.local", "b?b"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("notPartOfTheAddress")
+    void addressShouldNotMatchAValueThatIsNotPartOfTheAddress(String address, String searchedValue) throws Exception {
+        MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);
+        MailboxSession session = MailboxSessionUtil.create(USERNAME);
+        MessageManager messageManager = storeMailboxManager.getMailbox(mailboxPath, session);
+
+        messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", address))
+                    .build()),
+            session);
+
+        awaitMessageCount(ImmutableList.of(), SearchQuery.matchAll(), 14);
+
+        assertThat(Flux.from(messageManager.search(SearchQuery.of(SearchQuery.address(AddressType.From, searchedValue)), session)).toStream())
+            .isEmpty();
+    }
+
+    @Test
+    void addressShouldMatchEveryWordOfADisplayName() throws Exception {
+        MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);
+        MailboxSession session = MailboxSessionUtil.create(USERNAME);
+        MessageManager messageManager = storeMailboxManager.getMailbox(mailboxPath, session);
+
+        ComposedMessageId johnSmithMessageId = messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", "John Smith <john.smith@domain.tld>"))
+                    .build()),
+            session).getId();
+        messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", "John Doe <john.doe@domain.tld>"))
+                    .build()),
+            session);
+
+        awaitMessageCount(ImmutableList.of(), SearchQuery.matchAll(), 15);
+
+        assertThat(Flux.from(messageManager.search(SearchQuery.of(SearchQuery.address(AddressType.From, "John Smith")), session)).toStream())
+            .containsOnly(johnSmithMessageId.getUid());
+    }
+
+    @Test
+    void headerContainsShouldNotMatchOtherAddressesOfTheSameDomain() throws Exception {
+        MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);
+        MailboxSession session = MailboxSessionUtil.create(USERNAME);
+        MessageManager messageManager = storeMailboxManager.getMailbox(mailboxPath, session);
+
+        messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", "alice@domain.local"))
+                    .build()),
+            session);
+
+        awaitMessageCount(ImmutableList.of(), SearchQuery.matchAll(), 14);
+
+        assertThat(Flux.from(messageManager.search(SearchQuery.of(SearchQuery.headerContains("From", "carol@domain.local")), session)).toStream())
+            .isEmpty();
+    }
+
+    @Test
+    void headerContainsShouldMatchEveryWordOfTheValue() throws Exception {
+        MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);
+        MailboxSession session = MailboxSessionUtil.create(USERNAME);
+        MessageManager messageManager = storeMailboxManager.getMailbox(mailboxPath, session);
+
+        messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("a1-xyz")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .build()),
+            session);
+        ComposedMessageId b2MessageId = messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("b2-xyz")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .build()),
+            session).getId();
+
+        awaitMessageCount(ImmutableList.of(), SearchQuery.matchAll(), 15);
+
+        assertThat(Flux.from(messageManager.search(SearchQuery.of(SearchQuery.headerContains("Subject", "b2-xyz")), session)).toStream())
+            .containsOnly(b2MessageId.getUid());
     }
 
     @Test

@@ -172,6 +172,11 @@ class LuceneMessageSearchIndexTest extends AbstractMessageSearchIndexTest {
     public void textShouldMatchEmailAddressDomainPart() throws Exception {
     }
 
+    @Disabled("Domain part search is not supported by Lucene")
+    @Override
+    public void addressShouldMatchADomainPartOfTheAddress(String address, String searchedValue) {
+    }
+
     @Disabled("JAMES-1799: ignoring failing test after generalizing OpenSearch test suite to other mailbox search backends")
     @Override
     public void modSeqGreaterThanShouldReturnUidsOfMessageHavingAGreaterModSeq() {
