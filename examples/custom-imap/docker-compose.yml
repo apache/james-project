@@ -13,4 +13,4 @@ services:
       - ./sample-configuration/imapserver.xml:/root/conf/imapserver.xml
     ports:
       - "143:143"
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"

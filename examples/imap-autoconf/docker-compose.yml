@@ -11,7 +11,7 @@ services:
     ports:
       - "465:465"
       - "993:993"
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
   autoconf:
     image: nginx
     container_name: autoconf

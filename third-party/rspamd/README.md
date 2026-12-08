@@ -113,7 +113,16 @@ additional.healthchecks=org.apache.james.rspamd.healthcheck.RspamdHealthCheck
 ```
 mvn clean install -DskipTests
 ```
-then run it: `docker-compose up`
+then set the secrets the docker compose files require, which have no default value: copy [.env.example](.env.example)
+to `.env` and fill it in, following its comments, or generate random ones, for instance for
+[docker-compose.yml](docker-compose.yml):
+```
+for v in RSPAMD_PASSWORD; do echo "$v=$(openssl rand -hex 24)"; done > .env
+```
+and run it: `docker-compose up`
+
+The Rspamd connector reads its password from the `RSPAMD_PASSWORD` environment variable, as set in the sample
+[rspamd.properties](sample-configuration/rspamd.properties).
 
 ## Additional webadmin endpoints
 

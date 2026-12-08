@@ -17,6 +17,10 @@ You can retrieve the docker-compose file : ( docker-compose file and james image
     $ wget https://raw.githubusercontent.com/apache/james-project/master/server/apps/postgres-app/docker-compose.yml
 
 
+This file has no default secret. Generate them once in a `.env` file next to it:
+
+    $ for v in POSTGRESQL_PASSWORD; do echo "$v=$(openssl rand -hex 24)"; done > .env
+
 Then, you just have to start the services:
 
     $ docker-compose up -d

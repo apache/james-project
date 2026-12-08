@@ -86,8 +86,9 @@ public class FileConfigurationProvider implements ConfigurationProvider {
 
         Optional<InputStream> inputStream = retrieveConfigInputStream(configPathParts.get(0), loggingLevelOnError);
         if (inputStream.isPresent()) {
-            return selectConfigurationPart(configPathParts,
-                getConfig(inputStream.get()));
+            XMLConfiguration config = getConfig(inputStream.get());
+            EnvironmentVariablesChecker.INSTANCE.check(config, configPathParts.get(0) + CONFIGURATION_FILE_SUFFIX);
+            return selectConfigurationPart(configPathParts, config);
         }
         if (failOnMissingConfiguration()) {
             throw new ConfigurationException("Missing configuration: " + component);

@@ -28,7 +28,7 @@ services:
       - "465:465"
       - "587:587"
       - "993:993"
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
   crowdsec:
     image: crowdsecurity/crowdsec:v1.5.4
     container_name: crowdsec
@@ -41,8 +41,8 @@ services:
       - ./sample-configuration/collections:/etc/crowdsec/collections
       - /var/run/docker.sock:/var/run/docker.sock
     ports:
-      - "8080:8080"
-      - "6060:6060"
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:6060:6060"
     networks:
       - james
 networks:

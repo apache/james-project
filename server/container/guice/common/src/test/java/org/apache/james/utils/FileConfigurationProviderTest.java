@@ -27,6 +27,7 @@ import org.apache.commons.configuration2.HierarchicalConfiguration;
 import org.apache.commons.configuration2.ex.ConfigurationRuntimeException;
 import org.apache.commons.configuration2.tree.ImmutableNode;
 import org.apache.james.server.core.configuration.Configuration;
+import org.apache.james.server.core.configuration.EnvironmentVariablesChecker.MissingEnvironmentVariablesException;
 import org.apache.james.server.core.configuration.FileConfigurationProvider;
 import org.apache.james.server.core.filesystem.FileSystemImpl;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,17 +41,17 @@ class FileConfigurationProviderTest {
     private static final String CONFIG_KEY_5 = "internal";
     private static final String CONFIG_KEY_ENV = "env";
     private static final String CONFIG_KEY_ENV_WITH_COMMA = "envWithComma";
-    private static final String CONFIG_KEY_NOT_ENV = "notEnv";
     private static final String CONFIG_KEY_ENV_WITH_FALLBACK_VALUE = "envWithFallbackValue";
     private static final String VALUE_1 = "0";
     private static final String VALUE_2 = "awesome";
     private static final String VALUE_3 = "james";
-    private static final String VALUE_NOT_ENV = "${env:MY_NOT_IN_ENV_VAR}";
     private static final String FALLBACK_VALUE = "fallbackValue";
     private static final String ENVIRONMENT_SET_VALUE = "testvalue";
     private static final String ENVIRONMENT_WITH_COMMA = "testvalue,testvalue2,testvalue3";
     private static final String FAKE_CONFIG_KEY = "fake";
     private static final String ROOT_CONFIG_KEY = "test";
+    private static final String ENV_CONFIG_KEY = "test-env";
+    private static final String MISSING_ENV_CONFIG_KEY = "test-env-missing";
     private static final String CONFIG_SEPARATOR = ".";
 
     private FileConfigurationProvider configurationProvider;
@@ -96,9 +97,7 @@ class FileConfigurationProviderTest {
             .toIterable()
             .containsOnly(CONFIG_KEY_1,
                 String.join(CONFIG_SEPARATOR, CONFIG_KEY_4, CONFIG_KEY_2),
-                String.join(CONFIG_SEPARATOR, CONFIG_KEY_4, CONFIG_KEY_5, CONFIG_KEY_2),
-                CONFIG_KEY_ENV, CONFIG_KEY_ENV_WITH_COMMA, CONFIG_KEY_NOT_ENV,
-                CONFIG_KEY_ENV_WITH_FALLBACK_VALUE);
+                String.join(CONFIG_SEPARATOR, CONFIG_KEY_4, CONFIG_KEY_5, CONFIG_KEY_2));
         assertThat(hierarchicalConfiguration.getProperty(CONFIG_KEY_1)).isEqualTo(VALUE_1);
     }
 
@@ -146,32 +145,45 @@ class FileConfigurationProviderTest {
     }
 
     @Test
-    void getConfigurationShouldNotReplaceEnvironmentVariableWhenNotSet() throws Exception {
-        HierarchicalConfiguration<ImmutableNode> hierarchicalConfiguration = configurationProvider.getConfiguration(ROOT_CONFIG_KEY);
-        assertThat(hierarchicalConfiguration.getString(CONFIG_KEY_NOT_ENV)).isEqualTo(VALUE_NOT_ENV);
+    void getConfigurationShouldFailWhenEnvironmentVariableIsNotSet() {
+        assertThatThrownBy(() -> configurationProvider.getConfiguration(MISSING_ENV_CONFIG_KEY))
+            .isInstanceOf(MissingEnvironmentVariablesException.class)
+            .hasMessageContaining("MY_NOT_IN_ENV_VAR");
+    }
+
+    @Test
+    void getConfigurationShouldFailWhenEnvironmentVariableIsNotSetInTheSelectedPart() {
+        assertThatThrownBy(() -> configurationProvider.getConfiguration(MISSING_ENV_CONFIG_KEY + CONFIG_SEPARATOR + "tls"))
+            .isInstanceOf(MissingEnvironmentVariablesException.class);
     }
 
     @Test
     void getConfigurationShouldReplaceEnvironmentVariableWhenSet() throws Exception {
         withEnvironmentVariable("MY_ENV_VAR", ENVIRONMENT_SET_VALUE)
+            .and("MY_ENV_VAR_WITH_COMMA", ENVIRONMENT_WITH_COMMA)
             .execute(() -> {
-                HierarchicalConfiguration<ImmutableNode> hierarchicalConfiguration = configurationProvider.getConfiguration(ROOT_CONFIG_KEY);
+                HierarchicalConfiguration<ImmutableNode> hierarchicalConfiguration = configurationProvider.getConfiguration(ENV_CONFIG_KEY);
                 assertThat(hierarchicalConfiguration.getString(CONFIG_KEY_ENV)).isEqualTo(ENVIRONMENT_SET_VALUE);
             });
     }
 
     @Test
     void getConfigurationShouldReplaceEnvironmentVariableWithoutSplittingThemWhenSet() throws Exception {
-        withEnvironmentVariable("MY_ENV_VAR_WITH_COMMA", ENVIRONMENT_WITH_COMMA)
+        withEnvironmentVariable("MY_ENV_VAR", ENVIRONMENT_SET_VALUE)
+            .and("MY_ENV_VAR_WITH_COMMA", ENVIRONMENT_WITH_COMMA)
             .execute(() -> {
-                HierarchicalConfiguration<ImmutableNode> hierarchicalConfiguration = configurationProvider.getConfiguration(ROOT_CONFIG_KEY);
+                HierarchicalConfiguration<ImmutableNode> hierarchicalConfiguration = configurationProvider.getConfiguration(ENV_CONFIG_KEY);
                 assertThat(hierarchicalConfiguration.getString(CONFIG_KEY_ENV_WITH_COMMA)).isEqualTo(ENVIRONMENT_WITH_COMMA);
             });
     }
 
     @Test
     void getEnvironmentVariableShouldDefaultToFallbackValueIfSet() throws Exception {
-        HierarchicalConfiguration<ImmutableNode> hierarchicalConfiguration = configurationProvider.getConfiguration(ROOT_CONFIG_KEY);
-        assertThat(hierarchicalConfiguration.getString(CONFIG_KEY_ENV_WITH_FALLBACK_VALUE)).isEqualTo(FALLBACK_VALUE);
+        withEnvironmentVariable("MY_ENV_VAR", ENVIRONMENT_SET_VALUE)
+            .and("MY_ENV_VAR_WITH_COMMA", ENVIRONMENT_WITH_COMMA)
+            .execute(() -> {
+                HierarchicalConfiguration<ImmutableNode> hierarchicalConfiguration = configurationProvider.getConfiguration(ENV_CONFIG_KEY);
+                assertThat(hierarchicalConfiguration.getString(CONFIG_KEY_ENV_WITH_FALLBACK_VALUE)).isEqualTo(FALLBACK_VALUE);
+            });
     }
 }

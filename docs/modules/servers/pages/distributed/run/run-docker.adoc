@@ -15,6 +15,10 @@ You can retrieve the docker-compose file : ( docker-compose file and james image
     $ wget https://raw.githubusercontent.com/apache/james-project/master/server/apps/distributed-app/docker-compose.yml
    
 
+This file has no default secret. Generate them once in a `.env` file next to it:
+
+    $ for v in JAMES_AMQP_USERNAME JAMES_AMQP_PASSWORD OBJECTSTORAGE_S3_ACCESSKEYID OBJECTSTORAGE_S3_SECRETKEY; do echo "$v=$(openssl rand -hex 24)"; done > .env
+
 Then, you just have to start the services:
 
     $ docker-compose up -d

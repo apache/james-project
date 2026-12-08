@@ -105,9 +105,11 @@ docker image load -i target/jib-image.tar
 
 === With Postgresql only
 
-We have a docker compose for running James Postgresql app alongside Postgresql. To run it, simply type:
+We have a docker compose for running James Postgresql app alongside Postgresql. It has no default secret: copy
+`.env.example` to `.env` and fill it in, following its comments, or generate random secrets as below, then start it:
 
 ....
+for v in POSTGRESQL_PASSWORD; do echo "$v=$(openssl rand -hex 24)"; done > .env
 docker compose up -d
 ....
 
