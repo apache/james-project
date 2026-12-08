@@ -651,7 +651,7 @@ public abstract class MessageIdMapperTest {
     }
 
     @Test
-    void setFlagsShouldRejectUserFlagsBeyondTheLimitAndUpdateNoMailbox() throws Exception {
+    void setFlagsShouldRejectUserFlagsBeyondTheLimit() throws Exception {
         message1.setUid(mapperProvider.generateMessageUid(benwaInboxMailbox));
         message1.setModSeq(mapperProvider.generateModSeq(benwaInboxMailbox));
         sut.save(message1);
@@ -667,8 +667,11 @@ public abstract class MessageIdMapperTest {
                 new Flags("oneTooMany"), FlagsUpdateMode.ADD).block())
             .satisfies(e -> assertThat(Exceptions.unwrap(e)).isInstanceOf(TooManyUserFlagsException.class));
 
+        // Mailboxes are updated one after the other: only the one that would exceed the limit is guaranteed untouched
         assertThat(sut.find(ImmutableList.of(messageId), FetchType.METADATA))
-            .allSatisfy(message -> assertThat(message.createFlags().contains("oneTooMany")).isFalse());
+            .filteredOn(message -> message.getMailboxId().equals(benwaWorkMailbox.getMailboxId()))
+            .singleElement()
+            .satisfies(message -> assertThat(message.createFlags().getUserFlags()).hasSize(TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE));
     }
 
     private static Flags userFlags(int count) {

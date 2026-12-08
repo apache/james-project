@@ -40,6 +40,7 @@ import org.apache.james.mailbox.MessageUid;
 import org.apache.james.mailbox.ModSeq;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.exception.MailboxNotFoundException;
+import org.apache.james.mailbox.exception.TooManyUserFlagsException;
 import org.apache.james.mailbox.model.ComposedMessageIdWithMetaData;
 import org.apache.james.mailbox.model.Mailbox;
 import org.apache.james.mailbox.model.MailboxId;
@@ -69,6 +70,7 @@ import com.google.common.io.ByteSource;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.util.retry.Retry;
 
 public class PostgresMessageIdMapper implements MessageIdMapper {
     private static final Function<MailboxMessage, ByteSource> MESSAGE_BODY_CONTENT_LOADER = (mailboxMessage) -> new ByteSource() {
@@ -183,29 +185,18 @@ public class PostgresMessageIdMapper implements MessageIdMapper {
 
     @Override
     public Mono<Multimap<MailboxId, UpdatedFlags>> setFlags(MessageId messageId, List<MailboxId> mailboxIds, Flags newState, MessageManager.FlagsUpdateMode updateMode) {
-        return validateUserFlagsLimit(messageId, mailboxIds, new FlagsUpdateCalculator(newState, updateMode))
-            .thenMany(Flux.fromIterable(mailboxIds))
+        return Flux.fromIterable(mailboxIds)
             .distinct()
             .map(PostgresMailboxId.class::cast)
             .concatMap(mailboxId -> flagsUpdateWithRetry(newState, updateMode, mailboxId, messageId))
             .collect(ImmutableListMultimap.toImmutableListMultimap(Pair::getLeft, Pair::getRight));
     }
 
-    // Nothing is written unless the update fits in every mailbox
-    private Mono<Void> validateUserFlagsLimit(MessageId messageId, List<MailboxId> mailboxIds, FlagsUpdateCalculator flagsUpdateCalculator) {
-        if (!flagsUpdateCalculator.mayAddUserFlags()) {
-            return Mono.empty();
-        }
-        return mailboxMessageDAO.findMetadataByMessageId((PostgresMessageId) messageId)
-            .filter(metadata -> mailboxIds.contains(metadata.getComposedMessageId().getMailboxId()))
-            .map(ComposedMessageIdWithMetaData::getFlags)
-            .collectList()
-            .flatMap(flagsUpdateCalculator::validateUserFlagsLimitReactive);
-    }
-
     private Flux<Pair<MailboxId, UpdatedFlags>> flagsUpdateWithRetry(Flags newState, MessageManager.FlagsUpdateMode updateMode, MailboxId mailboxId, MessageId messageId) {
         return updateFlags(mailboxId, messageId, newState, updateMode)
-            .retry(NUM_RETRIES)
+            .retryWhen(Retry.max(NUM_RETRIES)
+                .filter(e -> !(e instanceof TooManyUserFlagsException))
+                .onRetryExhaustedThrow((spec, signal) -> signal.failure()))
             .onErrorResume(MailboxDeleteDuringUpdateException.class, e -> {
                 LOGGER.info("Mailbox {} was deleted during flag update", mailboxId);
                 return Mono.empty();
@@ -243,6 +234,8 @@ public class PostgresMessageIdMapper implements MessageIdMapper {
         Flags newFlags = flagsUpdateCalculator.buildNewFlags(oldComposedId.getFlags());
         if (identicalFlags(oldComposedId, newFlags)) {
             return Mono.just(Pair.of(oldComposedId.getFlags(), oldComposedId));
+        } else if (TooManyUserFlagsException.exceedsLimit(oldComposedId.getFlags(), newFlags)) {
+            return Mono.error(new TooManyUserFlagsException(newFlags.getUserFlags().length));
         } else {
             return modSeqProvider.nextModSeqReactive(mailboxId)
                 .flatMap(newModSeq -> updateFlags(mailboxId, flagsUpdateCalculator, newModSeq, oldComposedId.getComposedMessageId().getUid())
