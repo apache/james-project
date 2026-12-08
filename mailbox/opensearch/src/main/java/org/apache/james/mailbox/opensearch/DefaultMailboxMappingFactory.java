@@ -45,7 +45,7 @@ import com.google.common.collect.ImmutableMap;
 
 public class DefaultMailboxMappingFactory implements MailboxMappingFactory {
     private static final String STANDARD = "standard";
-    private static final String SIMPLE = "simple";
+    public static final String SIMPLE = "simple";
 
     @Override
     public TypeMapping getMappingContent() {
