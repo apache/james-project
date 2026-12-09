@@ -45,33 +45,45 @@ public class SentByMailetTest {
     }
 
     @Test
-    public void matchShouldReturnRecipientsWhenAuthUserAttributeIsPresent() throws Exception {
-        MailAddress recipient = MailAddressFixture.ANY_AT_JAMES;
+    public void matchShouldReturnRecipientWhenMailetAttributeIsPresent() throws Exception {
         FakeMail fakeMail = FakeMail.builder()
             .name("mail")
-            .recipient(recipient)
+            .recipient(MailAddressFixture.ANY_AT_JAMES)
             .attribute(Mail.SENT_BY_MAILET_ATTRIBUTE)
             .build();
 
         Collection<MailAddress> results =  testee.match(fakeMail);
 
-        assertThat(results).containsOnly(recipient);
+        assertThat(results).containsExactly(MailAddressFixture.ANY_AT_JAMES);
     }
 
     @Test
-    public void matchShouldReturnEmptyCollectionWhenAuthUserAttributeIsAbsent() throws Exception {
+    public void matchShouldReturnRecipientsWhenMailetAttributeIsPresent() throws Exception {
+        FakeMail fakeMail = FakeMail.builder()
+            .name("mail")
+            .recipients(MailAddressFixture.ANY_AT_JAMES, MailAddressFixture.ANY_AT_JAMES2)
+            .attribute(Mail.SENT_BY_MAILET_ATTRIBUTE)
+            .build();
+
+        Collection<MailAddress> results =  testee.match(fakeMail);
+
+        assertThat(results).containsExactlyInAnyOrder(MailAddressFixture.ANY_AT_JAMES, MailAddressFixture.ANY_AT_JAMES2);
+    }
+
+    @Test
+    public void matchShouldReturnEmptyCollectionWhenMailetAttributeIsAbsent() throws Exception {
         FakeMail fakeMail = FakeMail.builder()
             .name("mail")
             .recipients(MailAddressFixture.ANY_AT_JAMES)
             .build();
 
-        Collection<MailAddress> results =  testee.match(fakeMail);
+        Collection<MailAddress> results = testee.match(fakeMail);
 
         assertThat(results).isEmpty();
     }
 
     @Test
-    public void matchShouldReturnEmptyCollectionWhenAuthUserAttributeIsAbsentAndThereIsNoRecipient() throws Exception {
+    public void matchShouldReturnEmptyCollectionWhenMailetAttributeIsAbsentAndThereIsNoRecipient() throws Exception {
         FakeMail fakeMail = FakeMail.builder()
             .name("mail")
             .recipients()
@@ -83,7 +95,7 @@ public class SentByMailetTest {
     }
 
     @Test
-    public void matchShouldReturnEmptyCollectionWhenAuthUserAttributeIsPresentAndThereIsNoRecipient() throws Exception {
+    public void matchShouldReturnEmptyCollectionWhenMailetAttributeIsPresentAndThereIsNoRecipient() throws Exception {
         FakeMail fakeMail = FakeMail.builder()
             .name("mail")
             .recipients()

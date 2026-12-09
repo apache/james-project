@@ -101,6 +101,8 @@ endif::[]
 
 include::partial$SentByMailet.adoc[]
 
+include::partial$SentByWebAdmin.adoc[]
+
 include::partial$SizeGreaterThan.adoc[]
 
 include::partial$SMTPAuthSuccessful.adoc[]

@@ -1,0 +1,9 @@
+=== SentByWebAdmin
+
+This matcher matches email sent via the `mail-transfer-service` endpoint of the WebAdmin API.
+
+....
+<mailet match="SentByWebAdmin" class="<any-class>"/>
+....
+
+This matcher allows you, for instance, to handle these emails like the SMTP connection was authenticated.
