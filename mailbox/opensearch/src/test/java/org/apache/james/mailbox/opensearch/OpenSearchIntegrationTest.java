@@ -24,6 +24,9 @@ import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.awaitility.Durations.ONE_HUNDRED_MILLISECONDS;
 
 import java.io.IOException;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.time.Instant;
@@ -541,6 +544,100 @@ class OpenSearchIntegrationTest extends AbstractMessageSearchIndexTest {
 
         assertThat(Flux.from(messageManager.search(SearchQuery.of(SearchQuery.address(SearchQuery.AddressType.To, "other")), session)).toStream())
             .containsOnly(messageId2.getUid());
+    }
+
+    @Test
+    void addressShouldNotMatchALongerAddressEndingWithTheValue() throws Exception {
+        MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);
+        MailboxSession session = MailboxSessionUtil.create(USERNAME);
+        MessageManager messageManager = storeMailboxManager.getMailbox(mailboxPath, session);
+
+        messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", "joann@x.com"))
+                    .build()),
+            session);
+        ComposedMessageId annMessageId = messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", "ann@x.com"))
+                    .build()),
+            session).getId();
+
+        awaitForOpenSearch(QueryBuilders.matchAll().build().toQuery(), 15);
+
+        assertThat(Flux.from(messageManager.search(SearchQuery.of(SearchQuery.address(SearchQuery.AddressType.From, "ann@x.com")), session)).toStream())
+            .containsOnly(annMessageId.getUid());
+    }
+
+    @Test
+    void addressShouldNotMatchAWordStartingWithASingleWordValue() throws Exception {
+        MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);
+        MailboxSession session = MailboxSessionUtil.create(USERNAME);
+        MessageManager messageManager = storeMailboxManager.getMailbox(mailboxPath, session);
+
+        messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", "user@linacorp.tld"))
+                    .build()),
+            session);
+
+        awaitForOpenSearch(QueryBuilders.matchAll().build().toQuery(), 14);
+
+        assertThat(Flux.from(messageManager.search(SearchQuery.of(SearchQuery.address(SearchQuery.AddressType.From, "lina")), session)).toStream())
+            .isEmpty();
+    }
+
+    @Test
+    void addressSearchShouldWorkWhenExpensiveQueriesAreNotAllowed() throws Exception {
+        MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);
+        MailboxSession session = MailboxSessionUtil.create(USERNAME);
+        MessageManager messageManager = storeMailboxManager.getMailbox(mailboxPath, session);
+
+        ComposedMessageId messageId = messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", "bob@mail2.domain.tld"))
+                    .build()),
+            session).getId();
+
+        awaitForOpenSearch(QueryBuilders.matchAll().build().toQuery(), 14);
+
+        allowExpensiveQueries(false);
+        try {
+            assertThat(searchFrom(messageManager, session, "bob@mail2.domain.tld")).containsOnly(messageId.getUid());
+            assertThat(searchFrom(messageManager, session, "bob@mail2.dom")).containsOnly(messageId.getUid());
+            assertThat(searchFrom(messageManager, session, "mail2.domain")).containsOnly(messageId.getUid());
+            assertThat(searchFrom(messageManager, session, "domain")).containsOnly(messageId.getUid());
+        } finally {
+            allowExpensiveQueries(null);
+        }
+    }
+
+    private List<MessageUid> searchFrom(MessageManager messageManager, MailboxSession session, String value) throws Exception {
+        return Flux.from(messageManager.search(SearchQuery.of(SearchQuery.address(SearchQuery.AddressType.From, value)), session))
+            .collectList()
+            .block();
+    }
+
+    private void allowExpensiveQueries(Boolean allowed) throws Exception {
+        HttpResponse<String> response = HttpClient.newHttpClient().send(
+            HttpRequest.newBuilder(openSearch.getDockerOpenSearch().getUrl().toURI().resolve("/_cluster/settings"))
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString("{\"persistent\":{\"search.allow_expensive_queries\":" + allowed + "}}"))
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
     }
 
     @Test
