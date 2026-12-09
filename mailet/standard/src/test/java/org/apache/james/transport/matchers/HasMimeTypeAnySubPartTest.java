@@ -27,6 +27,7 @@ import static org.mockito.Mockito.when;
 import jakarta.mail.internet.MimeMessage;
 
 import org.apache.james.core.builder.MimeMessageBuilder;
+import org.apache.james.util.MimeMessageUtil;
 import org.apache.mailet.Mail;
 import org.apache.mailet.base.test.FakeMail;
 import org.apache.mailet.base.test.FakeMatcherConfig;
@@ -168,6 +169,41 @@ class HasMimeTypeAnySubPartTest {
 
         MimeMessage message = mock(MimeMessage.class);
         when(message.getHeader(CONTENT_TYPE)).thenReturn(new String[] {"text/html; charset="});
+
+        Mail mail = FakeMail.builder()
+            .name("mail")
+            .mimeMessage(message)
+            .sender(FROM)
+            .recipient(RECIPIENT)
+            .build();
+
+        assertThat(matcher.match(mail)).containsExactlyElementsOf(mail.getRecipients());
+    }
+
+    @Test
+    void matchShouldReadASubPartContentTypeWithAWhitespaceOnlyFold() throws Exception {
+        matcher.init(FakeMatcherConfig.builder()
+            .matcherName("HasMimeType")
+            .condition("application/zip")
+            .build());
+
+        // RFC 5322 4.2: obs-FWS allows a folded line that holds only whitespace
+        MimeMessage message = MimeMessageUtil.mimeMessageFromString(String.join("\r\n",
+            "Content-Type: multipart/mixed; boundary=\"boundary\"",
+            "",
+            "--boundary",
+            "Content-Type: text/plain",
+            "",
+            "simple text",
+            "--boundary",
+            "Content-Type: application/zip;",
+            " ",
+            " name=\"zip_file.zip\"",
+            "Content-Disposition: attachment",
+            "",
+            "content",
+            "--boundary--",
+            ""));
 
         Mail mail = FakeMail.builder()
             .name("mail")

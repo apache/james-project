@@ -40,6 +40,7 @@ import org.apache.james.mime4j.dom.address.Mailbox;
 import org.apache.james.mime4j.field.DateTimeFieldLenientImpl;
 import org.apache.james.mime4j.field.address.LenientAddressParser;
 import org.apache.james.mime4j.stream.RawField;
+import org.apache.james.mime4j.util.MimeUtil;
 import org.apache.james.util.DurationParser;
 import org.apache.james.util.OptionalUtils;
 import org.slf4j.Logger;
@@ -174,14 +175,14 @@ public interface ContentMatcher {
         Duration duration = DurationParser.parse(valueToMatch);
         Instant horizon = Clock.systemUTC().instant().minus(duration);
         return contents
-            .map(dateField -> DateTimeFieldLenientImpl.PARSER.parse(new RawField("Date", dateField), DecodeMonitor.SILENT).getDate().toInstant())
+            .map(dateField -> DateTimeFieldLenientImpl.PARSER.parse(new RawField("Date", MimeUtil.unfold(dateField)), DecodeMonitor.SILENT).getDate().toInstant())
             .anyMatch(date -> date.isBefore(horizon));
     };
     ContentMatcher IS_NEWER_THAN_MATCHER = (contents, valueToMatch) -> {
         Duration duration = DurationParser.parse(valueToMatch);
         Instant horizon = Clock.systemUTC().instant().minus(duration);
         return contents
-            .map(dateField -> DateTimeFieldLenientImpl.PARSER.parse(new RawField("Date", dateField), DecodeMonitor.SILENT).getDate().toInstant())
+            .map(dateField -> DateTimeFieldLenientImpl.PARSER.parse(new RawField("Date", MimeUtil.unfold(dateField)), DecodeMonitor.SILENT).getDate().toInstant())
             .anyMatch(date -> date.isAfter(horizon));
     };
     ContentMatcher FLAG_IS_SET_MATCHER = (contents, valueToMatch) -> {

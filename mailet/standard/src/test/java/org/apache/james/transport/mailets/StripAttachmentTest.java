@@ -1427,4 +1427,44 @@ class StripAttachmentTest {
 
         assertThat(mailet.getFilename(part)).isNotEqualTo("Content-Type");
     }
+
+    @Test
+    void getFilenameShouldReadAContentDispositionWithAWhitespaceOnlyFold() throws Exception {
+        StripAttachment mailet = new StripAttachment();
+        mailet.init(FakeMailetConfig.builder()
+            .mailetName("Test")
+            .setProperty("pattern", ".*\\.exe")
+            .build());
+        // RFC 5322 4.2: obs-FWS allows a folded line that holds only whitespace
+        MimeBodyPart part = new MimeBodyPart(new ByteArrayInputStream(String.join("\r\n",
+                "Content-Type: application/octet-stream",
+                "Content-Disposition: attachment;",
+                " ",
+                " filename=\"virus.exe\"",
+                "",
+                "content",
+                "")
+            .getBytes(StandardCharsets.US_ASCII)));
+
+        assertThat(mailet.getFilename(part)).isEqualTo("virus.exe");
+    }
+
+    @Test
+    void getFilenameShouldReadAContentTypeWithAWhitespaceOnlyFold() throws Exception {
+        StripAttachment mailet = new StripAttachment();
+        mailet.init(FakeMailetConfig.builder()
+            .mailetName("Test")
+            .setProperty("pattern", ".*\\.exe")
+            .build());
+        MimeBodyPart part = new MimeBodyPart(new ByteArrayInputStream(String.join("\r\n",
+                "Content-Type: application/octet-stream;",
+                " ",
+                " name=\"virus.exe\"",
+                "",
+                "content",
+                "")
+            .getBytes(StandardCharsets.US_ASCII)));
+
+        assertThat(mailet.getFilename(part)).isEqualTo("virus.exe");
+    }
 }

@@ -32,6 +32,7 @@ import org.apache.james.core.MailAddress;
 import org.apache.james.mime4j.codec.DecodeMonitor;
 import org.apache.james.mime4j.field.ContentTypeFieldLenientImpl;
 import org.apache.james.mime4j.stream.RawField;
+import org.apache.james.mime4j.util.MimeUtil;
 import org.apache.james.util.StreamUtils;
 import org.apache.mailet.Mail;
 import org.apache.mailet.base.GenericMatcher;
@@ -74,7 +75,7 @@ public class HasMimeType extends GenericMatcher {
     private Stream<String> getMimeType(String rawValue) {
         try {
             return Stream.of(ContentTypeFieldLenientImpl.PARSER
-                .parse(new RawField(CONTENT_TYPE, rawValue),
+                .parse(new RawField(CONTENT_TYPE, MimeUtil.unfold(rawValue)),
                     DecodeMonitor.SILENT)
                 .getMimeType());
         } catch (Exception e) {

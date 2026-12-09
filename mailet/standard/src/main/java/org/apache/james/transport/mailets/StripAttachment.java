@@ -59,6 +59,7 @@ import org.apache.james.mime4j.dom.field.ContentDispositionField;
 import org.apache.james.mime4j.field.ContentDispositionFieldLenientImpl;
 import org.apache.james.mime4j.field.ContentTypeFieldLenientImpl;
 import org.apache.james.mime4j.stream.RawField;
+import org.apache.james.mime4j.util.MimeUtil;
 import org.apache.mailet.Attribute;
 import org.apache.mailet.AttributeName;
 import org.apache.mailet.AttributeUtils;
@@ -509,12 +510,12 @@ public class StripAttachment extends GenericMailet {
         try {
             String fileName = Optional.ofNullable(bodyPart.getHeader("Content-Disposition"))
                 .map(h -> h[0])
-                .map(h -> new RawField("Content-Disposition", h))
+                .map(h -> new RawField("Content-Disposition", MimeUtil.unfold(h)))
                 .map(h -> ContentDispositionFieldLenientImpl.PARSER.parse(h, DecodeMonitor.SILENT))
                 .map(ContentDispositionField::getFilename)
                 .or(Throwing.supplier(() -> Optional.ofNullable(bodyPart.getHeader("Content-Type"))
                     .map(h -> h[0])
-                    .map(h -> new RawField("Content-Type", h))
+                    .map(h -> new RawField("Content-Type", MimeUtil.unfold(h)))
                     .map(h -> ContentTypeFieldLenientImpl.PARSER.parse(h, DecodeMonitor.SILENT))
                     .map(field -> field.getParameter("name"))).sneakyThrow())
                 .orElse(null);
