@@ -35,6 +35,10 @@ updates:
       - dependency-name: "io.lettuce*"
       - dependency-name: "org.scala-lang*"
       - dependency-name: "org.springframework*"
+      # HttpCore 5 follows the version HttpClient 5 is built against (its httpcore.version): it is
+      # upgraded with HttpClient 5, never on its own, so that httpcore5 and httpcore5-h2 stay aligned.
+      - dependency-name: "org.apache.httpcomponents.core5*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       jackson:
         patterns:
@@ -56,6 +60,9 @@ updates:
       artemis:
         patterns:
           - "org.apache.artemis*"
+      httpcore5:
+        patterns:
+          - "org.apache.httpcomponents.core5*"
       angus-mail:
         patterns:
           - "org.eclipse.angus*"
