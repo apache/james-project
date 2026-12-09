@@ -409,4 +409,49 @@ class AutomaticallySentMailDetectorImplTest {
 
         assertThat(new AutomaticallySentMailDetectorImpl().isMdnSentAutomatically(fakeMail)).isTrue();
     }
+
+    @Test
+    void isMdnSentAutomaticallyShouldDetectMdnWhenContentTypeHasAWhitespaceOnlyFold() throws Exception {
+        // RFC 5322 4.2: obs-FWS allows a folded line that holds only whitespace
+        MimeMessage message = MimeMessageUtil.mimeMessageFromString(Joiner.on("\r\n").join(
+            "Content-Type: multipart/report;",
+            " ",
+            " report-type=disposition-notification; boundary=\"boundary\"",
+            "",
+            "--boundary",
+            "Content-Type: message/disposition-notification",
+            "",
+            "Final-Recipient: rfc822;any@any.com",
+            "Disposition: automatic-action/MDN-sent-automatically; displayed",
+            "",
+            "--boundary--",
+            ""));
+
+        FakeMail fakeMail = FakeMail.builder()
+            .name("mail")
+            .sender(MailAddressFixture.ANY_AT_JAMES)
+            .mimeMessage(message)
+            .build();
+
+        assertThat(new AutomaticallySentMailDetectorImpl().isMdnSentAutomatically(fakeMail)).isTrue();
+    }
+
+    @Test
+    void isAutomaticallySentShouldNotThrowWhenContentTypeHasAWhitespaceOnlyFold() throws Exception {
+        MimeMessage message = MimeMessageUtil.mimeMessageFromString(Joiner.on("\r\n").join(
+            "Content-Type: text/plain;",
+            " ",
+            " charset=UTF-8",
+            "",
+            "Hello",
+            ""));
+
+        FakeMail fakeMail = FakeMail.builder()
+            .name("mail")
+            .sender(MailAddressFixture.ANY_AT_JAMES)
+            .mimeMessage(message)
+            .build();
+
+        assertThat(new AutomaticallySentMailDetectorImpl().isAutomaticallySent(fakeMail)).isFalse();
+    }
 }
