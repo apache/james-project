@@ -60,6 +60,8 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.Collection;
 import java.util.Locale;
 import java.util.Optional;
@@ -1178,6 +1180,58 @@ class JMAPFilteringTest {
             .isEqualTo(RECIPIENT_1_MAILBOX_1_ATTRIBUTE);
         assertThat(newMail.getAttribute(RECIPIENT_1_USERNAME_ATTRIBUTE_NAME))
             .isEmpty();
+    }
+
+    @Test
+    void shouldSupportSentDateAndIsOlderThanWhenDateHasAWhitespaceOnlyFold(JMAPFilteringTestSystem testSystem) throws Exception {
+        Mono.from(testSystem.getFilteringManagement().defineRulesForUser(RECIPIENT_1_USERNAME,
+            Optional.empty(),
+            Rule.builder()
+                .id(Rule.Id.of("1"))
+                .name("rule 1")
+                .conditionGroup(Rule.Condition.of(SENT_DATE, IS_OLDER_THAN, "7d"))
+                .action(Rule.Action.of(Rule.Action.AppendInMailboxes.withMailboxIds(testSystem.getRecipient1MailboxId().serialize())))
+                .build())).block();
+
+        FakeMail oldMail = testSystem.asMail(mimeMessageBuilder()
+            .addHeader(FROM.asString(), USER_2_ADDRESS)
+            .addHeader(SUBJECT.asString(), "abcdef")
+            .addHeader("Date", dateWithAWhitespaceOnlyFold(Duration.ofDays(10))));
+
+        testSystem.getJmapFiltering().service(oldMail);
+
+        assertThatAttribute(oldMail.getAttribute(RECIPIENT_1_USERNAME_ATTRIBUTE_NAME))
+            .isEqualTo(RECIPIENT_1_MAILBOX_1_ATTRIBUTE);
+    }
+
+    @Test
+    void shouldSupportSentDateAndIsNewerThanWhenDateHasAWhitespaceOnlyFold(JMAPFilteringTestSystem testSystem) throws Exception {
+        Mono.from(testSystem.getFilteringManagement().defineRulesForUser(RECIPIENT_1_USERNAME,
+            Optional.empty(),
+            Rule.builder()
+                .id(Rule.Id.of("1"))
+                .name("rule 1")
+                .conditionGroup(Rule.Condition.of(SENT_DATE, IS_NEWER_THAN, "7d"))
+                .action(Rule.Action.of(Rule.Action.AppendInMailboxes.withMailboxIds(testSystem.getRecipient1MailboxId().serialize())))
+                .build())).block();
+
+        FakeMail newMail = testSystem.asMail(mimeMessageBuilder()
+            .addHeader(FROM.asString(), USER_2_ADDRESS)
+            .addHeader(SUBJECT.asString(), "abcdef")
+            .addHeader("Date", dateWithAWhitespaceOnlyFold(Duration.ofDays(5))));
+
+        testSystem.getJmapFiltering().service(newMail);
+
+        assertThatAttribute(newMail.getAttribute(RECIPIENT_1_USERNAME_ATTRIBUTE_NAME))
+            .isEqualTo(RECIPIENT_1_MAILBOX_1_ATTRIBUTE);
+    }
+
+    // RFC 5322 4.2: obs-FWS allows a folded line that holds only whitespace
+    private static String dateWithAWhitespaceOnlyFold(Duration age) {
+        return DateTimeFormatter.RFC_1123_DATE_TIME
+            .withZone(ZoneOffset.UTC)
+            .format(Clock.systemUTC().instant().minus(age))
+            .replaceFirst(", ", ",\r\n \r\n ");
     }
 
     @Test

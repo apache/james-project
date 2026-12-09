@@ -29,10 +29,14 @@ import org.apache.james.mime4j.codec.DecodeMonitor;
 import org.apache.james.mime4j.dom.field.ContentTypeField;
 import org.apache.james.mime4j.field.ContentTypeFieldLenientImpl;
 import org.apache.james.mime4j.stream.RawField;
+import org.apache.james.mime4j.util.MimeUtil;
 import org.apache.mailet.Mail;
 import org.apache.mailet.base.AutomaticallySentMailDetector;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class AutomaticallySentMailDetectorImpl implements AutomaticallySentMailDetector {
+    private static final Logger LOGGER = LoggerFactory.getLogger(AutomaticallySentMailDetectorImpl.class);
 
     private static final String[] MAILING_LIST_HEADERS = new String[] {
             "List-Help",
@@ -94,9 +98,20 @@ public class AutomaticallySentMailDetectorImpl implements AutomaticallySentMailD
     @Override
     public boolean isMdnSentAutomatically(Mail mail) throws MessagingException {
         return Optional.ofNullable(mail.getMessage().getContentType())
-            .map(field -> ContentTypeFieldLenientImpl.PARSER.parse(new RawField("Content-Type", field), DecodeMonitor.SILENT))
-            .map(ContentTypeField::getMimeType)
+            .flatMap(this::mimeType)
             .stream()
             .anyMatch("multipart/report"::equals);
+    }
+
+    private Optional<String> mimeType(String contentType) {
+        try {
+            // Jakarta Mail keeps the folds of the header value
+            RawField field = new RawField("Content-Type", MimeUtil.unfold(contentType));
+            return Optional.ofNullable(ContentTypeFieldLenientImpl.PARSER.parse(field, DecodeMonitor.SILENT))
+                .map(ContentTypeField::getMimeType);
+        } catch (IllegalArgumentException e) {
+            LOGGER.warn("Unparsable Content-Type, the mail is not considered as an MDN", e);
+            return Optional.empty();
+        }
     }
 }

@@ -33,6 +33,7 @@ import jakarta.mail.Part;
 import org.apache.james.core.MailAddress;
 import org.apache.james.javax.MultipartUtil;
 import org.apache.james.mime4j.field.Fields;
+import org.apache.james.mime4j.util.MimeUtil;
 import org.apache.james.util.StreamUtils;
 import org.apache.mailet.Mail;
 import org.apache.mailet.MailetException;
@@ -108,7 +109,7 @@ public class HasMimeTypeAnySubPart extends GenericMatcher {
 
     private Stream<String> getMimeType(String rawValue) {
         try {
-            return Stream.of(Fields.contentType(rawValue).getMimeType());
+            return Stream.of(Fields.contentType(MimeUtil.unfold(rawValue)).getMimeType());
         } catch (Exception e) {
             LOGGER.warn("Error while parsing message's mimeType {}", rawValue, e);
             return Stream.empty();
