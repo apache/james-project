@@ -45,6 +45,8 @@ import org.opensearch.client.opensearch._types.FieldValue;
 import org.opensearch.client.opensearch._types.query_dsl.BoolQuery;
 import org.opensearch.client.opensearch._types.query_dsl.ChildScoreMode;
 import org.opensearch.client.opensearch._types.query_dsl.MatchAllQuery;
+import org.opensearch.client.opensearch._types.query_dsl.MatchPhrasePrefixQuery;
+import org.opensearch.client.opensearch._types.query_dsl.MatchPhraseQuery;
 import org.opensearch.client.opensearch._types.query_dsl.MatchQuery;
 import org.opensearch.client.opensearch._types.query_dsl.NestedQuery;
 import org.opensearch.client.opensearch._types.query_dsl.Operator;
@@ -54,7 +56,6 @@ import org.opensearch.client.opensearch._types.query_dsl.SimpleQueryStringQuery;
 import org.opensearch.client.opensearch._types.query_dsl.TermQuery;
 import org.opensearch.client.opensearch._types.query_dsl.TermsQuery;
 import org.opensearch.client.opensearch._types.query_dsl.TermsQueryField;
-import org.opensearch.client.opensearch._types.query_dsl.WildcardQuery;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.CharMatcher;
@@ -683,12 +684,7 @@ public class DefaultCriterionConverter implements CriterionConverter {
                 .operator(Operator.And)
                 .build()
                 .toQuery())
-            .should(new MatchQuery.Builder()
-                .field(getFieldNameFromHeaderName(headerName) + "." + JsonMessageConstants.EMailer.ADDRESS)
-                .query(new FieldValue.Builder().stringValue(value).build())
-                .operator(Operator.And)
-                .build()
-                .toQuery())
+            .should(addressWordsQuery(getFieldNameFromHeaderName(headerName) + "." + JsonMessageConstants.EMailer.ADDRESS, value))
             .should(new MatchQuery.Builder()
                 .field(getFieldNameFromHeaderName(headerName) + "." + JsonMessageConstants.EMailer.DOMAIN)
                 .query(new FieldValue.Builder().stringValue(value).build())
@@ -696,20 +692,33 @@ public class DefaultCriterionConverter implements CriterionConverter {
                 .operator(Operator.And)
                 .build()
                 .toQuery())
-            .should(new WildcardQuery.Builder()
+            .should(new MatchQuery.Builder()
                 .field(getFieldNameFromHeaderName(headerName) + "." + JsonMessageConstants.EMailer.ADDRESS + "." + RAW)
-                .value("*" + escapeWildcard(value) + "*")
-                .caseInsensitive(true)
+                .query(new FieldValue.Builder().stringValue(value).build())
                 .build()
                 .toQuery())
             .build()
             .toQuery();
     }
 
-    private String escapeWildcard(String value) {
-        return value.replace("\\", "\\\\")
-            .replace("*", "\\*")
-            .replace("?", "\\?");
+    // The words of the value must follow each other in the address. When the value holds a separator, its last word
+    // may be the start of a word, so "bob@domain" finds "bob@domain.local". A single word must be whole, so "lina"
+    // does not find every "@linacorp.tld" address.
+    private Query addressWordsQuery(String field, String value) {
+        if (CharMatcher.javaLetterOrDigit().matchesAllOf(value)) {
+            return new MatchPhraseQuery.Builder()
+                .field(field)
+                .query(value)
+                .analyzer(STANDARD)
+                .build()
+                .toQuery();
+        }
+        return new MatchPhrasePrefixQuery.Builder()
+            .field(field)
+            .query(value)
+            .analyzer(STANDARD)
+            .build()
+            .toQuery();
     }
 
     protected String getFieldNameFromHeaderName(String headerName) {
