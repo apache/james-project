@@ -41,6 +41,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
 import jakarta.mail.Flags;
@@ -765,10 +766,20 @@ public class StoreMessageManager implements MessageManager {
                 MessageMapper messageMapper = mapperFactory.getMessageMapper(mailboxSession);
                 FlagsUpdateCalculator calculator = new FlagsUpdateCalculator(flags, flagsUpdateMode);
 
+                // A range can be rejected (eg too many user flags) after earlier ranges were written: the update stops there,
+                // the event is still dispatched for the ranges already written, then the error is propagated
+                AtomicReference<Throwable> failure = new AtomicReference<>();
                 return Flux.fromIterable(sets)
                     .concatMap(set -> messageMapper.executeReactive(messageMapper.updateFlagsReactive(getMailboxEntity(), calculator, set)))
+                    .onErrorResume(e -> {
+                        failure.set(e);
+                        return Mono.empty();
+                    })
                     .collectList()
                     .flatMap(allUpdatedFlagsPerRange -> {
+                        if (failure.get() != null && allUpdatedFlagsPerRange.isEmpty()) {
+                            return Mono.error(failure.get());
+                        }
                         // Ranges supplied by the client may overlap (eg. STORE 1:5,3:7), in which case the same
                         // UID is updated several times. Deduplicate by UID (keeping the first, meaningful update)
                         // so that neither the dispatched event nor the returned map contain conflicting entries.
@@ -787,9 +798,11 @@ public class StoreMessageManager implements MessageManager {
                                     .updatedFlags(allUpdatedFlags)
                                     .build(),
                                 new MailboxIdRegistrationKey(mailbox.getMailboxId()))
-                            .thenReturn(allUpdatedFlags.stream().collect(ImmutableMap.toImmutableMap(
-                                UpdatedFlags::getUid,
-                                UpdatedFlags::getNewFlags)));
+                            .then(Mono.defer(() -> Optional.ofNullable(failure.get())
+                                .map(Mono::<Map<MessageUid, Flags>>error)
+                                .orElseGet(() -> Mono.just(allUpdatedFlags.stream().collect(ImmutableMap.toImmutableMap(
+                                    UpdatedFlags::getUid,
+                                    UpdatedFlags::getNewFlags))))));
                     });
             });
     }
