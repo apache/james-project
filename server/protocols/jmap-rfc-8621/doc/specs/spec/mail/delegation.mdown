@@ -110,11 +110,14 @@ When the delegatee connected user sends an email from a delegator account whose 
 
 `MDN/send` builds the read receipt itself: it adds the `Sender` header field naming the delegatee.
 
+Vacation replies are sent as the delegator, with no `Sender` header field: `VacationResponse/set` rejects the updates
+of such a delegatee with the *SetError* type `forbidden`.
+
 The `From` header field still names the delegator. Recipients thus see the email as sent by the delegatee on behalf
 of the delegator.
 
 James stores the restriction as a server-managed, read-only annotation of the delegator INBOX: it cannot be lifted over
-IMAP `SETMETADATA`, and renaming INBOX moves it to the new INBOX.
+IMAP `SETMETADATA`, and renaming INBOX, even into a mailbox of another user, leaves it on the new INBOX.
 
 ### DelegatedAccount/set
 This method allows the user to delete his **DelegatedAccount** objects.

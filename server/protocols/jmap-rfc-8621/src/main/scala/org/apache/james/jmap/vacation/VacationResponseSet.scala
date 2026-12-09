@@ -22,7 +22,7 @@ package org.apache.james.jmap.vacation
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
-import org.apache.james.jmap.core.SetError.{SetErrorDescription, SetErrorType, invalidArgumentValue, serverFailValue}
+import org.apache.james.jmap.core.SetError.{SetErrorDescription, SetErrorType, forbiddenValue, invalidArgumentValue, serverFailValue}
 import org.apache.james.jmap.core.{AccountId, UuidState}
 import org.apache.james.jmap.method.{SetRequest, WithAccountId}
 import org.apache.james.util.ValuePatch
@@ -111,6 +111,7 @@ case class VacationResponseSetResponse(accountId: AccountId,
 object VacationResponseSetError {
   def invalidArgument(description: Option[SetErrorDescription]) = VacationResponseSetError(invalidArgumentValue, description)
   def serverFail(description: Option[SetErrorDescription]) = VacationResponseSetError(serverFailValue, description)
+  def forbidden(description: Option[SetErrorDescription]) = VacationResponseSetError(forbiddenValue, description)
 }
 
 case class VacationResponseUpdateResponse(value: JsObject)

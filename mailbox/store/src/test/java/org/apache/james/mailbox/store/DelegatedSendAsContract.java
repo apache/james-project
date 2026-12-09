@@ -107,6 +107,21 @@ public interface DelegatedSendAsContract {
     }
 
     @Test
+    default void renamingTheInboxIntoAMailboxSharedByAnotherUserShouldKeepTheRestriction() throws Exception {
+        createInbox();
+        testee().setSendAs(DELEGATOR, DELEGATEE, false).block();
+        MailboxSession delegateeSession = mailboxManager().createSystemSession(DELEGATEE);
+        MailboxPath shared = MailboxPath.forUser(DELEGATEE, "shared");
+        mailboxManager().createMailbox(shared, delegateeSession);
+        mailboxManager().applyRightsCommand(shared, MailboxACL.command().forUser(DELEGATOR)
+            .rights(MailboxACL.Rfc4314Rights.fromSerializedRfc4314Rights("lrk")).asAddition(), delegateeSession);
+
+        mailboxManager().renameMailbox(INBOX, MailboxPath.forUser(DELEGATEE, "shared.inbox"), session());
+
+        assertThat(canSendAs(DELEGATEE)).isFalse();
+    }
+
+    @Test
     default void renamingTheInboxShouldKeepOtherAnnotationsOnTheRenamedMailbox() throws Exception {
         createInbox();
         MailboxAnnotation comment = MailboxAnnotation.newInstance(new MailboxAnnotationKey("/private/comment"), "any");

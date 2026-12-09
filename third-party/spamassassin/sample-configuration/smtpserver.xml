@@ -107,6 +107,8 @@
         <smtpGreeting>Apache JAMES awesome SMTP Server</smtpGreeting>
         <handlerchain>
             <handler class="org.apache.james.smtpserver.fastfail.ValidRcptHandler"/>
+            <!-- Discloses a delegatee restricted to sending on behalf of the delegator in the Sender header field -->
+            <handler class="org.apache.james.smtpserver.DelegatedSenderHook"/>
             <handler class="org.apache.james.smtpserver.CoreCmdHandlerLoader"/>
             <handler class="org.apache.james.spamassassin.SpamAssassinHandler"/>
         </handlerchain>
@@ -157,6 +159,8 @@
         <smtpGreeting>Apache JAMES awesome SMTP Server</smtpGreeting>
         <handlerchain>
             <handler class="org.apache.james.smtpserver.fastfail.ValidRcptHandler"/>
+            <!-- Discloses a delegatee restricted to sending on behalf of the delegator in the Sender header field -->
+            <handler class="org.apache.james.smtpserver.DelegatedSenderHook"/>
             <handler class="org.apache.james.smtpserver.CoreCmdHandlerLoader"/>
             <handler class="org.apache.james.spamassassin.SpamAssassinHandler"/>
         </handlerchain>

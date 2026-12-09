@@ -35,12 +35,14 @@ import org.apache.james.jmap.json.VacationSerializer
 import org.apache.james.jmap.method.VacationResponseSetMethod.VACATION_RESPONSE_PATCH_OBJECT_KEY
 import org.apache.james.jmap.routes.SessionSupplier
 import org.apache.james.jmap.vacation.{VacationResponseSetError, VacationResponseSetRequest, VacationResponseSetResponse, VacationResponseUpdateResponse}
-import org.apache.james.mailbox.MailboxSession
+import org.apache.james.mailbox.{DelegatedSendAs, MailboxSession}
 import org.apache.james.metrics.api.MetricFactory
 import org.apache.james.vacation.api.{VacationPatch, VacationService, AccountId => VacationAccountId}
 import org.slf4j.LoggerFactory
 import play.api.libs.json.JsObject
 import reactor.core.scala.publisher.{SFlux, SMono}
+
+import scala.jdk.OptionConverters._
 
 object VacationResponseUpdateResults {
   def empty(): VacationResponseUpdateResults = VacationResponseUpdateResults(Map(), Map())
@@ -61,12 +63,16 @@ case object VacationResponseUpdateSuccess extends VacationResponseUpdateResult {
 
   override def notUpdated: Map[String, VacationResponseSetError] = Map()
 }
+case class RestrictedDelegateeException() extends RuntimeException("A delegatee restricted to sending on behalf of the delegator can not write its vacation response")
+
 case class VacationResponseUpdateFailure(id: String, exception: Throwable) extends VacationResponseUpdateResult {
   override def updated: Map[String, VacationResponseUpdateResponse] = Map()
 
   override def notUpdated: Map[String, VacationResponseSetError] = Map(id -> asSetError(exception))
 
   def asSetError(exception: Throwable): VacationResponseSetError = exception match {
+      case e: RestrictedDelegateeException =>
+        VacationResponseSetError.forbidden(Some(SetErrorDescription(e.getMessage)))
       case e: IllegalArgumentException =>
         VacationResponseSetMethod.LOGGER.info("Illegal argument in vacation update", e)
         VacationResponseSetError.invalidArgument(Some(SetErrorDescription(e.getMessage)))
@@ -83,6 +89,7 @@ object VacationResponseSetMethod {
 
 class VacationResponseSetMethod @Inject()(@Named(InjectionKeys.JMAP) eventBus: EventBus,
                                           vacationService: VacationService,
+                                          delegatedSendAs: DelegatedSendAs,
                                           val configuration: JmapRfc8621Configuration,
                                           val metricFactory: MetricFactory,
                                           val sessionSupplier: SessionSupplier,
@@ -120,12 +127,26 @@ class VacationResponseSetMethod @Inject()(@Named(InjectionKeys.JMAP) eventBus: E
           patch.asVacationPatch
             .fold(
               e => SMono.just(VacationResponseUpdateFailure(id, e)),
-              validatedPatch => update(validatedPatch, mailboxSession))
+              validatedPatch => restrictedToSendingOnBehalf(mailboxSession)
+                .flatMap(restricted => if (restricted) {
+                  SMono.just(VacationResponseUpdateFailure(id, RestrictedDelegateeException()))
+                } else {
+                  update(validatedPatch, mailboxSession)
+                }))
         case (id, Left(e)) => SMono.just(VacationResponseUpdateFailure(id, e))
       }))
       .flatMap[VacationResponseUpdateResult](updateResultMono => updateResultMono)
       .map(updateResult => updateResult.asVacationResponseUpdateResults)
       .reduce[VacationResponseUpdateResults](VacationResponseUpdateResults.empty())(VacationResponseUpdateResults.merge)
+
+  // Vacation replies are sent as the delegator, with no Sender field: a delegatee restricted to sending on behalf of
+  // the delegator would otherwise send mails of its own wording that do not disclose it
+  private def restrictedToSendingOnBehalf(mailboxSession: MailboxSession): SMono[Boolean] =
+    mailboxSession.getLoggedInUser.toScala.filter(loggedInUser => !loggedInUser.equals(mailboxSession.getUser)) match {
+      case None => SMono.just(false)
+      case Some(delegatee) => SMono(delegatedSendAs.canSendAs(mailboxSession.getUser, delegatee))
+        .map(canSendAs => !Boolean.unbox(canSendAs))
+    }
 
   private def update(validatedPatch: VacationPatch, mailboxSession: MailboxSession): SMono[VacationResponseUpdateResult] =
     SMono.fromPublisher(

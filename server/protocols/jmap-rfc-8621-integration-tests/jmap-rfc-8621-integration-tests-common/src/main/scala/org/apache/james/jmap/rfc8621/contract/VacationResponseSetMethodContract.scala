@@ -123,6 +123,52 @@ trait VacationResponseSetMethodContract {
   }
 
   @Test
+  def updateShouldBeForbiddenForADelegateeRestrictedToSendingOnBehalf(server: GuiceJamesServer): Unit = {
+    val delegatee = Username.fromLocalPartWithDomain(s"david${UUID.randomUUID().toString.replace("-", "").take(8)}", DOMAIN)
+    server.getProbe(classOf[DataProbeImpl]).addUser(delegatee.asString, delegatee.asString)
+    val delegation = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(
+        s"""{
+           |  "using": ["urn:ietf:params:jmap:core", "urn:apache:james:params:jmap:delegation"],
+           |  "methodCalls": [["Delegate/set", {
+           |    "accountId": "$bobAccountId",
+           |    "create": {"d1": {"username": "${delegatee.asString}", "sendAs": false}}
+           |  }, "c1"]]
+           |}""".stripMargin)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .extract
+      .body
+      .asString
+    assertThatJson(delegation).inPath("methodResponses[0][1].created.d1").isObject
+
+    val response = `given`(baseRequestSpecBuilder(server)
+        .setAuth(authScheme(UserCredential(delegatee, delegatee.asString)))
+        .addHeader(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+        .build)
+      .body(
+        s"""{
+           |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:vacationresponse"],
+           |  "methodCalls": [["VacationResponse/set", {
+           |    "accountId": "$bobAccountId",
+           |    "update": {"singleton": {"isEnabled": true, "subject": "Any", "textBody": "Written by the delegatee"}}
+           |  }, "c1"]]
+           |}""".stripMargin)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response).inPath("methodResponses[0][1].notUpdated.singleton.type").isEqualTo("forbidden")
+  }
+
+  @Test
   @Tag(CategoryTags.BASIC_FEATURE)
   def updateShouldSucceed(): Unit = {
     val request =
