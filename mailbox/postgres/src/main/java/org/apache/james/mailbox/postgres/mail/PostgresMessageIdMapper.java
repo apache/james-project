@@ -65,6 +65,7 @@ import org.slf4j.LoggerFactory;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableListMultimap;
+import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Multimap;
 import com.google.common.io.ByteSource;
 
@@ -180,18 +181,33 @@ public class PostgresMessageIdMapper implements MessageIdMapper {
 
     @Override
     public Mono<Multimap<MailboxId, UpdatedFlags>> setFlags(MessageId messageId, List<MailboxId> mailboxIds, Flags newState, MessageManager.FlagsUpdateMode updateMode) {
-        return Flux.fromIterable(mailboxIds)
-            .distinct()
-            .map(PostgresMailboxId.class::cast)
-            .concatMap(mailboxId -> flagsUpdateWithRetry(newState, updateMode, mailboxId, messageId))
+        FlagsUpdateCalculator flagsUpdateCalculator = new FlagsUpdateCalculator(newState, updateMode);
+        ImmutableSet<MailboxId> targetMailboxIds = ImmutableSet.copyOf(mailboxIds);
+        // One read for all the mailboxes, so that the user flags limit is checked for all of them before any write
+        return mailboxMessageDAO.findMetadataByMessageId((PostgresMessageId) messageId)
+            .filter(metadata -> targetMailboxIds.contains(metadata.getComposedMessageId().getMailboxId()))
+            .collectList()
+            .flatMapMany(metadatas -> flagsUpdateCalculator.validateUserFlagsLimitReactive(metadatas.stream()
+                    .map(ComposedMessageIdWithMetaData::getFlags)
+                    .collect(ImmutableList.toImmutableList()))
+                .thenMany(Flux.fromIterable(metadatas.stream()
+                    .collect(ImmutableListMultimap.toImmutableListMultimap(metadata -> metadata.getComposedMessageId().getMailboxId(), Function.identity()))
+                    .asMap()
+                    .entrySet())))
+            .concatMap(entry -> flagsUpdateWithRetry(newState, updateMode, (PostgresMailboxId) entry.getKey(), messageId, entry.getValue()))
             .collect(ImmutableListMultimap.toImmutableListMultimap(Pair::getLeft, Pair::getRight));
     }
 
-    private Flux<Pair<MailboxId, UpdatedFlags>> flagsUpdateWithRetry(Flags newState, MessageManager.FlagsUpdateMode updateMode, MailboxId mailboxId, MessageId messageId) {
-        return updateFlags(mailboxId, messageId, newState, updateMode)
-            .retryWhen(Retry.max(NUM_RETRIES)
-                .filter(e -> !(e instanceof TooManyUserFlagsException))
-                .onRetryExhaustedThrow((spec, signal) -> signal.failure()))
+    private Flux<Pair<MailboxId, UpdatedFlags>> flagsUpdateWithRetry(Flags newState, MessageManager.FlagsUpdateMode updateMode, PostgresMailboxId mailboxId,
+                                                                    MessageId messageId, Collection<ComposedMessageIdWithMetaData> oldComposedIds) {
+        // The first attempt relies on the metadata already read, retries read them again
+        return Flux.fromIterable(oldComposedIds)
+            .flatMap(oldComposedId -> updateFlags(newState, updateMode, mailboxId, oldComposedId), ReactorUtils.DEFAULT_CONCURRENCY)
+            .collectList()
+            .onErrorResume(e -> !(e instanceof TooManyUserFlagsException), e -> updateFlags(mailboxId, messageId, newState, updateMode)
+                .retryWhen(Retry.max(NUM_RETRIES - 1L)
+                    .filter(error -> !(error instanceof TooManyUserFlagsException))
+                    .onRetryExhaustedThrow((spec, signal) -> signal.failure())))
             .onErrorResume(MailboxDeleteDuringUpdateException.class, e -> {
                 LOGGER.info("Mailbox {} was deleted during flag update", mailboxId);
                 return Mono.empty();

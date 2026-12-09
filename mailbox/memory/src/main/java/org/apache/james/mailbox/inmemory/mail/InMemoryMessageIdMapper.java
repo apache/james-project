@@ -136,8 +136,15 @@ public class InMemoryMessageIdMapper implements MessageIdMapper {
     @Override
     public Mono<Multimap<MailboxId, UpdatedFlags>> setFlags(MessageId messageId, List<MailboxId> mailboxIds,
                                                             Flags newState, FlagsUpdateMode updateMode) {
+        FlagsUpdateCalculator flagsUpdateCalculator = new FlagsUpdateCalculator(newState, updateMode);
         return findReactive(ImmutableList.of(messageId), MessageMapper.FetchType.METADATA)
             .filter(message -> mailboxIds.contains(message.getMailboxId()))
+            .collectList()
+            // Nothing is written unless every mailbox accepts the update
+            .flatMapMany(messages -> flagsUpdateCalculator.validateUserFlagsLimitReactive(messages.stream()
+                    .map(MailboxMessage::createFlags)
+                    .collect(ImmutableList.toImmutableList()))
+                .thenMany(Flux.fromIterable(messages)))
             .concatMap(updateMessage(newState, updateMode))
             .distinct()
             .collect(ImmutableListMultimap.toImmutableListMultimap(

@@ -65,7 +65,9 @@ import org.reactivestreams.Publisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableListMultimap;
+import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Multimap;
 
 import reactor.core.publisher.Flux;
@@ -280,20 +282,39 @@ public class CassandraMessageIdMapper implements MessageIdMapper {
 
     @Override
     public Mono<Multimap<MailboxId, UpdatedFlags>> setFlags(MessageId messageId, List<MailboxId> mailboxIds, Flags newState, MessageManager.FlagsUpdateMode updateMode) {
-        return Flux.fromIterable(mailboxIds)
-            .distinct()
-            .map(CassandraId.class::cast)
-            // Delay errors (eg too many user flags in a mailbox): the counters of the mailboxes already updated are still updated
-            .concatMapDelayError(mailboxId -> flagsUpdateWithRetry(newState, updateMode, mailboxId, messageId))
+        FlagsUpdateCalculator flagsUpdateCalculator = new FlagsUpdateCalculator(newState, updateMode);
+        ImmutableSet<MailboxId> targetMailboxIds = ImmutableSet.copyOf(mailboxIds);
+        // One read for all the mailboxes (a single partition), so that the user flags limit is checked for all of them before any write
+        return imapUidDAO.retrieve((CassandraMessageId) messageId, Optional.empty(), chooseReadConsistencyUponWrites())
+            .filter(metadata -> targetMailboxIds.contains(mailboxIdOf(metadata)))
+            .collectList()
+            .flatMapMany(metadatas -> flagsUpdateCalculator.validateUserFlagsLimitReactive(metadatas.stream()
+                    .map(metadata -> metadata.getComposedMessageId().getFlags())
+                    .collect(ImmutableList.toImmutableList()))
+                .thenMany(Flux.fromIterable(metadatas.stream()
+                    .collect(ImmutableListMultimap.toImmutableListMultimap(this::mailboxIdOf, Function.identity()))
+                    .asMap()
+                    .entrySet())))
+            // Delay errors: the counters of the mailboxes already updated are still updated
+            .concatMapDelayError(entry -> flagsUpdateWithRetry(newState, updateMode, (CassandraId) entry.getKey(), messageId, entry.getValue()))
             .flatMapDelayError(this::updateCounts, ReactorUtils.DEFAULT_CONCURRENCY, ReactorUtils.DEFAULT_CONCURRENCY)
             .collect(ImmutableListMultimap.toImmutableListMultimap(Pair::getLeft, Pair::getRight));
     }
 
-    private Flux<Pair<MailboxId, UpdatedFlags>> flagsUpdateWithRetry(Flags newState, MessageManager.FlagsUpdateMode updateMode, MailboxId mailboxId, MessageId messageId) {
-        return updateFlags(mailboxId, messageId, newState, updateMode)
-            .retryWhen(Retry.max(cassandraConfiguration.getFlagsUpdateMessageIdMaxRetry())
-                .filter(e -> !(e instanceof TooManyUserFlagsException))
-                .onRetryExhaustedThrow((spec, signal) -> signal.failure()))
+    private MailboxId mailboxIdOf(CassandraMessageMetadata metadata) {
+        return metadata.getComposedMessageId().getComposedMessageId().getMailboxId();
+    }
+
+    private Flux<Pair<MailboxId, UpdatedFlags>> flagsUpdateWithRetry(Flags newState, MessageManager.FlagsUpdateMode updateMode, CassandraId mailboxId,
+                                                                    MessageId messageId, Collection<CassandraMessageMetadata> oldMetadatas) {
+        // The first attempt relies on the metadata already read, retries read them again
+        return Flux.fromIterable(oldMetadatas)
+            .flatMap(oldMetadata -> updateFlags(newState, updateMode, mailboxId, oldMetadata.getComposedMessageId()), ReactorUtils.DEFAULT_CONCURRENCY)
+            .collectList()
+            .onErrorResume(e -> !(e instanceof TooManyUserFlagsException), e -> updateFlags(mailboxId, messageId, newState, updateMode)
+                .retryWhen(Retry.max(Math.max(0L, cassandraConfiguration.getFlagsUpdateMessageIdMaxRetry() - 1L))
+                    .filter(error -> !(error instanceof TooManyUserFlagsException))
+                    .onRetryExhaustedThrow((spec, signal) -> signal.failure())))
             .onErrorResume(MailboxDeleteDuringUpdateException.class, e -> {
                 LOGGER.info("Mailbox {} was deleted during flag update", mailboxId);
                 return Mono.empty();
