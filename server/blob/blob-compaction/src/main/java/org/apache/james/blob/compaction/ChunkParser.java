@@ -87,7 +87,7 @@ final class ChunkParser {
 
     /** Parses the footer of a whole chunk, checking the header, trailer and footer that frame its slots. */
     static ChunkFooter parseFooterOf(byte[] chunk) {
-        if (chunk.length < HEADER_SIZE + FOOTER_PREFIX_SIZE + TRAILER_SIZE) {
+        if (chunk.length < ChunkFormat.EMPTY_CHUNK_SIZE) {
             throw new ChunkFormatException("Not a chunk: " + chunk.length + " bytes");
         }
         ChunkHeader header = parseHeader(Arrays.copyOfRange(chunk, 0, HEADER_SIZE));

@@ -166,11 +166,11 @@ public class ChunkedBlobStoreDAO implements BlobStoreDAO {
         return ChunkParser.parseSlot(ChunkParser.sliceSlot(chunk, location), location);
     }
 
-    private static byte[] payload(Blob blob) {
+    static byte[] payload(Blob blob) {
         try {
             return blob.asBytes().payload();
         } catch (IOException e) {
-            throw new ObjectStoreIOException("Unable to read slot bytes", e);
+            throw new ObjectStoreIOException("Unable to read chunk bytes", e);
         }
     }
 
