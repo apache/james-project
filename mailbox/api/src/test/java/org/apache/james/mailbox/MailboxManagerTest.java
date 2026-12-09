@@ -70,6 +70,7 @@ import org.apache.james.mailbox.exception.MailboxNameException;
 import org.apache.james.mailbox.exception.MailboxNotFoundException;
 import org.apache.james.mailbox.exception.PrivateAnnotationException;
 import org.apache.james.mailbox.exception.TooLongMailboxNameException;
+import org.apache.james.mailbox.exception.TooManyUserFlagsException;
 import org.apache.james.mailbox.extension.PreDeletionHook;
 import org.apache.james.mailbox.mock.DataProvisioner;
 import org.apache.james.mailbox.model.ComposedMessageId;
@@ -110,6 +111,7 @@ import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 
+import reactor.core.Exceptions;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -1308,6 +1310,32 @@ public abstract class MailboxManagerTest<T extends MailboxManager> {
                 .extracting(event -> (FlagsUpdated) event)
                 .element(0)
                 .satisfies(event -> assertThat(event.getUids()).hasSize(2));
+        }
+
+        @Test
+        void setFlagsReactiveShouldDispatchEventForRangesWrittenBeforeARejectedOne() throws Exception {
+            FlagsBuilder userFlagsAtTheLimit = new FlagsBuilder();
+            for (int i = 0; i < TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE; i++) {
+                userFlagsAtTheLimit.add("flag" + i);
+            }
+            ComposedMessageId first = inboxManager.appendMessage(MessageManager.AppendCommand.builder().build(message), session).getId();
+            ComposedMessageId second = inboxManager.appendMessage(MessageManager.AppendCommand.builder()
+                .withFlags(userFlagsAtTheLimit.build())
+                .build(message), session).getId();
+
+            Mono.from(retrieveEventBus(mailboxManager).register(listener, new MailboxIdRegistrationKey(inboxId))).block();
+
+            assertThatThrownBy(() -> Mono.from(inboxManager.setFlagsReactive(
+                    new Flags("oneTooMany"), MessageManager.FlagsUpdateMode.ADD,
+                    List.of(MessageRange.one(first.getUid()), MessageRange.one(second.getUid())), session)).block())
+                .satisfies(e -> assertThat(Exceptions.unwrap(e)).isInstanceOf(TooManyUserFlagsException.class));
+
+            assertThat(listener.getEvents())
+                .filteredOn(event -> event instanceof FlagsUpdated)
+                .hasSize(1)
+                .extracting(event -> (FlagsUpdated) event)
+                .element(0)
+                .satisfies(event -> assertThat(event.getUids()).containsOnly(first.getUid()));
         }
 
         @Test
