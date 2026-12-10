@@ -144,6 +144,10 @@ public class ReCompaction {
         Flux<LiveSlot> slotsToMove = Flux.fromIterable(target.prefixes())
             .concatMap(prefix -> store.listBlobs(bucketName, prefix))
             .filter(ChunkMarker::isChunkId)
+            // Listed before the first write: chunks written by this pass share the listed prefixes, but their slots are
+            // not among the observed references, so a listing that sees them would delete them.
+            .collectList()
+            .flatMapIterable(chunks -> chunks)
             .flatMap(chunk -> inspect(bucketName, chunk, references, counters), configuration.concurrency())
             // One chunk read at a time bounds memory to a chunk and the window being packed.
             .concatMap(inspection -> switch (inspection.decision()) {

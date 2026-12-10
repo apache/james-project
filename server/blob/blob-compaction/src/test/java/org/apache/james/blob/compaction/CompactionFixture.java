@@ -20,6 +20,8 @@
 package org.apache.james.blob.compaction;
 
 import java.time.Clock;
+import java.util.Comparator;
+import java.util.Optional;
 import java.util.function.Predicate;
 
 import org.apache.james.blob.api.BlobId;
@@ -31,6 +33,7 @@ import org.reactivestreams.Publisher;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.SynchronousSink;
 
 final class CompactionFixture {
     static final BucketName BUCKET = BucketName.DEFAULT;
@@ -59,12 +62,34 @@ final class CompactionFixture {
         return Flux.from(store.listBlobs(BUCKET)).filter(filter).count().block();
     }
 
-    /** Memory storage whose writes can be made to fail. */
+    /** Memory storage whose writes can be made to fail, and whose listing can see the writes made while it runs. */
     static class FaultyStore extends MemoryBlobStoreDAO {
         private volatile Predicate<BlobId> failingSaves = any -> false;
+        private volatile boolean liveListing = false;
 
         void failSavesOf(Predicate<BlobId> failing) {
             this.failingSaves = failing;
+        }
+
+        /** Lists in id order from the current content, as S3 pages do: a blob written after the listing position shows up. */
+        void listLive() {
+            this.liveListing = true;
+        }
+
+        @Override
+        public Publisher<BlobId> listBlobs(BucketName bucketName) {
+            if (!liveListing) {
+                return super.listBlobs(bucketName);
+            }
+            return Flux.generate(() -> "", (String position, SynchronousSink<BlobId> sink) -> {
+                Optional<BlobId> next = Flux.from(super.listBlobs(bucketName))
+                    .filter(blobId -> blobId.asString().compareTo(position) > 0)
+                    .sort(Comparator.comparing(BlobId::asString))
+                    .next()
+                    .blockOptional();
+                next.ifPresentOrElse(sink::next, sink::complete);
+                return next.map(BlobId::asString).orElse(position);
+            });
         }
 
         @Override

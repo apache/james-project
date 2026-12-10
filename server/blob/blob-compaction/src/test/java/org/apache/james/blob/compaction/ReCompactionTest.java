@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.apache.james.blob.api.BlobId;
 import org.apache.james.blob.api.BlobStoreDAO.BytesBlob;
@@ -206,6 +207,19 @@ class ReCompactionTest {
         assertThat(result.deletedChunks() + result.chunksWritten()).isZero();
         assertThat(chunks()).isEqualTo(chunks);
         List.of("d", "e", "f", "h", "i", "j").forEach(row -> assertThat(read(row)).isEqualTo(content(row)));
+    }
+
+    @Test
+    void shouldNotDeleteChunksWrittenByTheSamePass() {
+        List<String> rows = IntStream.rangeClosed('a', 'z').mapToObj(c -> String.valueOf((char) c)).toList();
+        for (int i = 0; i < rows.size(); i += 2) {
+            packChunk(rows.get(i), rows.get(i + 1));
+        }
+        store.listLive();
+
+        testee.compact(TARGET).block();
+
+        rows.forEach(row -> assertThat(read(row)).isEqualTo(content(row)));
     }
 
     /** Packs fresh blobs of 150 bytes into one chunk. */
