@@ -211,6 +211,21 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
         }
     }
 
+    /**
+     * Flushes in one event loop task: the buffer of the composer is written then reset without the event loop running
+     * in between (a continuation line of AUTHENTICATE answers with the same composer).
+     */
+    private static void flushOnEventLoop(ChannelHandlerContext ctx, ImapResponseComposerImpl response) throws IOException {
+        if (ctx.channel().eventLoop().inEventLoop()) {
+            response.flush();
+            return;
+        }
+        ctx.channel().eventLoop().submit(() -> {
+            response.flush();
+            return null;
+        }).syncUninterruptibly();
+    }
+
     private void resumeReadingIfDrained(ChannelHandlerContext ctx, ImapLinerarizer linearizer) {
         if (linearizer.throttledCount.get() < maxPipelinedRequests) {
             resumeReading(ctx.channel());
@@ -582,6 +597,10 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
                             ctx.fireExceptionCaught(failure);
                         }
                     }
+                    // Write the responses before releasing the slot: a request read once it is released runs right
+                    // away on the event loop, its responses would otherwise overtake these ones (RFC 9051 section 5.5).
+                    // Outside of the lock: the event loop may wait for it in channelRead
+                    flushOnEventLoop(ctx, response);
                     Object waitingMessage;
                     synchronized (linearalizer) {
                         // Clean up before releasing the slot: the next request can start right after,
@@ -600,7 +619,6 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
                         ctx.fireExceptionCaught(signal.getThrowable());
                     }
                     resumeReadingIfDrained(ctx, linearalizer);
-                    response.flush();
                     ctx.fireChannelReadComplete();
                     if (waitingMessage != null) {
                         if (signal.isOnComplete()) {
