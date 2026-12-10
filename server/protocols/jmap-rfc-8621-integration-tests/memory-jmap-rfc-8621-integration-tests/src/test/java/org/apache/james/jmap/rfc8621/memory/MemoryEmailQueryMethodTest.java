@@ -33,13 +33,6 @@ public class MemoryEmailQueryMethodTest extends PerClassMemoryBase implements Em
     public void emailQueryFilterByTextShouldIgnoreMarkupsInHtmlBody(GuiceJamesServer server) {
     }
 
-    @Test
-    @Override
-    @Disabled("JAMES-3377 Not supported for in-memory test" +
-        "In memory do not attempt message parsing a performs a full match on the raw message content")
-    public void emailQueryFilterByTextShouldIgnoreAttachmentContent(GuiceJamesServer server) {
-    }
-
     @Override
     @Tag(Unstable.TAG)
     public void shouldListMailsReceivedBeforeADate(GuiceJamesServer server) {
