@@ -7845,6 +7845,7 @@ trait EmailQueryMethodContract {
   @Test
   def emailQueryFilterByTextShouldMatchAttachmentContent(server: GuiceJamesServer): Unit = {
     server.getProbe(classOf[MailboxProbeImpl]).createMailbox(inbox(bobUsername))
+    sendMessageToBobInbox(server, simpleMessage("this message body are uniqueeee"), Date.from(ZonedDateTime.now().minusDays(1).toInstant))
     val messageId: MessageId = server.getProbe(classOf[MailboxProbeImpl])
       .appendMessage(bobUsername.asString, MailboxPath.inbox(bobUsername), AppendCommand.from(
         ClassLoaderUtils.getSystemResourceAsSharedStream("eml/multipart_simple.eml")))
