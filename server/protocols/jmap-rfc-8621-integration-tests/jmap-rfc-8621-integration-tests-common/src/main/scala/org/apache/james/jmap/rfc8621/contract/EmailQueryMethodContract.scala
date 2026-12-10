@@ -7843,9 +7843,9 @@ trait EmailQueryMethodContract {
   }
 
   @Test
-  def emailQueryFilterByTextShouldIgnoreAttachmentContent(server: GuiceJamesServer): Unit = {
+  def emailQueryFilterByTextShouldMatchAttachmentContent(server: GuiceJamesServer): Unit = {
     server.getProbe(classOf[MailboxProbeImpl]).createMailbox(inbox(bobUsername))
-    server.getProbe(classOf[MailboxProbeImpl])
+    val messageId: MessageId = server.getProbe(classOf[MailboxProbeImpl])
       .appendMessage(bobUsername.asString, MailboxPath.inbox(bobUsername), AppendCommand.from(
         ClassLoaderUtils.getSystemResourceAsSharedStream("eml/multipart_simple.eml")))
       .getMessageId
@@ -7881,8 +7881,7 @@ trait EmailQueryMethodContract {
 
       assertThatJson(response)
         .inPath("$.methodResponses[0][1].ids")
-        .isEqualTo(
-          s"""[]""".stripMargin)
+        .isEqualTo(s"""["${messageId.serialize}"]""")
     }
   }
 

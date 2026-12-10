@@ -34,9 +34,7 @@ import org.apache.james.jmap.rfc8621.contract.probe.DelegationProbeModule;
 import org.apache.james.junit.categories.Unstable;
 import org.apache.james.modules.TestJMAPServerModule;
 import org.apache.james.modules.blobstore.BlobStoreConfiguration;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 public class PostgresLuceneEmailQueryMethodTest implements EmailQueryMethodContract {
@@ -61,12 +59,6 @@ public class PostgresLuceneEmailQueryMethodTest implements EmailQueryMethodContr
             .overrideWith(new IdentityProbeModule()))
         .lifeCycle(JamesServerExtension.Lifecycle.PER_CLASS)
         .build();
-
-    @Test
-    @Override
-    @Disabled("JAMES-3377 Not supported by the Lucene search index")
-    public void emailQueryFilterByTextShouldIgnoreAttachmentContent(GuiceJamesServer server) {
-    }
 
     @Override
     @Tag(Unstable.TAG)
