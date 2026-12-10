@@ -6671,6 +6671,109 @@ trait EmailQueryMethodContract {
   }
 
   @Test
+  def textFilterShouldFindEachWordInAnyField(server: GuiceJamesServer): Unit = {
+    val mailboxProbe: MailboxProbeImpl = server.getProbe(classOf[MailboxProbeImpl])
+    mailboxProbe.createMailbox(inbox(bobUsername))
+
+    val messageId: MessageId = mailboxProbe
+      .appendMessage(bobUsername.asString, inbox(bobUsername), AppendCommand.from(Message.Builder
+        .of
+        .setSubject("Upcoming release")
+        .addField(new RawField("From", "Benoit Tellier <btellier@domain.tld>"))
+        .setBody("lorem ipsum", StandardCharsets.UTF_8)
+        .build))
+      .getMessageId
+    mailboxProbe
+      .appendMessage(bobUsername.asString, inbox(bobUsername), AppendCommand.from(Message.Builder
+        .of
+        .setSubject("Lunch")
+        .addField(new RawField("From", "Benoit Tellier <btellier@domain.tld>"))
+        .setBody("lorem ipsum", StandardCharsets.UTF_8)
+        .build))
+    mailboxProbe
+      .appendMessage(bobUsername.asString, inbox(bobUsername), AppendCommand.from(Message.Builder
+        .of
+        .setSubject("Upcoming release")
+        .addField(new RawField("From", "Alice Doe <alice@domain.tld>"))
+        .setBody("lorem ipsum", StandardCharsets.UTF_8)
+        .build))
+
+    assertTextFilterFinds(server, "benoit release", List(messageId))
+  }
+
+  @Test
+  def textFilterShouldSearchAQuotedPhraseAsOneValue(server: GuiceJamesServer): Unit = {
+    val mailboxProbe: MailboxProbeImpl = server.getProbe(classOf[MailboxProbeImpl])
+    mailboxProbe.createMailbox(inbox(bobUsername))
+
+    val messageId: MessageId = mailboxProbe
+      .appendMessage(bobUsername.asString, inbox(bobUsername), AppendCommand.from(Message.Builder
+        .of
+        .setSubject("Upcoming release")
+        .addField(new RawField("From", "Benoit Tellier <btellier@domain.tld>"))
+        .setBody("lorem ipsum", StandardCharsets.UTF_8)
+        .build))
+      .getMessageId
+
+    assertTextFilterFinds(server, "\\\"upcoming release\\\" benoit", List(messageId))
+    assertTextFilterFinds(server, "\\\"benoit release\\\"", List())
+  }
+
+  @Test
+  def textFilterShouldFindAMailWithALongText(server: GuiceJamesServer): Unit = {
+    val mailboxProbe: MailboxProbeImpl = server.getProbe(classOf[MailboxProbeImpl])
+    mailboxProbe.createMailbox(inbox(bobUsername))
+    val longText: String = (1 to 75).map(i => s"word$i").mkString(" ")
+
+    val messageId: MessageId = mailboxProbe
+      .appendMessage(bobUsername.asString, inbox(bobUsername), AppendCommand.from(Message.Builder
+        .of
+        .setSubject("a mail")
+        .setBody(longText, StandardCharsets.UTF_8)
+        .build))
+      .getMessageId
+
+    assertTextFilterFinds(server, longText, List(messageId))
+  }
+
+  private def assertTextFilterFinds(server: GuiceJamesServer, text: String, expected: List[MessageId]): Unit = {
+    val request =
+      s"""{
+         |  "using": [
+         |    "urn:ietf:params:jmap:core",
+         |    "urn:ietf:params:jmap:mail"],
+         |  "methodCalls": [[
+         |    "Email/query",
+         |    {
+         |      "accountId": "$bobAccountId",
+         |      "filter": {
+         |        "text": "$text"
+         |      }
+         |    },
+         |    "c1"]]
+         |}""".stripMargin
+
+    awaitAtMostTenSeconds.untilAsserted { () =>
+      val response = `given`
+        .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+        .body(request)
+      .when
+        .post
+      .`then`
+        .statusCode(SC_OK)
+        .contentType(JSON)
+        .extract
+        .body
+        .asString
+
+      assertThatJson(response)
+        .withOptions(IGNORING_ARRAY_ORDER)
+        .inPath("$.methodResponses[0][1].ids")
+        .isEqualTo(expected.map(id => s"\"${id.serialize}\"").mkString("[", ",", "]"))
+    }
+  }
+
+  @Test
   def emailQueryShouldSupportTextFilterForTextBody(server: GuiceJamesServer): Unit = {
     server.getProbe(classOf[MailboxProbeImpl]).createMailbox(inbox(bobUsername))
     val messageId1: MessageId = server.getProbe(classOf[MailboxProbeImpl])

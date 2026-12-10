@@ -260,22 +260,43 @@ object MailboxFilter {
       }
   }
 
+  // RFC 8621 section 4.4.1: outside a quoted phrase, white space divides words that must all be present, each in any
+  // field. Above MaxWordsSearchedSeparately words, the text is searched as one value, as each word adds clauses to the
+  // search query, which OpenSearch limits.
   case object Text extends ConditionFilter {
+    private[search] val MaxWordsSearchedSeparately = 20
+    private val WordOrMatchedQuotes = "\"([^\"]*)\"|[^\\p{javaWhitespace}\"]+".r
+
     override def toQuery(filterCondition: FilterCondition): Either[UnsupportedFilterException, List[Criterion]] =
       filterCondition.text match {
-        case Some(text) =>
-          Right(List(SearchQuery.or(
-            List(SearchQuery.address(AddressType.To, text.value),
-              SearchQuery.address(AddressType.Cc, text.value),
-              SearchQuery.address(AddressType.Bcc, text.value),
-              SearchQuery.address(AddressType.From, text.value),
-              SearchQuery.subject(text.value),
-              SearchQuery.bodyContains(text.value),
-              SearchQuery.attachmentContains(text.value),
-              SearchQuery.attachmentFileName(text.value))
-            .asJava)))
+        case Some(text) => Right(searchedValues(text.value).map(inAnyField))
         case None => Right(Nil)
       }
+
+    private def searchedValues(text: String): List[String] = words(text) match {
+      case List(_) if !text.contains('"') => List(text)
+      case words if words.nonEmpty && words.size <= MaxWordsSearchedSeparately => words
+      case _ => List(text)
+    }
+
+    // An unmatched quote is dropped, so it starts no phrase.
+    private[search] def words(text: String): List[String] =
+      WordOrMatchedQuotes.findAllMatchIn(text)
+        .map(word => Option(word.group(1)).getOrElse(word.matched).strip().replaceAll("\\p{javaWhitespace}+", " "))
+        .filter(_.nonEmpty)
+        .toList
+
+    private def inAnyField(value: String): Criterion =
+      SearchQuery.or(
+        List(SearchQuery.address(AddressType.To, value),
+          SearchQuery.address(AddressType.Cc, value),
+          SearchQuery.address(AddressType.Bcc, value),
+          SearchQuery.address(AddressType.From, value),
+          SearchQuery.subject(value),
+          SearchQuery.bodyContains(value),
+          SearchQuery.attachmentContains(value),
+          SearchQuery.attachmentFileName(value))
+        .asJava)
   }
 
   case object From extends ConditionFilter {
