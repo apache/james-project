@@ -18,24 +18,17 @@
  ****************************************************************/
 package org.apache.james.imap.decode.parser;
 
-import java.util.function.Predicate;
-
 import jakarta.inject.Inject;
 
 import org.apache.james.imap.api.ImapConstants;
 import org.apache.james.imap.api.ImapMessage;
 import org.apache.james.imap.api.Tag;
-import org.apache.james.imap.api.display.HumanReadableText;
 import org.apache.james.imap.api.message.response.StatusResponseFactory;
 import org.apache.james.imap.api.process.ImapSession;
 import org.apache.james.imap.decode.DecodingException;
 import org.apache.james.imap.decode.ImapRequestLineReader;
 import org.apache.james.imap.decode.base.AbstractImapCommandParser;
 import org.apache.james.imap.message.request.CreateRequest;
-import org.apache.james.mailbox.MailboxSession;
-
-import com.google.common.base.Splitter;
-import com.google.common.base.Strings;
 
 /**
  * Parse CREATE commands
@@ -49,31 +42,10 @@ public class CreateCommandParser extends AbstractImapCommandParser {
 
     @Override
     protected ImapMessage decode(ImapRequestLineReader request, Tag tag, ImapSession session) throws DecodingException {
+        // The hierarchy delimiter is handled by the processor: a CREATE pipelined behind a LOGIN is decoded before the
+        // session holds its MailboxSession
         String mailboxName = request.mailbox();
-
-        MailboxSession mailboxSession = session.getMailboxSession();
-
-        // Check if we have an mailboxsession. This is a workaround for
-        // IMAP-240:
-        // https://issues.apache.org/jira/browse/IMAP-240
-        if (mailboxSession != null) {
-            // RFC3501@6.3.3p2
-            // When mailbox name is suffixed with hierarchy separator
-            // name created must remove tailing delimiter
-            if (mailboxName.endsWith(Character.toString(mailboxSession.getPathDelimiter()))) { 
-                mailboxName = mailboxName.substring(0, mailboxName.length() - 1);
-            }
-        }
         request.eol();
-        assertMailboxNameJustContainDelimiter(mailboxName, mailboxSession.getPathDelimiter());
         return new CreateRequest(mailboxName, tag);
-    }
-
-    private void assertMailboxNameJustContainDelimiter(String mailboxName, char delimiter) throws DecodingException {
-        Splitter.on(delimiter)
-            .splitToStream(mailboxName)
-            .filter(Predicate.not(Strings::isNullOrEmpty))
-            .findAny()
-            .orElseThrow(() -> new DecodingException(HumanReadableText.ILLEGAL_ARGUMENTS, "Invalid mailbox name"));
     }
 }

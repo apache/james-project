@@ -65,21 +65,23 @@ class CreateCommandParserTest {
     }
 
     @Test
-    void decodeShouldThrowWhenCommandHasOnlySeparatorMailbox() {
-        InputStream inputStream = new ByteArrayInputStream("..\n".getBytes(StandardCharsets.US_ASCII));
-        ImapRequestStreamLineReader lineReader = new ImapRequestStreamLineReader(inputStream, outputStream);
-
-        assertThatThrownBy(() -> parser.decode(lineReader, TAG, imapSession))
-            .isInstanceOf(DecodingException.class);
-    }
-
-    @Test
     void decodeShouldReturnCreateRequestWhenValidMailboxName() throws Exception {
         InputStream inputStream = new ByteArrayInputStream(".AnyMailbox.\n".getBytes(StandardCharsets.US_ASCII));
         ImapRequestStreamLineReader lineReader = new ImapRequestStreamLineReader(inputStream, outputStream);
 
+        // The trailing hierarchy delimiter is dropped by the processor
         CreateRequest imapMessage = (CreateRequest)parser.decode(lineReader, TAG, imapSession);
-        assertThat(imapMessage.getMailboxName()).isEqualTo(".AnyMailbox");
+        assertThat(imapMessage.getMailboxName()).isEqualTo(".AnyMailbox.");
+    }
+
+    @Test
+    void decodeShouldNotNeedAMailboxSession() throws Exception {
+        // A CREATE pipelined behind a LOGIN is decoded before the authentication
+        InputStream inputStream = new ByteArrayInputStream("AnyMailbox.\n".getBytes(StandardCharsets.US_ASCII));
+        ImapRequestStreamLineReader lineReader = new ImapRequestStreamLineReader(inputStream, outputStream);
+
+        CreateRequest imapMessage = (CreateRequest)parser.decode(lineReader, TAG, new FakeImapSession());
+        assertThat(imapMessage.getMailboxName()).isEqualTo("AnyMailbox.");
     }
 
 }
