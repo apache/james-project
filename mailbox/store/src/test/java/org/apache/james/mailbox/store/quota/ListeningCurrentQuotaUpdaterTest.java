@@ -31,11 +31,14 @@ import static org.mockito.Mockito.when;
 
 import java.util.Date;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import jakarta.mail.Flags;
 
 import org.apache.james.core.Username;
+import org.apache.james.core.quota.QuotaCountLimit;
 import org.apache.james.core.quota.QuotaCountUsage;
+import org.apache.james.core.quota.QuotaSizeLimit;
 import org.apache.james.core.quota.QuotaSizeUsage;
 import org.apache.james.events.Event;
 import org.apache.james.events.EventBus;
@@ -45,9 +48,11 @@ import org.apache.james.mailbox.ModSeq;
 import org.apache.james.mailbox.events.MailboxEvents.Added;
 import org.apache.james.mailbox.events.MailboxEvents.Expunged;
 import org.apache.james.mailbox.events.MailboxEvents.MailboxDeletion;
+import org.apache.james.mailbox.events.MailboxEvents.QuotaUsageUpdatedEvent;
 import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.mailbox.model.MessageMetaData;
+import org.apache.james.mailbox.model.Quota;
 import org.apache.james.mailbox.model.QuotaOperation;
 import org.apache.james.mailbox.model.QuotaRoot;
 import org.apache.james.mailbox.model.TestId;
@@ -58,6 +63,7 @@ import org.apache.james.mailbox.quota.QuotaRootResolver;
 import org.apache.james.mailbox.store.mail.model.DefaultMessageId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import com.google.common.collect.Lists;
 
@@ -75,15 +81,17 @@ class ListeningCurrentQuotaUpdaterTest {
 
     CurrentQuotaManager mockedCurrentQuotaManager;
     QuotaRootResolver mockedQuotaRootResolver;
+    EventBus eventBus;
+    QuotaManager quotaManager;
     ListeningCurrentQuotaUpdater testee;
 
     @BeforeEach
     void setUp() {
         mockedQuotaRootResolver = mock(QuotaRootResolver.class);
         mockedCurrentQuotaManager = mock(CurrentQuotaManager.class);
-        EventBus eventBus = mock(EventBus.class);
+        eventBus = mock(EventBus.class);
         when(eventBus.dispatch(any(Event.class), anySet())).thenReturn(Mono.empty());
-        QuotaManager quotaManager = mock(QuotaManager.class);
+        quotaManager = mock(QuotaManager.class);
         when(quotaManager.getQuotasReactive(eq(QUOTA_ROOT))).thenReturn(Mono.empty());
         testee = new ListeningCurrentQuotaUpdater(mockedCurrentQuotaManager, mockedQuotaRootResolver,
             eventBus, quotaManager);
@@ -181,6 +189,40 @@ class ListeningCurrentQuotaUpdaterTest {
     }
 
     @Test
+    void mailboxDeletionEventShouldDispatchTheUpdatedQuota() throws Exception {
+        Quota<QuotaCountLimit, QuotaCountUsage> countQuota = Quota.<QuotaCountLimit, QuotaCountUsage>builder()
+            .used(QuotaCountUsage.count(3))
+            .computedLimit(QuotaCountLimit.unlimited())
+            .build();
+        Quota<QuotaSizeLimit, QuotaSizeUsage> sizeQuota = Quota.<QuotaSizeLimit, QuotaSizeUsage>builder()
+            .used(QuotaSizeUsage.size(7))
+            .computedLimit(QuotaSizeLimit.unlimited())
+            .build();
+        MailboxDeletion deletion = mock(MailboxDeletion.class);
+        when(deletion.getQuotaRoot()).thenReturn(QUOTA_ROOT);
+        when(deletion.getDeletedMessageCount()).thenReturn(QuotaCountUsage.count(10));
+        when(deletion.getTotalDeletedSize()).thenReturn(QuotaSizeUsage.size(5));
+        when(deletion.getUsername()).thenReturn(USERNAME_BENWA);
+        AtomicBoolean decreased = new AtomicBoolean(false);
+        when(mockedCurrentQuotaManager.decrease(any())).thenReturn(Mono.fromRunnable(() -> decreased.set(true)));
+        when(quotaManager.getQuotasReactive(eq(QUOTA_ROOT))).thenReturn(Mono.fromCallable(() -> {
+            assertThat(decreased).isTrue();
+            return new QuotaManager.Quotas(countQuota, sizeQuota);
+        }));
+
+        testee.event(deletion);
+
+        ArgumentCaptor<Event> dispatched = ArgumentCaptor.forClass(Event.class);
+        verify(eventBus).dispatch(dispatched.capture(), anySet());
+        assertThat(dispatched.getValue()).isInstanceOfSatisfying(QuotaUsageUpdatedEvent.class, event -> {
+            assertThat(event.getUsername()).isEqualTo(USERNAME_BENWA);
+            assertThat(event.getQuotaRoot()).isEqualTo(QUOTA_ROOT);
+            assertThat(event.getCountQuota()).isEqualTo(countQuota);
+            assertThat(event.getSizeQuota()).isEqualTo(sizeQuota);
+        });
+    }
+
+    @Test
     void mailboxDeletionEventShouldDoNothingWhenEmptyMailbox() throws Exception {
         MailboxDeletion deletion = mock(MailboxDeletion.class);
         when(deletion.getQuotaRoot()).thenReturn(QUOTA_ROOT);
@@ -193,5 +235,6 @@ class ListeningCurrentQuotaUpdaterTest {
         testee.event(deletion);
 
         verifyNoMoreInteractions(mockedCurrentQuotaManager);
+        verify(eventBus, never()).dispatch(any(Event.class), anySet());
     }
 }
