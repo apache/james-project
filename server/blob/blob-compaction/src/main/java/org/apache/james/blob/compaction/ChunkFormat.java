@@ -52,6 +52,7 @@ final class ChunkFormat {
     static final int FOOTER_PREFIX_SIZE = Long.BYTES + Integer.BYTES;
     static final int FOOTER_ENTRY_SIZE = 2 * Long.BYTES;
     static final int TRAILER_SIZE = Long.BYTES + Integer.BYTES + CRC_SIZE + MAGIC_AND_VERSION_SIZE;
+    static final int EMPTY_CHUNK_SIZE = HEADER_SIZE + FOOTER_PREFIX_SIZE + TRAILER_SIZE;
     static final int MAX_FIELD_LENGTH = 0xFFFF;
     // Chunks are handled as byte arrays.
     static final long MAX_CHUNK_SIZE = Integer.MAX_VALUE - 8;
