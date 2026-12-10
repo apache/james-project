@@ -69,6 +69,48 @@ class CreateProcessorTest {
             .startsWith("A1 BAD CREATE");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", ".", ".."})
+    void createShouldRejectANameMadeOfHierarchyDelimitersOnly(String mailboxName) throws Exception {
+        InMemoryMailboxManager mailboxManager = InMemoryIntegrationResources.defaultResources().getMailboxManager();
+        CreateProcessor testee = new CreateProcessor(mailboxManager, new UnpooledStatusResponseFactory(),
+            new RecordingMetricFactory(), PathConverter.Factory.DEFAULT);
+        FakeImapSession session = new FakeImapSession();
+        session.authenticated();
+        session.setMailboxSession(mailboxManager.createSystemSession(Username.of("bob")));
+
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        ImapResponseComposerImpl composer = new ImapResponseComposerImpl(new OutputStreamImapResponseWriter(outputStream));
+        testee.process(new CreateRequest(mailboxName, new Tag("A1")),
+            new ResponseEncoder(new DefaultImapEncoderFactory(new DefaultLocalizer(), true).buildImapEncoder(), composer),
+            session);
+        composer.flush();
+
+        assertThat(outputStream.toString(StandardCharsets.US_ASCII))
+            .startsWith("A1 BAD CREATE");
+    }
+
+    @Test
+    void createShouldDropTheTrailingHierarchyDelimiter() throws Exception {
+        InMemoryMailboxManager mailboxManager = InMemoryIntegrationResources.defaultResources().getMailboxManager();
+        CreateProcessor testee = new CreateProcessor(mailboxManager, new UnpooledStatusResponseFactory(),
+            new RecordingMetricFactory(), PathConverter.Factory.DEFAULT);
+        MailboxSession mailboxSession = mailboxManager.createSystemSession(Username.of("bob"));
+        FakeImapSession session = new FakeImapSession();
+        session.authenticated();
+        session.setMailboxSession(mailboxSession);
+
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        ImapResponseComposerImpl composer = new ImapResponseComposerImpl(new OutputStreamImapResponseWriter(outputStream));
+        testee.process(new CreateRequest("folder.", new Tag("A1")),
+            new ResponseEncoder(new DefaultImapEncoderFactory(new DefaultLocalizer(), true).buildImapEncoder(), composer),
+            session);
+        composer.flush();
+
+        assertThat(Mono.from(mailboxManager.mailboxExists(MailboxPath.forUser(Username.of("bob"), "folder"), mailboxSession)).block())
+            .isTrue();
+    }
+
     @Test
     void createShouldNotFoldANonAsciiCaseVariantToInbox() throws Exception {
         InMemoryMailboxManager mailboxManager = InMemoryIntegrationResources.defaultResources().getMailboxManager();

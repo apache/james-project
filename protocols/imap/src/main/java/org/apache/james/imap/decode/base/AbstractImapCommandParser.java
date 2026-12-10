@@ -92,15 +92,14 @@ public abstract class AbstractImapCommandParser implements ImapCommandParser {
      */
     @Override
     public final ImapMessage parse(ImapRequestLineReader request, Tag tag, ImapSession session) {
-        if (command.validForState(session.getState())) {
-            try {
-                return decode(request, tag, session);
-            } catch (DecodingException e) {
-                session.withMDC(() -> LOGGER.info("Cannot parse protocol ", e));
-                return statusResponseFactory.taggedBad(tag, command, e.getKey());
-            }
+        // The state the command is valid in is checked by its processor, not here: a pipelined command is decoded
+        // before the commands ahead of it (LOGIN, SELECT, CLOSE...) change the state of the session
+        try {
+            return decode(request, tag, session);
+        } catch (DecodingException e) {
+            session.withMDC(() -> LOGGER.info("Cannot parse protocol ", e));
+            return statusResponseFactory.taggedBad(tag, command, e.getKey());
         }
-        return statusResponseFactory.taggedNo(tag, command, HumanReadableText.INVALID_COMMAND);
     }
 
     /**
