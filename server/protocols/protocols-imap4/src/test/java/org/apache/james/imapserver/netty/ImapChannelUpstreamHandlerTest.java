@@ -24,11 +24,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.apache.james.imap.api.ImapConfiguration;
 import org.apache.james.imap.api.ImapMessage;
 import org.apache.james.imap.api.Tag;
+import org.apache.james.imap.api.message.response.ImapResponseMessage;
 import org.apache.james.imap.api.process.ImapProcessor;
 import org.apache.james.imap.api.process.ImapSession;
 import org.apache.james.imap.message.request.CompressRequest;
@@ -42,6 +45,8 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelInitializer;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.ChannelPromise;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.channel.group.DefaultChannelGroup;
 import io.netty.util.concurrent.GlobalEventExecutor;
@@ -153,6 +158,63 @@ class ImapChannelUpstreamHandlerTest {
         compressChannel.runPendingTasks();
 
         assertThat(ImapRequestFrameDecoder.isCompressInFlight(compressChannel)).isFalse();
+    }
+
+    @Test
+    void theAnswerOfARefusedCompressShouldBeWrittenOnceItsNextCommandCanBeRead() {
+        // The client sends its next command upon the answer: it must not be taken for data pipelined after COMPRESS
+        ImapProcessor processor = new ImapProcessor() {
+            @Override
+            public Mono<Void> processReactive(ImapMessage message, Responder responder, ImapSession session) {
+                return Mono.fromRunnable(() -> responder.respond(new ImapResponseMessage() { }));
+            }
+
+            @Override
+            public void configure(ImapConfiguration imapConfiguration) {
+            }
+        };
+        ImapChannelUpstreamHandler handler = ImapChannelUpstreamHandler.builder()
+            .hello("* OK test")
+            .processor(processor)
+            .encoder((message, composer) -> composer.untagged().message("NO").end())
+            .compress(true)
+            .imapMetrics(new ImapMetrics(new RecordingMetricFactory()))
+            .ignoreIDLEUponProcessing(true)
+            .heartbeatInterval(Duration.ZERO)
+            .reactiveThrottler(new ReactiveThrottler(new NoopGaugeRegistry(), -1, 0))
+            .connectionChecks(ImmutableSet.of())
+            .proxyRequired(false)
+            .imapChannelGroup(new DefaultChannelGroup(GlobalEventExecutor.INSTANCE))
+            .build();
+        List<Boolean> compressInFlightUponWrites = new CopyOnWriteArrayList<>();
+        EmbeddedChannel channel = new EmbeddedChannel(new ChannelInitializer<Channel>() {
+            @Override
+            protected void initChannel(Channel ch) {
+                ch.pipeline().addLast(new ChannelOutboundHandlerAdapter() {
+                    @Override
+                    public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
+                        compressInFlightUponWrites.add(ImapRequestFrameDecoder.isCompressInFlight(ctx.channel()));
+                        super.write(ctx, msg, promise);
+                    }
+                });
+                ch.pipeline().addLast(NettyConstants.CORE_HANDLER, handler);
+            }
+        }) {
+            @Override
+            protected SocketAddress remoteAddress0() {
+                return new InetSocketAddress("10.1.2.3", 40000);
+            }
+        };
+        channel.runPendingTasks();
+        compressInFlightUponWrites.clear();
+
+        channel.attr(NettyConstants.COMPRESS_IN_FLIGHT_ATTRIBUTE_KEY).set(true);
+        channel.pipeline().fireChannelRead(new CompressRequest(new Tag("c"), "DEFLATE"));
+        channel.runPendingTasks();
+
+        assertThat(compressInFlightUponWrites)
+            .isNotEmpty()
+            .containsOnly(false);
     }
 
     private static EmbeddedChannel channelWith(ImapChannelUpstreamHandler handler) {

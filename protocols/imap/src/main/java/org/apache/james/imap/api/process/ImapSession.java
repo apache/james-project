@@ -253,7 +253,8 @@ public interface ImapSession extends CommandDetectionSession {
     /**
      * Start the compression
      * 
-     * @return success
+     * @return success. False when the compression can not start (eg it can not start safely), the runnable is then
+     * not run: the caller answers the client.
      */
     boolean startCompression(Runnable runnable);
 

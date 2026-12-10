@@ -293,6 +293,11 @@ public class NettyImapSession implements ImapSession, NettyConstants {
         if (!isCompressionSupported()) {
             return false;
         }
+        if (!ImapRequestFrameDecoder.isCompressInFlight(channel)) {
+            // The decoder did not hold back what follows COMPRESS (eg it was pipelined behind LOGIN, decoded before
+            // the authentication): starting compression would run as commands what was sent in clear behind it
+            return false;
+        }
 
         compressionStarting = true;
         executeSafely(() -> {
