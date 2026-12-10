@@ -20,23 +20,29 @@
 package org.apache.james.blob.compaction;
 
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 
 import org.apache.james.blob.api.BlobId;
 
 import com.google.common.hash.BloomFilter;
-import com.google.common.hash.Funnels;
+import com.google.common.hash.Funnel;
 
 /**
  * References into a compacted generation, as observed while preparing a {@link org.apache.james.blob.api.BlobIdUpdater}.
  * Bounded in memory: it may contain identifiers that are not referenced, but never misses one that is.
+ *
+ * <p>Each set hashes with its own random salt, so that a false positive in one pass is unlikely to repeat in the next
+ * one and keep a dead chunk forever.</p>
  */
 final class ReferenceSet {
     private final BloomFilter<CharSequence> references;
 
     ReferenceSet(CompactionConfiguration configuration) {
-        this.references = BloomFilter.create(Funnels.stringFunnel(StandardCharsets.UTF_8),
-            configuration.expectedReferences(), configuration.referenceFalsePositiveRate());
+        long salt = ThreadLocalRandom.current().nextLong();
+        Funnel<CharSequence> funnel = (blobId, sink) -> sink.putLong(salt).putString(blobId, StandardCharsets.UTF_8);
+        this.references = BloomFilter.create(funnel, configuration.expectedReferences(),
+            configuration.referenceFalsePositiveRate());
     }
 
     /** Non-blocking: Guava Bloom filters are lock-free. */

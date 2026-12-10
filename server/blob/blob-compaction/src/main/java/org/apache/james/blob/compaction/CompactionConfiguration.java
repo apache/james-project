@@ -32,7 +32,10 @@ import com.google.common.base.Preconditions;
  * @param expectedReferences expected number of references to the compacted generation. It sizes the Bloom filter
  *                           collecting them: more references only raise its false positive rate.
  * @param referenceFalsePositiveRate false positive rate of that Bloom filter. A false positive packs an unreferenced
- *                                   blob or keeps a dead slot, and never loses data.
+ *                                   blob or keeps a dead slot, and never loses data. A chunk is only deleted by a pass
+ *                                   where none of its slots is a false positive, so this rate times the number of slots
+ *                                   per chunk must stay well below 1. The filter takes about 36 MB for 10 million
+ *                                   references at 1e-6, growing with the logarithm of the inverse rate.
  * @param concurrency number of blobs or chunks read concurrently.
  */
 public record CompactionConfiguration(long chunkTargetSize, long maxPackableSize, double reCompactionDeadRatio,
@@ -41,7 +44,7 @@ public record CompactionConfiguration(long chunkTargetSize, long maxPackableSize
     private static final long MEGABYTE = 1024 * 1024;
 
     public static final CompactionConfiguration DEFAULT = new CompactionConfiguration(100 * MEGABYTE, MEGABYTE, 0.5,
-        50 * MEGABYTE, 10_000_000, 0.01, 8);
+        50 * MEGABYTE, 10_000_000, 1e-6, 8);
 
     public CompactionConfiguration {
         Preconditions.checkArgument(chunkTargetSize <= ChunkFormat.MAX_CHUNK_SIZE, "'chunkTargetSize' must not exceed %s", ChunkFormat.MAX_CHUNK_SIZE);
