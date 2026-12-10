@@ -20,6 +20,7 @@
 package org.apache.james.mailbox.opensearch;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.awaitility.Durations.ONE_HUNDRED_MILLISECONDS;
 
@@ -594,6 +595,17 @@ class OpenSearchIntegrationTest extends AbstractMessageSearchIndexTest {
 
         assertThat(Flux.from(messageManager.search(SearchQuery.of(SearchQuery.address(SearchQuery.AddressType.From, "lina")), session)).toStream())
             .isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "\""})
+    void addressSearchShouldNotFailWhenTheValueIsNotAMailbox(String value) throws Exception {
+        MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);
+        MailboxSession session = MailboxSessionUtil.create(USERNAME);
+        MessageManager messageManager = storeMailboxManager.getMailbox(mailboxPath, session);
+
+        assertThatCode(() -> Flux.from(messageManager.search(SearchQuery.of(SearchQuery.address(SearchQuery.AddressType.From, value)), session)).collectList().block())
+            .doesNotThrowAnyException();
     }
 
     @Test
