@@ -355,7 +355,7 @@ public class CassandraMessageIdMapper implements MessageIdMapper {
         if (identicalFlags(oldComposedId, newFlags)) {
             return Mono.just(Pair.of(oldComposedId.getFlags(), oldComposedId));
         } else if (TooManyUserFlagsException.exceedsLimit(oldComposedId.getFlags(), newFlags)) {
-            return Mono.error(new TooManyUserFlagsException(newFlags.getUserFlags().length));
+            return Mono.error(TooManyUserFlagsException.of(newFlags));
         } else {
             return modSeqProvider.nextModSeqReactive(cassandraId)
                 .map(modSeq -> new ComposedMessageIdWithMetaData(

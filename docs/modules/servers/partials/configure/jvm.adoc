@@ -134,6 +134,18 @@ Ex in `jvm.properties`:
 james.mailbox.max.user.flags.per.message=128
 ----
 
+== Maximum size of the user flags of a message
+
+Adding a user flag (IMAP keyword, JMAP keyword) that would leave a message with user flags whose total size
+(sum of their UTF-8 lengths) exceeds this limit, in bytes, is rejected the same way: IMAP answers `NO [LIMIT]`,
+JMAP answers a `tooManyKeywords` error. Removing user flags stays possible. This keeps the events describing a single
+message well below the event bus maximum message size. Defaults to 4096.
+
+Ex in `jvm.properties`:
+----
+james.mailbox.max.user.flags.total.size=4096
+----
+
 == JMAP MDC: configure value for original IP header
 
 Configure the header to get the original JMAP client's IP address. This is useful when James is behind a reverse proxy.

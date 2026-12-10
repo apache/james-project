@@ -242,7 +242,7 @@ public class PostgresMessageIdMapper implements MessageIdMapper {
         if (identicalFlags(oldComposedId, newFlags)) {
             return Mono.just(Pair.of(oldComposedId.getFlags(), oldComposedId));
         } else if (TooManyUserFlagsException.exceedsLimit(oldComposedId.getFlags(), newFlags)) {
-            return Mono.error(new TooManyUserFlagsException(newFlags.getUserFlags().length));
+            return Mono.error(TooManyUserFlagsException.of(newFlags));
         } else {
             return modSeqProvider.nextModSeqReactive(mailboxId)
                 .flatMap(newModSeq -> updateFlags(mailboxId, flagsUpdateCalculator, newModSeq, oldComposedId.getComposedMessageId().getUid())
