@@ -6338,6 +6338,109 @@ trait EmailSetMethodContract {
   }
 
   @Test
+  def emailSetUpdateShouldRejectTooLargeKeywords(server: GuiceJamesServer): Unit = {
+    val message: Message = Fixture.createTestMessage
+
+    val bobPath = MailboxPath.inbox(bobUsername)
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(bobPath)
+    val messageId: MessageId = server.getProbe(classOf[MailboxProbeImpl]).appendMessage(bobUsername.asString(), bobPath, AppendCommand.builder()
+      .withFlags(new Flags("music"))
+      .build(message))
+      .getMessageId
+
+    // 17 keywords of 255 characters: below the count limit, above the size limit
+    val tooLargeKeywords: String = (0 until 17)
+      .map(i => s""""${f"$i%03d"}${"k" * 252}": true""")
+      .mkString(", ")
+    val request =
+      s"""{
+         |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+         |  "methodCalls": [
+         |    ["Email/set", {
+         |      "accountId": "$bobAccountId",
+         |      "update": {
+         |        "${messageId.serialize}":{
+         |          "keywords": { $tooLargeKeywords }
+         |        }
+         |      }
+         |    }, "c1"],
+         |    ["Email/get",
+         |     {
+         |       "accountId": "$bobAccountId",
+         |       "ids": ["${messageId.serialize}"],
+         |       "properties": ["keywords"]
+         |     },
+         |     "c2"]]
+         |}""".stripMargin
+
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(request)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response)
+      .inPath(s"methodResponses[0][1].notUpdated.${messageId.serialize}")
+      .isEqualTo(
+        s"""{
+           |  "type": "tooManyKeywords",
+           |  "description": "The user flags of a message can not exceed ${TooManyUserFlagsException.MAX_USER_FLAGS_TOTAL_SIZE} bytes (got ${17 * 255})"
+           |}""".stripMargin)
+    assertThatJson(response)
+      .inPath("methodResponses[1][1].list[0]")
+      .isEqualTo(
+        s"""{
+           |  "id": "${messageId.serialize}",
+           |  "keywords": {
+           |    "music": true
+           |  }
+           |}""".stripMargin)
+  }
+
+  @Test
+  def emailSetCreateShouldRejectTooLargeKeywords(server: GuiceJamesServer): Unit = {
+    val bobPath = MailboxPath.inbox(bobUsername)
+    val mailboxId = server.getProbe(classOf[MailboxProbeImpl]).createMailbox(bobPath)
+
+    // 17 keywords of 255 characters: below the count limit, above the size limit
+    val tooLargeKeywords: String = (0 until 17)
+      .map(i => s""""${f"$i%03d"}${"k" * 252}": true""")
+      .mkString(", ")
+    val request =
+      s"""{
+         |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+         |  "methodCalls": [
+         |    ["Email/set", {
+         |      "accountId": "$bobAccountId",
+         |      "create": {
+         |        "aaaaaa":{
+         |          "mailboxIds": {
+         |             "${mailboxId.serialize}": true
+         |          },
+         |          "keywords": { $tooLargeKeywords }
+         |        }
+         |      }
+         |    }, "c1"]]
+         |}""".stripMargin
+
+    `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(request)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .body("methodResponses[0][1].notCreated.aaaaaa.type", equalTo("tooManyKeywords"))
+  }
+
+  @Test
   def rangeFlagsAdditionShouldUpdateStoredFlags(server: GuiceJamesServer): Unit = {
     val message: Message = Fixture.createTestMessage
 

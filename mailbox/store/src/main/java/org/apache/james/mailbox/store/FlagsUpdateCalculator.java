@@ -55,7 +55,8 @@ public class FlagsUpdateCalculator {
 
     /**
      * Rejects the update when it would add user flags to a message beyond
-     * {@link TooManyUserFlagsException#MAX_USER_FLAGS_PER_MESSAGE}.
+     * {@link TooManyUserFlagsException#MAX_USER_FLAGS_PER_MESSAGE} or beyond
+     * {@link TooManyUserFlagsException#MAX_USER_FLAGS_TOTAL_SIZE} bytes of user flags.
      *
      * Mappers are expected to validate every message of an update before writing any of them.
      */
