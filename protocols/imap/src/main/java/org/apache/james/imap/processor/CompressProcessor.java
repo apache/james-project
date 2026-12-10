@@ -67,6 +67,9 @@ public class CompressProcessor extends AbstractProcessor<CompressRequest> implem
 
                         if (activateCompression(responder, session, response)) {
                             session.setAttribute(COMPRESSED, true);
+                        } else {
+                            // The session can not start compression safely (see ImapSession#startCompression)
+                            responder.respond(factory.taggedNo(request.getTag(), request.getCommand(), HumanReadableText.INVALID_COMMAND));
                         }
                     }
                 }

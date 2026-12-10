@@ -51,6 +51,41 @@ class CompressProcessorTest {
     }
 
     @Test
+    void compressShouldBeRejectedBeforeAuthentication() {
+        // A COMPRESS pipelined behind LOGIN is decoded before the authentication: the processor checks the state
+        CompressCapableSession session = new CompressCapableSession();
+        ImapProcessor.Responder responder = mock(ImapProcessor.Responder.class);
+        CompressProcessor processor = new CompressProcessor(new UnpooledStatusResponseFactory());
+
+        processor.processReactive(new CompressRequest(TAG, "DEFLATE"), responder, session).block();
+
+        ArgumentCaptor<ImapResponseMessage> responses = ArgumentCaptor.forClass(ImapResponseMessage.class);
+        verify(responder).respond(responses.capture());
+        assertThat(((StatusResponse) responses.getValue()).getServerResponseType()).isEqualTo(StatusResponse.Type.NO);
+        assertThat(session.getAttribute("COMPRESSED")).isNull();
+    }
+
+    @Test
+    void compressShouldBeAnsweredWhenTheSessionCanNotStartCompression() {
+        CompressCapableSession session = new CompressCapableSession() {
+            @Override
+            public boolean startCompression(Runnable runnable) {
+                return false;
+            }
+        };
+        session.authenticated();
+        ImapProcessor.Responder responder = mock(ImapProcessor.Responder.class);
+        CompressProcessor processor = new CompressProcessor(new UnpooledStatusResponseFactory());
+
+        processor.processReactive(new CompressRequest(TAG, "DEFLATE"), responder, session).block();
+
+        ArgumentCaptor<ImapResponseMessage> responses = ArgumentCaptor.forClass(ImapResponseMessage.class);
+        verify(responder).respond(responses.capture());
+        assertThat(((StatusResponse) responses.getValue()).getServerResponseType()).isEqualTo(StatusResponse.Type.NO);
+        assertThat(session.getAttribute("COMPRESSED")).isNull();
+    }
+
+    @Test
     void secondCompressShouldBeAnsweredWithCompressionActiveCode() {
         CompressCapableSession session = new CompressCapableSession();
         session.authenticated();
