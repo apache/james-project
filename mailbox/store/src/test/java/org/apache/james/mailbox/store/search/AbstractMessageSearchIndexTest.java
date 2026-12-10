@@ -737,6 +737,36 @@ public abstract class AbstractMessageSearchIndexTest {
             .containsOnly(johnSmithMessageId.getUid());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"John Smith <john.smith@domain.tld>", "john smith <JOHN.SMITH@DOMAIN.TLD>"})
+    void addressShouldMatchTheFullMailbox(String searchedValue) throws Exception {
+        MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);
+        MailboxSession session = MailboxSessionUtil.create(USERNAME);
+        MessageManager messageManager = storeMailboxManager.getMailbox(mailboxPath, session);
+
+        ComposedMessageId johnSmithMessageId = messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", "John Smith <john.smith@domain.tld>"))
+                    .build()),
+            session).getId();
+        messageManager.appendMessage(
+            MessageManager.AppendCommand.builder().build(
+                Message.Builder.of()
+                    .setSubject("test")
+                    .setBody("testmail", StandardCharsets.UTF_8)
+                    .addField(new RawField("From", "John Doe <john.doe@domain.tld>"))
+                    .build()),
+            session);
+
+        awaitMessageCount(ImmutableList.of(), SearchQuery.matchAll(), 15);
+
+        assertThat(Flux.from(messageManager.search(SearchQuery.of(SearchQuery.address(AddressType.From, searchedValue)), session)).toStream())
+            .containsOnly(johnSmithMessageId.getUid());
+    }
+
     @Test
     void headerContainsShouldNotMatchOtherAddressesOfTheSameDomain() throws Exception {
         MailboxPath mailboxPath = MailboxPath.forUser(USERNAME, INBOX);

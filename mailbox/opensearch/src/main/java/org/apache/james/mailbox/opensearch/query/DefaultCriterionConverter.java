@@ -29,6 +29,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -40,6 +41,8 @@ import org.apache.james.mailbox.model.SearchQuery;
 import org.apache.james.mailbox.opensearch.OpenSearchMailboxConfiguration;
 import org.apache.james.mailbox.opensearch.json.JsonMessageConstants;
 import org.apache.james.mailbox.store.search.mime.HeaderCollection;
+import org.apache.james.mime4j.dom.address.Mailbox;
+import org.apache.james.mime4j.field.address.LenientAddressParser;
 import org.opensearch.client.json.JsonData;
 import org.opensearch.client.opensearch._types.FieldValue;
 import org.opensearch.client.opensearch._types.query_dsl.BoolQuery;
@@ -677,7 +680,9 @@ public class DefaultCriterionConverter implements CriterionConverter {
     }
 
     protected Query manageAddressFields(String headerName, String value) {
-        return new BoolQuery.Builder()
+        BoolQuery.Builder builder = new BoolQuery.Builder();
+        fullMailboxQuery(getFieldNameFromHeaderName(headerName), value).ifPresent(builder::should);
+        return builder
             .should(new MatchQuery.Builder()
                 .field(getFieldNameFromHeaderName(headerName) + "." + JsonMessageConstants.EMailer.NAME)
                 .query(new FieldValue.Builder().stringValue(value).build())
@@ -699,6 +704,28 @@ public class DefaultCriterionConverter implements CriterionConverter {
                 .toQuery())
             .build()
             .toQuery();
+    }
+
+    // A value such as "John Smith <john.smith@domain.tld>" is a whole mailbox: match its name and its exact address.
+    private Optional<Query> fullMailboxQuery(String field, String value) {
+        Mailbox mailbox = LenientAddressParser.DEFAULT.parseMailbox(value);
+        if (mailbox == null || mailbox.getName() == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new BoolQuery.Builder()
+            .must(new MatchQuery.Builder()
+                .field(field + "." + JsonMessageConstants.EMailer.NAME)
+                .query(new FieldValue.Builder().stringValue(mailbox.getName()).build())
+                .operator(Operator.And)
+                .build()
+                .toQuery())
+            .must(new MatchQuery.Builder()
+                .field(field + "." + JsonMessageConstants.EMailer.ADDRESS + "." + RAW)
+                .query(new FieldValue.Builder().stringValue(mailbox.getAddress()).build())
+                .build()
+                .toQuery())
+            .build()
+            .toQuery());
     }
 
     // The words of the value must follow each other in the address. When the value holds a separator, its last word
