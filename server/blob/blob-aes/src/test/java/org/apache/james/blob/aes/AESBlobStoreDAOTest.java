@@ -19,12 +19,15 @@
 
 package org.apache.james.blob.aes;
 
+import static org.apache.james.blob.api.BlobStoreDAOFixture.ELEVEN_KILOBYTES;
 import static org.apache.james.blob.api.BlobStoreDAOFixture.SHORT_BYTEARRAY;
 import static org.apache.james.blob.api.BlobStoreDAOFixture.TEST_BLOB_ID;
 import static org.apache.james.blob.api.BlobStoreDAOFixture.TEST_BUCKET_NAME;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayInputStream;
+import java.util.Arrays;
 
 import org.apache.james.blob.api.BlobStoreDAO;
 import org.apache.james.blob.api.BlobStoreDAOContract;
@@ -83,6 +86,64 @@ class AESBlobStoreDAOTest implements BlobStoreDAOContract {
         byte[] bytes = Mono.from(underlying.readBytes(TEST_BUCKET_NAME, TEST_BLOB_ID)).block();
 
         assertThat(bytes).isNotEqualTo(SHORT_BYTEARRAY);
+    }
+
+    @Test
+    void readShouldFailRatherThanTruncateWhenBlobExceedsMaximumSize() {
+        AESBlobStoreDAO limitedTestee = new AESBlobStoreDAO(underlying, CRYPTO_CONFIG, SHORT_BYTEARRAY.length - 1);
+        Mono.from(limitedTestee.save(TEST_BUCKET_NAME, TEST_BLOB_ID, SHORT_BYTEARRAY)).block();
+
+        assertThatThrownBy(() -> limitedTestee.read(TEST_BUCKET_NAME, TEST_BLOB_ID).readAllBytes())
+            .hasStackTraceContaining("maximum blob size");
+    }
+
+    @Test
+    void readReactiveShouldFailRatherThanTruncateWhenBlobExceedsMaximumSize() {
+        AESBlobStoreDAO limitedTestee = new AESBlobStoreDAO(underlying, CRYPTO_CONFIG, SHORT_BYTEARRAY.length - 1);
+        Mono.from(limitedTestee.save(TEST_BUCKET_NAME, TEST_BLOB_ID, SHORT_BYTEARRAY)).block();
+
+        assertThatThrownBy(() -> Mono.from(limitedTestee.readReactive(TEST_BUCKET_NAME, TEST_BLOB_ID)).block().readAllBytes())
+            .hasStackTraceContaining("maximum blob size");
+    }
+
+    @Test
+    void readBytesShouldFailRatherThanTruncateWhenBlobExceedsMaximumSize() {
+        AESBlobStoreDAO limitedTestee = new AESBlobStoreDAO(underlying, CRYPTO_CONFIG, SHORT_BYTEARRAY.length - 1);
+        Mono.from(limitedTestee.save(TEST_BUCKET_NAME, TEST_BLOB_ID, SHORT_BYTEARRAY)).block();
+
+        assertThatThrownBy(() -> Mono.from(limitedTestee.readBytes(TEST_BUCKET_NAME, TEST_BLOB_ID)).block())
+            .hasStackTraceContaining("maximum blob size");
+    }
+
+    @Test
+    void readShouldSucceedWhenBlobSizeEqualsMaximumSize() throws Exception {
+        AESBlobStoreDAO limitedTestee = new AESBlobStoreDAO(underlying, CRYPTO_CONFIG, SHORT_BYTEARRAY.length);
+        Mono.from(limitedTestee.save(TEST_BUCKET_NAME, TEST_BLOB_ID, SHORT_BYTEARRAY)).block();
+
+        assertThat(limitedTestee.read(TEST_BUCKET_NAME, TEST_BLOB_ID).readAllBytes())
+            .isEqualTo(SHORT_BYTEARRAY);
+    }
+
+    @Test
+    void readShouldFailWhenCiphertextIsTruncatedAtASegmentBoundary() {
+        Mono.from(testee.save(TEST_BUCKET_NAME, TEST_BLOB_ID, ELEVEN_KILOBYTES)).block();
+        byte[] ciphertext = Mono.from(underlying.readBytes(TEST_BUCKET_NAME, TEST_BLOB_ID)).block();
+        Mono.from(underlying.save(TEST_BUCKET_NAME, TEST_BLOB_ID,
+            Arrays.copyOf(ciphertext, PBKDF2StreamingAeadFactory.SEGMENT_SIZE))).block();
+
+        assertThatThrownBy(() -> testee.read(TEST_BUCKET_NAME, TEST_BLOB_ID).readAllBytes())
+            .isNotNull();
+    }
+
+    @Test
+    void readBytesShouldFailWhenCiphertextIsTruncatedAtASegmentBoundary() {
+        Mono.from(testee.save(TEST_BUCKET_NAME, TEST_BLOB_ID, ELEVEN_KILOBYTES)).block();
+        byte[] ciphertext = Mono.from(underlying.readBytes(TEST_BUCKET_NAME, TEST_BLOB_ID)).block();
+        Mono.from(underlying.save(TEST_BUCKET_NAME, TEST_BLOB_ID,
+            Arrays.copyOf(ciphertext, PBKDF2StreamingAeadFactory.SEGMENT_SIZE))).block();
+
+        assertThatThrownBy(() -> Mono.from(testee.readBytes(TEST_BUCKET_NAME, TEST_BLOB_ID)).block())
+            .isNotNull();
     }
 
     @Override
