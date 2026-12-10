@@ -178,7 +178,8 @@ public class ListeningCurrentQuotaUpdater implements EventListener.ReactiveGroup
         if (mailboxContainedMessages) {
             return Mono.from(currentQuotaManager.decrease(new QuotaOperation(mailboxDeletionEvent.getQuotaRoot(),
                     mailboxDeletionEvent.getDeletedMessageCount(),
-                    mailboxDeletionEvent.getTotalDeletedSize())));
+                    mailboxDeletionEvent.getTotalDeletedSize())))
+                .then(dispatchNewQuota(mailboxDeletionEvent.getQuotaRoot(), mailboxDeletionEvent.getUsername()));
         }
         return Mono.empty();
     }
