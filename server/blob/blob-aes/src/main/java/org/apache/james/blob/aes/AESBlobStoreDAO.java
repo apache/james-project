@@ -39,6 +39,7 @@ import org.apache.james.util.Size;
 import org.reactivestreams.Publisher;
 
 import com.github.fge.lambdas.Throwing;
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
 import com.google.common.io.ByteSource;
 import com.google.common.io.CountingOutputStream;
@@ -59,10 +60,18 @@ public class AESBlobStoreDAO implements BlobStoreDAO {
         .orElse(100L * 1024 * 1024);
     private final BlobStoreDAO underlying;
     private final AesGcmHkdfStreaming streamingAead;
+    private final long maximumBlobSize;
 
     public AESBlobStoreDAO(BlobStoreDAO underlying, CryptoConfig cryptoConfig) {
+        this(underlying, cryptoConfig, MAXIMUM_BLOB_SIZE);
+    }
+
+    @VisibleForTesting
+    AESBlobStoreDAO(BlobStoreDAO underlying, CryptoConfig cryptoConfig, long maximumBlobSize) {
+        Preconditions.checkArgument(maximumBlobSize > 0, "Maximum blob size must be strictly positive");
         this.underlying = underlying;
         this.streamingAead = PBKDF2StreamingAeadFactory.newAesGcmHkdfStreaming(cryptoConfig);
+        this.maximumBlobSize = maximumBlobSize;
     }
 
     private Pair<FileBackedOutputStream, Long> encrypt(InputStream input) throws IOException {
@@ -85,7 +94,7 @@ public class AESBlobStoreDAO implements BlobStoreDAO {
         try {
             return new SizeLimitedInputStream(
                 streamingAead.newDecryptingStream(ciphertext, PBKDF2StreamingAeadFactory.EMPTY_ASSOCIATED_DATA),
-                MAXIMUM_BLOB_SIZE);
+                maximumBlobSize);
         } catch (GeneralSecurityException e) {
             throw new IOException("Incorrect crypto setup", e);
         }
