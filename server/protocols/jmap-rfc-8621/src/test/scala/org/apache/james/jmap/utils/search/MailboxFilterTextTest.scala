@@ -134,6 +134,34 @@ class MailboxFilterTextTest {
       .containsExactly(anyField("release notes"), anyField("benoit"))
 
   @Test
+  def textWithAPipeShouldBeSearchedAsOneValue(): Unit =
+    assertThat(criteria("foo | bar"))
+      .containsExactly(anyField("foo | bar"))
+
+  @Test
+  def textWithAWordStartingWithAMinusShouldBeSearchedAsOneValue(): Unit =
+    assertThat(criteria("foo -bar"))
+      .containsExactly(anyField("foo -bar"))
+
+  @Test
+  def aWordWithoutLetterOrDigitShouldNotBeSearched(): Unit = {
+    assertThat(criteria("release - notes"))
+      .containsExactly(anyField("release"), anyField("notes"))
+    assertThat(criteria("sales & marketing"))
+      .containsExactly(anyField("sales"), anyField("marketing"))
+  }
+
+  @Test
+  def oneWordBesideAWordWithoutLetterOrDigitShouldBeSearchedAlone(): Unit =
+    assertThat(criteria("release -"))
+      .containsExactly(anyField("release"))
+
+  @Test
+  def textWithoutLetterOrDigitShouldBeSearchedAsBefore(): Unit =
+    assertThat(criteria("- &"))
+      .containsExactly(anyField("- &"))
+
+  @Test
   def blankTextShouldBeSearchedAsBefore(): Unit = {
     assertThat(criteria("")).containsExactly(anyField(""))
     assertThat(criteria("  ")).containsExactly(anyField("  "))

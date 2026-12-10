@@ -6720,6 +6720,24 @@ trait EmailQueryMethodContract {
   }
 
   @Test
+  def textFilterShouldIgnoreAWordWithoutLetterOrDigit(server: GuiceJamesServer): Unit = {
+    val mailboxProbe: MailboxProbeImpl = server.getProbe(classOf[MailboxProbeImpl])
+    mailboxProbe.createMailbox(inbox(bobUsername))
+
+    val messageId: MessageId = mailboxProbe
+      .appendMessage(bobUsername.asString, inbox(bobUsername), AppendCommand.from(Message.Builder
+        .of
+        .setSubject("Release notes")
+        .addField(new RawField("From", "Benoit Tellier <btellier@domain.tld>"))
+        .setBody("lorem ipsum", StandardCharsets.UTF_8)
+        .build))
+      .getMessageId
+
+    assertTextFilterFinds(server, "release - notes", List(messageId))
+    assertTextFilterFinds(server, "release & notes", List(messageId))
+  }
+
+  @Test
   def textFilterShouldFindAMailWithALongText(server: GuiceJamesServer): Unit = {
     val mailboxProbe: MailboxProbeImpl = server.getProbe(classOf[MailboxProbeImpl])
     mailboxProbe.createMailbox(inbox(bobUsername))

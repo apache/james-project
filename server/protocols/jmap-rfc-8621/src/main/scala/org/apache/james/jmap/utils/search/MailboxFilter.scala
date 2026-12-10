@@ -273,10 +273,19 @@ object MailboxFilter {
         case None => Right(Nil)
       }
 
-    private def searchedValues(text: String): List[String] = words(text) match {
-      case List(_) if !text.contains('"') => List(text)
-      case words if words.nonEmpty && words.size <= MaxWordsSearchedSeparately => words
-      case _ => List(text)
+    // A `|` or a `-word` is query string syntax that only works on the whole text. A word without letter or digit
+    // matches no field, so it is not searched on its own.
+    private def searchedValues(text: String): List[String] = {
+      val allWords = words(text)
+      if (text.contains('|') || allWords.exists(word => word.length > 1 && word.startsWith("-"))) {
+        List(text)
+      } else {
+        allWords.filter(_.exists(Character.isLetterOrDigit)) match {
+          case List(_) if allWords.size == 1 && !text.contains('"') => List(text)
+          case words if words.nonEmpty && words.size <= MaxWordsSearchedSeparately => words
+          case _ => List(text)
+        }
+      }
     }
 
     // An unmatched quote is dropped, so it starts no phrase.
