@@ -19,38 +19,77 @@
 
 package org.apache.james.protocols.sasl.kerberos;
 
+import java.util.Optional;
+
 import javax.security.auth.callback.UnsupportedCallbackException;
 import javax.security.sasl.SaslServer;
+
+import jakarta.inject.Inject;
 
 import org.apache.commons.configuration2.HierarchicalConfiguration;
 import org.apache.commons.configuration2.ex.ConfigurationException;
 import org.apache.commons.configuration2.tree.ImmutableNode;
+import org.apache.james.protocols.api.sasl.KerberosPrincipalLookup;
 import org.apache.james.protocols.api.sasl.SaslMechanism;
 import org.apache.james.protocols.api.sasl.SaslMechanismFactory;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class GssapiSaslMechanismFactory implements SaslMechanismFactory {
+    private static final Logger LOGGER = LoggerFactory.getLogger(GssapiSaslMechanismFactory.class);
+
     private final KeyTabPrincipalVerifier keyTabPrincipalVerifier;
     private final KerberosLoginContextFactory loginContextFactory;
     private final GssapiSaslServerFactory saslServerFactory;
+    private final Optional<KerberosPrincipalLookup> principalLookup;
 
+    /**
+     * Without a {@link KerberosPrincipalLookup}: principals are resolved with the realm mapping only, and
+     * {@code auth.gssapi.ldapPrincipalAttribute} is rejected.
+     */
     public GssapiSaslMechanismFactory() {
-        this(new KeyTabPrincipalVerifier(), new KerberosLoginContextFactory(), new JdkSaslServerFactory());
+        this(Optional.empty());
+    }
+
+    @Inject
+    public GssapiSaslMechanismFactory(Optional<KerberosPrincipalLookup> principalLookup) {
+        this(new KeyTabPrincipalVerifier(), new KerberosLoginContextFactory(), new JdkSaslServerFactory(), principalLookup);
     }
 
     GssapiSaslMechanismFactory(KeyTabPrincipalVerifier keyTabPrincipalVerifier,
                                KerberosLoginContextFactory loginContextFactory,
                                GssapiSaslServerFactory saslServerFactory) {
+        this(keyTabPrincipalVerifier, loginContextFactory, saslServerFactory, Optional.empty());
+    }
+
+    GssapiSaslMechanismFactory(KeyTabPrincipalVerifier keyTabPrincipalVerifier,
+                               KerberosLoginContextFactory loginContextFactory,
+                               GssapiSaslServerFactory saslServerFactory,
+                               Optional<KerberosPrincipalLookup> principalLookup) {
         this.keyTabPrincipalVerifier = keyTabPrincipalVerifier;
         this.loginContextFactory = loginContextFactory;
         this.saslServerFactory = saslServerFactory;
+        this.principalLookup = principalLookup;
     }
 
     @Override
     public SaslMechanism create(HierarchicalConfiguration<ImmutableNode> serverConfiguration) throws ConfigurationException {
         GssapiSaslConfiguration configuration = GssapiSaslConfiguration.from(serverConfiguration);
+        PrincipalResolver principalResolver = principalResolver(configuration);
         keyTabPrincipalVerifier.verify(configuration);
         probeAcceptorCredentials(configuration);
-        return new GssapiSaslMechanism(configuration, loginContextFactory, saslServerFactory);
+        return new GssapiSaslMechanism(configuration, principalResolver, loginContextFactory, saslServerFactory);
+    }
+
+    private PrincipalResolver principalResolver(GssapiSaslConfiguration configuration) throws ConfigurationException {
+        if (configuration.ldapPrincipalAttribute().isEmpty()) {
+            return PrincipalResolver.realmMapping(configuration.realmMapping());
+        }
+        String attribute = configuration.ldapPrincipalAttribute().get();
+        KerberosPrincipalLookup lookup = principalLookup.orElseThrow(() -> new ConfigurationException(
+            "auth.gssapi.ldapPrincipalAttribute requires an LDAP users repository"));
+        LOGGER.info("GSSAPI principals are resolved through the LDAP attribute {}", attribute);
+        return PrincipalResolver.directory(attribute, lookup);
     }
 
     private void probeAcceptorCredentials(GssapiSaslConfiguration configuration) throws ConfigurationException {

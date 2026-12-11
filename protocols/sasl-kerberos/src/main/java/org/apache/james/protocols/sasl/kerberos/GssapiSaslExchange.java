@@ -57,13 +57,14 @@ class GssapiSaslExchange implements SaslExchange {
     GssapiSaslExchange(SaslInitialRequest request,
                        SaslAuthenticator authenticator,
                        GssapiSaslConfiguration configuration,
+                       PrincipalResolver principalResolver,
                        KerberosLoginContextFactory loginContextFactory,
                        GssapiSaslServerFactory saslServerFactory) {
         this.request = request;
         this.configuration = configuration;
         this.loginContextFactory = loginContextFactory;
         this.saslServerFactory = saslServerFactory;
-        this.callbackHandler = new GssapiAuthorizeCallbackHandler(authenticator, configuration.realmMapping());
+        this.callbackHandler = new GssapiAuthorizeCallbackHandler(authenticator, principalResolver);
         this.state = State.NEW;
     }
 

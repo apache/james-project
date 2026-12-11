@@ -24,11 +24,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Optional;
 
 import org.apache.commons.configuration2.BaseHierarchicalConfiguration;
 import org.apache.commons.configuration2.ex.ConfigurationException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class GssapiSaslConfigurationTest {
     private static final String SERVICE_NAME = "imap";
@@ -99,6 +102,59 @@ class GssapiSaslConfigurationTest {
         assertThatThrownBy(() -> GssapiSaslConfiguration.from(serverConfiguration))
             .isInstanceOf(ConfigurationException.class)
             .hasMessage("auth.gssapi.principal must match the configured serviceName and serverName");
+    }
+
+    @Test
+    void shouldNotResolveThroughLdapByDefault() throws Exception {
+        Path keyTab = Files.createFile(temporaryDirectory.resolve("imap.keytab"));
+
+        assertThat(GssapiSaslConfiguration.from(configuration(keyTab.toString())).ldapPrincipalAttribute()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"krbPrincipalName", "x-principal2"})
+    void shouldReadLdapPrincipalAttribute(String attribute) throws Exception {
+        Path keyTab = Files.createFile(temporaryDirectory.resolve("imap.keytab"));
+        BaseHierarchicalConfiguration serverConfiguration = configuration(keyTab.toString());
+        serverConfiguration.addProperty("auth.gssapi.ldapPrincipalAttribute", " " + attribute + " ");
+
+        assertThat(GssapiSaslConfiguration.from(serverConfiguration).ldapPrincipalAttribute()).isEqualTo(Optional.of(attribute));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"krbPrincipalName)(uid=*", "krbPrincipalName;binary", "2principal", "1.3.6.1.4.1.5322.21.2.1", "krb principal"})
+    void shouldRejectInvalidLdapPrincipalAttribute(String attribute) throws Exception {
+        Path keyTab = Files.createFile(temporaryDirectory.resolve("imap.keytab"));
+        BaseHierarchicalConfiguration serverConfiguration = configuration(keyTab.toString());
+        serverConfiguration.addProperty("auth.gssapi.ldapPrincipalAttribute", attribute);
+
+        assertThatThrownBy(() -> GssapiSaslConfiguration.from(serverConfiguration))
+            .isInstanceOf(ConfigurationException.class)
+            .hasMessage("auth.gssapi.ldapPrincipalAttribute must be an LDAP attribute name");
+    }
+
+    @Test
+    void shouldRejectRealmMappingWithLdapPrincipalAttribute() throws Exception {
+        Path keyTab = Files.createFile(temporaryDirectory.resolve("imap.keytab"));
+        BaseHierarchicalConfiguration serverConfiguration = configuration(keyTab.toString());
+        serverConfiguration.addProperty("auth.gssapi.ldapPrincipalAttribute", "krbPrincipalName");
+        serverConfiguration.addProperty("auth.gssapi.realmMapping.realm(-1)[@name]", "CORP.EXAMPLE.COM");
+        serverConfiguration.addProperty("auth.gssapi.realmMapping.realm[@domain]", "example.com");
+
+        assertThatThrownBy(() -> GssapiSaslConfiguration.from(serverConfiguration))
+            .isInstanceOf(ConfigurationException.class)
+            .hasMessage("auth.gssapi.realmMapping and auth.gssapi.ldapPrincipalAttribute cannot be used together");
+    }
+
+    @Test
+    void shouldRejectBlankLdapPrincipalAttribute() throws Exception {
+        Path keyTab = Files.createFile(temporaryDirectory.resolve("imap.keytab"));
+        BaseHierarchicalConfiguration serverConfiguration = configuration(keyTab.toString());
+        serverConfiguration.addProperty("auth.gssapi.ldapPrincipalAttribute", " ");
+
+        assertThatThrownBy(() -> GssapiSaslConfiguration.from(serverConfiguration))
+            .isInstanceOf(ConfigurationException.class)
+            .hasMessage("auth.gssapi.ldapPrincipalAttribute must be specified");
     }
 
     private BaseHierarchicalConfiguration configuration(String keyTab) {

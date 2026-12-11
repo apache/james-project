@@ -29,13 +29,22 @@ public class GssapiSaslMechanism implements SaslMechanism {
     public static final String NAME = SaslMechanismNames.GSSAPI;
 
     private final GssapiSaslConfiguration configuration;
+    private final PrincipalResolver principalResolver;
     private final KerberosLoginContextFactory loginContextFactory;
     private final GssapiSaslServerFactory saslServerFactory;
 
     GssapiSaslMechanism(GssapiSaslConfiguration configuration,
                         KerberosLoginContextFactory loginContextFactory,
                         GssapiSaslServerFactory saslServerFactory) {
+        this(configuration, PrincipalResolver.realmMapping(configuration.realmMapping()), loginContextFactory, saslServerFactory);
+    }
+
+    GssapiSaslMechanism(GssapiSaslConfiguration configuration,
+                        PrincipalResolver principalResolver,
+                        KerberosLoginContextFactory loginContextFactory,
+                        GssapiSaslServerFactory saslServerFactory) {
         this.configuration = configuration;
+        this.principalResolver = principalResolver;
         this.loginContextFactory = loginContextFactory;
         this.saslServerFactory = saslServerFactory;
     }
@@ -52,6 +61,6 @@ public class GssapiSaslMechanism implements SaslMechanism {
 
     @Override
     public SaslExchange start(SaslInitialRequest request, SaslAuthenticator authenticator) {
-        return new GssapiSaslExchange(request, authenticator, configuration, loginContextFactory, saslServerFactory);
+        return new GssapiSaslExchange(request, authenticator, configuration, principalResolver, loginContextFactory, saslServerFactory);
     }
 }

@@ -22,6 +22,8 @@ package org.apache.james.protocols.sasl.kerberos;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Optional;
+import java.util.regex.Pattern;
 
 import javax.security.auth.kerberos.KerberosPrincipal;
 
@@ -34,9 +36,12 @@ public record GssapiSaslConfiguration(String serviceName,
                                       String principal,
                                       Path keyTab,
                                       boolean requireSSL,
-                                      RealmMapping realmMapping) {
+                                      RealmMapping realmMapping,
+                                      Optional<String> ldapPrincipalAttribute) {
     private static final String CONFIGURATION_PATH = "auth.gssapi";
     private static final boolean REQUIRE_SSL_DEFAULT = true;
+    // RFC 4512 section 1.4: an attribute descr (keystring), without options
+    private static final Pattern LDAP_ATTRIBUTE = Pattern.compile("[A-Za-z][A-Za-z0-9-]*");
 
     public static GssapiSaslConfiguration from(HierarchicalConfiguration<ImmutableNode> serverConfiguration) throws ConfigurationException {
         if (serverConfiguration.immutableConfigurationsAt(CONFIGURATION_PATH).isEmpty()) {
@@ -49,9 +54,30 @@ public record GssapiSaslConfiguration(String serviceName,
         String principal = required(configuration, "principal");
         Path keyTab = keyTab(required(configuration, "keyTab"));
         validatePrincipal(serviceName, serverName, principal);
+        Optional<String> ldapPrincipalAttribute = ldapPrincipalAttribute(configuration);
+        if (ldapPrincipalAttribute.isPresent() && !configuration.immutableConfigurationsAt("realmMapping").isEmpty()) {
+            throw new ConfigurationException("auth.gssapi.realmMapping and auth.gssapi.ldapPrincipalAttribute cannot be used together");
+        }
 
         return new GssapiSaslConfiguration(serviceName, serverName, principal, keyTab,
-            serverConfiguration.getBoolean("auth.requireSSL", REQUIRE_SSL_DEFAULT), RealmMapping.from(configuration));
+            serverConfiguration.getBoolean("auth.requireSSL", REQUIRE_SSL_DEFAULT), RealmMapping.from(configuration),
+            ldapPrincipalAttribute);
+    }
+
+    GssapiSaslConfiguration(String serviceName, String serverName, String principal, Path keyTab, boolean requireSSL,
+                            RealmMapping realmMapping) {
+        this(serviceName, serverName, principal, keyTab, requireSSL, realmMapping, Optional.empty());
+    }
+
+    private static Optional<String> ldapPrincipalAttribute(HierarchicalConfiguration<ImmutableNode> configuration) throws ConfigurationException {
+        if (!configuration.containsKey("ldapPrincipalAttribute")) {
+            return Optional.empty();
+        }
+        String value = required(configuration, "ldapPrincipalAttribute");
+        if (!LDAP_ATTRIBUTE.matcher(value).matches()) {
+            throw new ConfigurationException("auth.gssapi.ldapPrincipalAttribute must be an LDAP attribute name");
+        }
+        return Optional.of(value);
     }
 
     private static String required(HierarchicalConfiguration<ImmutableNode> configuration, String property) throws ConfigurationException {
