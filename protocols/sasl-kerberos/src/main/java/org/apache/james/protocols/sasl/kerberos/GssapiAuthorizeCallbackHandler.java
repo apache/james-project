@@ -50,12 +50,16 @@ class GssapiAuthorizeCallbackHandler implements CallbackHandler {
     private static final SaslFailure MALFORMED = SaslFailure.malformed("Malformed GSSAPI identity.");
 
     private final SaslAuthenticator authenticator;
-    private final RealmMapping realmMapping;
+    private final PrincipalResolver principalResolver;
     private Optional<SaslAuthenticationResult> result;
 
     GssapiAuthorizeCallbackHandler(SaslAuthenticator authenticator, RealmMapping realmMapping) {
+        this(authenticator, PrincipalResolver.realmMapping(realmMapping));
+    }
+
+    GssapiAuthorizeCallbackHandler(SaslAuthenticator authenticator, PrincipalResolver principalResolver) {
         this.authenticator = authenticator;
-        this.realmMapping = realmMapping;
+        this.principalResolver = principalResolver;
         this.result = Optional.empty();
     }
 
@@ -76,9 +80,12 @@ class GssapiAuthorizeCallbackHandler implements CallbackHandler {
     private void authorize(AuthorizeCallback callback) {
         SaslIdentity identity;
         try {
-            Username authenticationId = resolve(canonicalPrincipal(callback.getAuthenticationID()));
+            String authenticationPrincipal = callback.getAuthenticationID();
+            Username authenticationId = resolve(canonicalPrincipal(authenticationPrincipal));
             identity = new SaslIdentity(authenticationId, Optional.ofNullable(callback.getAuthorizationID())
                 .filter(value -> !value.isEmpty())
+                // The usual echo of the client principal resolves to the same user: no second lookup
+                .filter(value -> !value.equals(authenticationPrincipal))
                 .map(this::authorizationId)
                 .orElse(authenticationId));
         } catch (UnresolvableIdentity e) {
@@ -99,7 +106,7 @@ class GssapiAuthorizeCallbackHandler implements CallbackHandler {
 
     /**
      * GSSAPI implementations echo the client principal when the client requests no specific authorization identity, so
-     * a canonically spelled Kerberos principal goes through the realm mapping like the authentication identity. Anything
+     * a canonically spelled Kerberos principal is resolved like the authentication identity. Anything
      * else is the James username the client asks to act as, and the authenticator applies the usual delegation rules.
      */
     private Username authorizationId(String authorizationId) {
@@ -129,7 +136,10 @@ class GssapiAuthorizeCallbackHandler implements CallbackHandler {
     private Username resolve(CanonicalKerberosPrincipal principal) {
         Optional<Username> username;
         try {
-            username = realmMapping.resolve(principal);
+            username = principalResolver.resolve(principal);
+        } catch (PrincipalResolver.LookupFailure e) {
+            throw new UnresolvableIdentity(SaslFailure.serverError(Optional.empty(), Optional.empty(),
+                "GSSAPI principal could not be resolved to a James identity.", e.getCause()));
         } catch (IllegalArgumentException e) {
             throw new UnresolvableIdentity(MALFORMED);
         }

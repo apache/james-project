@@ -26,6 +26,7 @@ import org.apache.james.filesystem.api.JamesDirectoriesProvider;
 import org.apache.james.modules.server.DNSServiceModule;
 import org.apache.james.modules.server.DropWizardMetricsModule;
 import org.apache.james.onami.lifecycle.PreDestroyModule;
+import org.apache.james.protocols.api.sasl.KerberosPrincipalLookup;
 import org.apache.james.server.core.configuration.Configuration;
 import org.apache.james.server.core.configuration.ConfigurationProvider;
 import org.apache.james.server.core.configuration.FileConfigurationProvider;
@@ -38,6 +39,7 @@ import org.apache.james.utils.PropertiesProvider;
 import com.google.inject.AbstractModule;
 import com.google.inject.Provides;
 import com.google.inject.multibindings.Multibinder;
+import com.google.inject.multibindings.OptionalBinder;
 
 public class CommonServicesModule extends AbstractModule {
 
@@ -71,6 +73,9 @@ public class CommonServicesModule extends AbstractModule {
         bind(ConfigurationProvider.class).toInstance(new FileConfigurationProvider(fileSystem, configuration));
 
         Multibinder.newSetBinder(binder(), GuiceProbe.class).addBinding().to(DataProbeImpl.class);
+
+        // Set by the LDAP users repository modules, for GSSAPI auth.gssapi.ldapPrincipalAttribute
+        OptionalBinder.newOptionalBinder(binder(), KerberosPrincipalLookup.class);
     }
 
     @Provides
