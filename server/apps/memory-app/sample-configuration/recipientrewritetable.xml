@@ -24,5 +24,6 @@
 <recipientrewritetable>
   <recursiveMapping>true</recursiveMapping>
   <mappingLimit>10</mappingLimit>
+  <sendersMaxLookups>500</sendersMaxLookups>
 </recipientrewritetable>
 

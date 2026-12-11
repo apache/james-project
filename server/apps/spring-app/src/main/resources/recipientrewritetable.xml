@@ -42,5 +42,6 @@
 <recipientrewritetable class="org.apache.james.rrt.jpa.JPARecipientRewriteTable">
    <recursiveMapping>true</recursiveMapping>
    <mappingLimit>10</mappingLimit>
+   <sendersMaxLookups>500</sendersMaxLookups>
 </recipientrewritetable>
 
