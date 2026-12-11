@@ -52,7 +52,9 @@ public class CompressProcessor extends AbstractProcessor<CompressRequest> implem
     @Override
     protected Mono<Void> doProcess(CompressRequest request, Responder responder, ImapSession session) {
         return Mono.fromRunnable(() -> {
-            if (session.isCompressionSupported()) {
+            if (!request.getCommand().validForState(session.getState())) {
+                responder.respond(factory.taggedNo(request.getTag(), request.getCommand(), HumanReadableText.INVALID_COMMAND));
+            } else if (session.isCompressionSupported()) {
                 Object obj = session.getAttribute(COMPRESSED);
                 if (obj != null) {
                     responder.respond(factory.taggedNo(request.getTag(), request.getCommand(), HumanReadableText.COMPRESS_ALREADY_ACTIVE,
@@ -65,6 +67,9 @@ public class CompressProcessor extends AbstractProcessor<CompressRequest> implem
 
                         if (activateCompression(responder, session, response)) {
                             session.setAttribute(COMPRESSED, true);
+                        } else {
+                            // The session can not start compression safely (see ImapSession#startCompression)
+                            responder.respond(factory.taggedNo(request.getTag(), request.getCommand(), HumanReadableText.INVALID_COMMAND));
                         }
                     }
                 }

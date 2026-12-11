@@ -21,6 +21,7 @@ package org.apache.james.imap.processor;
 
 import jakarta.inject.Inject;
 
+import org.apache.commons.lang3.StringUtils;
 import org.apache.james.imap.api.display.HumanReadableText;
 import org.apache.james.imap.api.message.response.StatusResponse;
 import org.apache.james.imap.api.message.response.StatusResponseFactory;
@@ -36,6 +37,8 @@ import org.apache.james.util.MDCBuilder;
 import org.apache.james.util.ReactorUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import com.google.common.base.Splitter;
 
 import reactor.core.publisher.Mono;
 
@@ -54,8 +57,17 @@ public class CreateProcessor extends AbstractMailboxProcessor<CreateRequest> {
     @Override
     protected Mono<Void> processRequestReactive(CreateRequest request, ImapSession session, Responder responder) {
         MailboxManager mailboxManager = getMailboxManager();
+        char delimiter = session.getMailboxSession().getPathDelimiter();
+        String delimiterString = Character.toString(delimiter);
+        if (Splitter.on(delimiter).splitToStream(request.getMailboxName()).allMatch(String::isEmpty)) {
+            // Empty, or made of hierarchy delimiters only
+            taggedBad(request, responder, HumanReadableText.ILLEGAL_ARGUMENTS);
+            return Mono.empty();
+        }
+        // RFC 3501 6.3.3: a name suffixed with the hierarchy delimiter creates the name without it
+        String mailboxName = StringUtils.removeEnd(request.getMailboxName(), delimiterString);
 
-        return Mono.fromCallable(() -> pathConverterFactory.forSession(session).buildFullPath(request.getMailboxName()))
+        return Mono.fromCallable(() -> pathConverterFactory.forSession(session).buildFullPath(mailboxName))
             .flatMap(requestedPath -> newMailboxPath(requestedPath, session))
             .flatMap(mailboxPath -> Mono.from(mailboxManager.createMailboxReactive(mailboxPath, session.getMailboxSession())))
             .switchIfEmpty(Mono.fromRunnable(() -> taggedBad(request, responder, HumanReadableText.FAILURE_MAILBOX_NAME)))

@@ -211,6 +211,28 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
         }
     }
 
+    /**
+     * Flushes in one event loop task: the buffer of the composer is written then reset without the event loop running
+     * in between (a continuation line of AUTHENTICATE answers with the same composer).
+     */
+    private static void flushOnEventLoop(ChannelHandlerContext ctx, ImapResponseComposerImpl response) throws IOException {
+        try {
+            if (ctx.channel().eventLoop().inEventLoop()) {
+                response.flush();
+                return;
+            }
+            ctx.channel().eventLoop().submit(() -> {
+                response.flush();
+                return null;
+            }).syncUninterruptibly();
+        } catch (Exception e) {
+            // The responses are lost: the client would wait for them forever, and the next commands must not run
+            LOGGER.error("Failed to write IMAP responses, closing the connection", e);
+            ctx.channel().close();
+            throw e;
+        }
+    }
+
     private void resumeReadingIfDrained(ChannelHandlerContext ctx, ImapLinerarizer linearizer) {
         if (linearizer.throttledCount.get() < maxPipelinedRequests) {
             resumeReading(ctx.channel());
@@ -563,7 +585,7 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
                     if (session.getState() == ImapSessionState.LOGOUT) {
                         // Make sure we close the channel after all the buffers were flushed out
                         // Write the pending responses (eg the BYE of a third authentication failure) before closing
-                        response.flush();
+                        flushOnEventLoop(ctx, response);
                         Channel channel = ctx.channel();
                         if (channel.isActive()) {
                             channel.writeAndFlush(Unpooled.EMPTY_BUFFER).addListener(ChannelFutureListener.CLOSE);
@@ -582,14 +604,20 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
                             ctx.fireExceptionCaught(failure);
                         }
                     }
+                    if (signal.isOnComplete() || signal.isOnError()) {
+                        // Clean up before the responses are written: the client answers them right away (eg a refused
+                        // COMPRESS must no longer hold back its next command). And before releasing the slot: the next
+                        // request can start right after, its heartbeat must not be removed by this cleanup
+                        afterIDLEUponProcessing(ctx);
+                        endRefusedCompress(ctx, session, message);
+                    }
+                    // Write the responses before releasing the slot: a request read once it is released runs right
+                    // away on the event loop, its responses would otherwise overtake these ones (RFC 9051 section 5.5).
+                    // Outside of the lock: the event loop may wait for it in channelRead
+                    flushOnEventLoop(ctx, response);
                     Object waitingMessage;
                     synchronized (linearalizer) {
-                        // Clean up before releasing the slot: the next request can start right after,
-                        // its heartbeat and its in-flight handle must not be removed by this cleanup
-                        if (signal.isOnComplete() || signal.isOnError()) {
-                            afterIDLEUponProcessing(ctx);
-                            endRefusedCompress(ctx, session, message);
-                        }
+                        // Before releasing the slot: the in-flight handle of the next request must not be removed
                         disposableAttribute.set(null);
                         waitingMessage = linearalizer.poll();
                         // RFC 9051 section 5.5: keep the slot for the next queued request, so that a request read
@@ -600,7 +628,6 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
                         ctx.fireExceptionCaught(signal.getThrowable());
                     }
                     resumeReadingIfDrained(ctx, linearalizer);
-                    response.flush();
                     ctx.fireChannelReadComplete();
                     if (waitingMessage != null) {
                         if (signal.isOnComplete()) {
