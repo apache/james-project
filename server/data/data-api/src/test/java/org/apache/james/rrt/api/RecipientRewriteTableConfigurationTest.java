@@ -82,9 +82,9 @@ class RecipientRewriteTableConfigurationTest {
     }
 
     @Test
-    void sendersMaxLookupsShouldHaveADefault() throws ConfigurationException {
+    void sendersMaxLookupsShouldBeUnlimitedByDefault() throws ConfigurationException {
         assertThat(RecipientRewriteTableConfiguration.fromConfiguration(new BaseHierarchicalConfiguration()).getSendersMaxLookups())
-            .isEqualTo(500);
+            .isEqualTo(Integer.MAX_VALUE);
     }
 
     @Test

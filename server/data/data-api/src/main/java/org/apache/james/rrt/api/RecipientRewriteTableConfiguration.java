@@ -34,7 +34,7 @@ public class RecipientRewriteTableConfiguration {
     public static final boolean RECURSIVE_MAPPING_ENABLED = true;
     public static final int DEFAULT_ENABLED_MAPPING_LIMIT = 10;
     public static final int DISABLED_MAPPING_LIMIT = 0;
-    public static final int DEFAULT_SENDERS_MAX_LOOKUPS = 500;
+    public static final int UNLIMITED_SENDERS_MAX_LOOKUPS = Integer.MAX_VALUE;
 
     public static final RecipientRewriteTableConfiguration DEFAULT_ENABLED = new RecipientRewriteTableConfiguration(RECURSIVE_MAPPING_ENABLED, DEFAULT_ENABLED_MAPPING_LIMIT);
     public static final RecipientRewriteTableConfiguration DISABLED = new RecipientRewriteTableConfiguration(!RECURSIVE_MAPPING_ENABLED, DISABLED_MAPPING_LIMIT);
@@ -49,7 +49,7 @@ public class RecipientRewriteTableConfiguration {
 
     @VisibleForTesting
     public RecipientRewriteTableConfiguration(boolean recursive, int mappingLimit) {
-        this(recursive, mappingLimit, DEFAULT_SENDERS_MAX_LOOKUPS);
+        this(recursive, mappingLimit, UNLIMITED_SENDERS_MAX_LOOKUPS);
     }
 
     @VisibleForTesting
@@ -69,7 +69,7 @@ public class RecipientRewriteTableConfiguration {
         } else {
             mappingLimit = DISABLED_MAPPING_LIMIT;
         }
-        int sendersMaxLookups = config.getInt("sendersMaxLookups", DEFAULT_SENDERS_MAX_LOOKUPS);
+        int sendersMaxLookups = config.getInt("sendersMaxLookups", UNLIMITED_SENDERS_MAX_LOOKUPS);
         if (sendersMaxLookups < 1) {
             throw new ConfigurationException("The minimum sendersMaxLookups is 1");
         }

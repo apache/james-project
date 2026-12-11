@@ -16,5 +16,6 @@ to get some examples and hints.
 | sendersMaxLookups
 | Maximum number of lookups performed in order to list the addresses a user can send from, or to check that a user can send
 from a given address. This bounds the load caused by users having many aliases and alias domains. When exceeded, a warning
-is logged, the list is truncated and the checked sender is refused. Mail delivery is not affected. Default 500.
+is logged, the list is truncated and the checked sender is refused. Mail delivery is not affected. Default
+unlimited. The sample configuration sets it to 500.
 |===
