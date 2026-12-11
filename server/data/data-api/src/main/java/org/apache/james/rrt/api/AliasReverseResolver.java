@@ -23,6 +23,16 @@ import org.apache.james.core.MailAddress;
 import org.apache.james.core.Username;
 import org.reactivestreams.Publisher;
 
+import reactor.core.publisher.Flux;
+
 public interface AliasReverseResolver {
     Publisher<MailAddress> listAddresses(Username user);
+
+    /**
+     * Whether listAddresses contains the address. Implementations should avoid checking the other addresses of the user.
+     */
+    default Publisher<Boolean> hasAddress(Username user, MailAddress address) {
+        return Flux.from(listAddresses(user))
+            .any(address::equals);
+    }
 }

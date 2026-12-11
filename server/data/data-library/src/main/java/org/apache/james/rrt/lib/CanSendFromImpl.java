@@ -19,9 +19,8 @@
 package org.apache.james.rrt.lib;
 
 import jakarta.inject.Inject;
+import jakarta.mail.internet.AddressException;
 
-import org.apache.commons.lang3.tuple.Pair;
-import org.apache.james.core.Domain;
 import org.apache.james.core.MailAddress;
 import org.apache.james.core.Username;
 import org.apache.james.rrt.api.AliasReverseResolver;
@@ -35,11 +34,6 @@ import reactor.core.publisher.Mono;
 
 public class CanSendFromImpl implements CanSendFrom {
 
-    @FunctionalInterface
-    interface DomainFetcher {
-        Flux<Pair<Domain, Integer>> fetch(Domain domain);
-    }
-
     private static final Logger LOGGER = LoggerFactory.getLogger(CanSendFromImpl.class);
     private final AliasReverseResolver aliasReverseResolver;
 
@@ -51,9 +45,7 @@ public class CanSendFromImpl implements CanSendFrom {
     @Override
     public boolean userCanSendFrom(Username connectedUser, Username fromUser) {
         try {
-            return connectedUser.equals(fromUser) ||  allValidFromAddressesForUser(connectedUser)
-                .map(Username::fromMailAddress)
-                .any(fromUser::equals)
+            return Mono.from(userCanSendFromReactive(connectedUser, fromUser))
                 .block();
         } catch (Exception e) {
             LOGGER.warn("Error upon {} mapping resolution for {}. You might want to audit mapping content for this mapping entry. ",
@@ -68,9 +60,13 @@ public class CanSendFromImpl implements CanSendFrom {
         if (connectedUser.equals(fromUser)) {
             return Mono.just(true);
         }
-        return allValidFromAddressesForUser(connectedUser)
-            .map(Username::fromMailAddress)
-            .any(fromUser::equals);
+        if (!fromUser.hasDomainPart()) {
+            return Mono.just(false);
+        }
+        return Mono.fromCallable(fromUser::asMailAddress)
+            .flatMap(address -> Mono.from(aliasReverseResolver.hasAddress(connectedUser, address)))
+            .onErrorResume(AddressException.class, e -> Mono.empty())
+            .defaultIfEmpty(false);
     }
 
     @Override

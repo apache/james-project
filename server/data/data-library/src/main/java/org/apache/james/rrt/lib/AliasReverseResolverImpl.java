@@ -20,10 +20,10 @@
 package org.apache.james.rrt.lib;
 
 import java.util.EnumSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import jakarta.inject.Inject;
@@ -55,75 +55,86 @@ public class AliasReverseResolverImpl implements AliasReverseResolver {
 
     @Override
     public Flux<MailAddress> listAddresses(Username user) {
-        return Mono.fromCallable(user::asMailAddress)
-            .flatMapMany(userAddress -> {
-                Mono<Set<MailAddress>> userRecipients = resolve(userAddress, ALL_BUT_FORWARD).cache();
-                Mono<Boolean> userIsDeliverable = resolve(userAddress, ALL_TYPES).hasElement().cache();
+        return Mono.fromCallable(() -> new DeliveryCheck(user.asMailAddress()))
+            .flatMapMany(deliveryCheck -> candidateAddresses(user)
+                .flatMapSequential(candidate -> Mono.just(candidate)
+                    .filterWhen(deliveryCheck::reachesUser), ReactorUtils.DEFAULT_CONCURRENCY));
+    }
 
-                return candidateAddresses(user)
-                    .flatMapSequential(candidate -> Mono.just(candidate)
-                        .filter(userAddress::equals)
-                        .switchIfEmpty(Mono.just(candidate)
-                            .filterWhen(address -> reachesUser(address, userAddress, userRecipients))
-                            .filterWhen(address -> isDeliverable(address, userIsDeliverable))),
-                        ReactorUtils.DEFAULT_CONCURRENCY);
+    /**
+     * Resolves the sole requested address, prior to looking for it in the candidates: the cost of refusing a sender does
+     * not depend on the number of aliases of the user.
+     */
+    @Override
+    public Mono<Boolean> hasAddress(Username user, MailAddress address) {
+        return Mono.fromCallable(() -> new DeliveryCheck(user.asMailAddress()))
+            .flatMap(deliveryCheck -> deliveryCheck.reachesUser(address))
+            .flatMap(reachesUser -> {
+                if (reachesUser) {
+                    return candidateAddresses(user).any(address::equals);
+                }
+                return Mono.just(false);
             });
     }
 
     /**
-     * Walks the aliases and the domain aliases backward, from the user. This only looks at one mapping at a time: whether
-     * the mail of a candidate actually reaches the user is up to {@link #reachesUser}.
+     * Walks the aliases and the domain aliases backward, from the user.
+     *
+     * The mail of a candidate goes through the user, unless its resolution fails: this is up to {@link DeliveryCheck}.
      */
     private Flux<MailAddress> candidateAddresses(Username user) {
-        CanSendFromImpl.DomainFetcher domains = domainFetcher();
+        Function<Domain, Flux<Domain>> domainAliases = memoizedDomainAliases();
 
         return relatedAliases(user)
-            .flatMap(aliasWithDepth -> {
-                Username allowedUser = aliasWithDepth.getLeft();
-                return allowedUser.getDomainPart()
-                    .map(domain -> Flux.concat(
-                        Flux.just(allowedUser),
-                        domains.fetch(domain)
-                            .filter(domainWithDepth -> isWithinMappingLimit(aliasWithDepth.getRight() + domainWithDepth.getRight()))
-                            .map(domainWithDepth -> allowedUser.withOtherDomain(domainWithDepth.getLeft()))
-                            .filterWhen(aliasDomainAddress -> resolvesTo(aliasDomainAddress, allowedUser))))
-                    .orElseGet(() -> Flux.just(allowedUser));
-            })
+            .flatMap(aliasWithDepth -> Flux.concat(
+                Flux.just(aliasWithDepth.getLeft()),
+                aliasDomainAddresses(aliasWithDepth.getLeft(), aliasWithDepth.getRight(), domainAliases)))
             .map(Throwing.function(Username::asMailAddress).sneakyThrow())
             .distinct();
     }
 
-    /**
-     * An address reaches the user when its mail is delivered to the user, or everywhere the mail of the user is delivered
-     * (an administrator may have redirected the user).
-     *
-     * Forwards are left out, as they are applied once the recipient is resolved: users manage their own forwards, which
-     * should neither grant nor revoke an address.
-     */
-    private Mono<Boolean> reachesUser(MailAddress address, MailAddress userAddress, Mono<Set<MailAddress>> userRecipients) {
-        return resolve(address, ALL_BUT_FORWARD)
-            .flatMap(recipients -> {
-                if (recipients.contains(userAddress)) {
-                    return Mono.just(true);
-                }
-                return userRecipients.map(expected -> !expected.isEmpty() && recipients.containsAll(expected));
-            })
-            .defaultIfEmpty(false);
-    }
+    private class DeliveryCheck {
+        private final MailAddress userAddress;
+        private final Mono<Set<MailAddress>> userRecipients;
 
-    /**
-     * Forwards count in the mapping limit when the mailet container is configured to resolve them along with the other
-     * mappings: the mail of the address should not bounce when the one of the user does not.
-     */
-    private Mono<Boolean> isDeliverable(MailAddress address, Mono<Boolean> userIsDeliverable) {
-        return resolve(address, ALL_TYPES)
-            .hasElement()
-            .flatMap(deliverable -> {
-                if (deliverable) {
-                    return Mono.just(true);
-                }
-                return userIsDeliverable.map(userDeliverable -> !userDeliverable);
-            });
+        private DeliveryCheck(MailAddress userAddress) {
+            this.userAddress = userAddress;
+            this.userRecipients = resolve(userAddress, ALL_TYPES).cache();
+        }
+
+        /**
+         * An address reaches the user when its mail is delivered to the user, or everywhere the mail of the user is
+         * delivered (the user may forward its mail without keeping a copy).
+         */
+        private Mono<Boolean> reachesUser(MailAddress address) {
+            if (address.equals(userAddress)) {
+                return Mono.just(true);
+            }
+            return resolve(address, ALL_TYPES)
+                .flatMap(recipients -> {
+                    if (recipients.contains(userAddress)) {
+                        return Mono.just(true);
+                    }
+                    return userRecipients.map(expected -> !expected.isEmpty() && recipients.containsAll(expected))
+                        .defaultIfEmpty(false);
+                })
+                .switchIfEmpty(Mono.defer(() -> reachesUndeliverableUser(address)));
+        }
+
+        /**
+         * Users manage their own forwards: a failing one should not revoke their addresses.
+         */
+        private Mono<Boolean> reachesUndeliverableUser(MailAddress address) {
+            return userRecipients.hasElement()
+                .flatMap(userIsDeliverable -> {
+                    if (userIsDeliverable) {
+                        return Mono.just(false);
+                    }
+                    return resolve(address, ALL_BUT_FORWARD)
+                        .map(recipients -> recipients.contains(userAddress))
+                        .defaultIfEmpty(false);
+                });
+        }
     }
 
     /**
@@ -184,41 +195,37 @@ public class AliasReverseResolverImpl implements AliasReverseResolver {
             });
     }
 
-    private CanSendFromImpl.DomainFetcher domainFetcher() {
-        return new CanSendFromImpl.DomainFetcher() {
-            private final Map<Domain, List<Pair<Domain, Integer>>> memoized = new ConcurrentHashMap<>();
-            @Override
-            public Flux<Pair<Domain, Integer>> fetch(Domain domain) {
-                if (memoized.containsKey(domain)) {
-                    return Flux.fromIterable(memoized.get(domain));
-                }
-                return fetchDomains(domain)
-                    .collect(Collectors.toList())
-                    .doOnNext(next -> memoized.put(domain, next))
-                    .flatMapIterable(i -> i);
-            }
-        };
+    /**
+     * Expansion stops at an address that has user level mappings leading elsewhere: the mail of the addresses of its own
+     * alias domains goes through it.
+     */
+    private Flux<Username> aliasDomainAddresses(Username user, int depth, Function<Domain, Flux<Domain>> domainAliases) {
+        return user.getDomainPart()
+            .map(domain -> {
+                Set<Domain> visited = ConcurrentHashMap.newKeySet();
+                visited.add(domain);
+                return Flux.just(Pair.of(domain, depth))
+                    .expand(value -> {
+                        if (!isWithinMappingLimit(value.getRight() + 1)) {
+                            return Flux.empty();
+                        }
+                        return domainAliases.apply(value.getLeft())
+                            .filter(visited::add)
+                            .filterWhen(aliasDomain -> resolvesTo(user.withOtherDomain(aliasDomain), user))
+                            .map(aliasDomain -> Pair.of(aliasDomain, value.getRight() + 1));
+                    })
+                    .skip(1)
+                    .map(value -> user.withOtherDomain(value.getLeft()));
+            })
+            .orElse(Flux.empty());
     }
 
-    private Flux<Pair<Domain, Integer>> fetchDomains(Domain domain) {
-        Pair<Domain, Integer> domainWithDepth = Pair.of(domain, 0);
-        Flux<Pair<Domain, Integer>> flux = Flux.just(domainWithDepth);
-        return expandDomains(flux, domain);
-    }
-
-    private Flux<Pair<Domain, Integer>> expandDomains(Flux<Pair<Domain, Integer>> flux, Domain domain) {
-        Set<Domain> visited = ConcurrentHashMap.newKeySet();
-        visited.add(domain);
-        return flux.expand(value -> {
-                if (!isWithinMappingLimit(value.getRight() + 1)) {
-                    return Flux.empty();
-                }
-                return recipientRewriteTable.listSourcesReactive(Mapping.domainAlias(value.getKey()))
-                    .map(MappingSource::asDomain)
-                    .handle(ReactorUtils.publishIfPresent())
-                    .filter(visited::add)
-                    .map(u -> Pair.of(u, value.getRight() + 1));
-            });
+    private Function<Domain, Flux<Domain>> memoizedDomainAliases() {
+        Map<Domain, Flux<Domain>> memoized = new ConcurrentHashMap<>();
+        return domain -> memoized.computeIfAbsent(domain, key -> recipientRewriteTable.listSourcesReactive(Mapping.domainAlias(key))
+            .map(MappingSource::asDomain)
+            .handle(ReactorUtils.<Domain>publishIfPresent())
+            .cache());
     }
 
     private long getMappingLimit() {
