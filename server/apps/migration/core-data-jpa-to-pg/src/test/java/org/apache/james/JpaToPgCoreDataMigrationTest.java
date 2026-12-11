@@ -288,8 +288,8 @@ class JpaToPgCoreDataMigrationTest {
             softly.assertThat(actual.getErrorMessage()).isEqualTo(expected.getErrorMessage());
             softly.assertThat(actual.getRemoteHost()).isEqualTo(expected.getRemoteHost());
             softly.assertThat(actual.getRemoteAddr()).isEqualTo(expected.getRemoteAddr());
-            // JPA implementation trucates the date to seconds losing precision in the process
-            softly.assertThat(actual.getLastUpdated().toInstant()).isEqualTo(expected.getLastUpdated().toInstant().truncatedTo(ChronoUnit.SECONDS));
+            // Since OpenJPA 4.2.0, MariaDB DATETIME columns keep fractional seconds (microsecond precision)
+            softly.assertThat(actual.getLastUpdated().toInstant()).isEqualTo(expected.getLastUpdated().toInstant().truncatedTo(ChronoUnit.MICROS));
             softly.assertThat(actual.getPerRecipientSpecificHeaders()).isEqualTo(expected.getPerRecipientSpecificHeaders());
         }));
     }

@@ -62,7 +62,7 @@ public class MariaDBExtension implements GuiceModuleTestExtension {
     @Override
     public void beforeEach(ExtensionContext extensionContext) throws Exception {
         var dbName = UUID.randomUUID().toString().replace('-', '_');
-        String script = String.format("create database %s; grant all on %s.* to %s", dbName, dbName, container.getUsername());
+        String script = String.format("create database `%s`; grant all on `%s`.* to %s", dbName, dbName, container.getUsername());
         container.execInContainer("mariadb", "-u", "root", "--password=" + container.getPassword(), "--execute", script);
         container.withDatabaseName(dbName);
         jpaConfiguration = JPAConfiguration.builder()
