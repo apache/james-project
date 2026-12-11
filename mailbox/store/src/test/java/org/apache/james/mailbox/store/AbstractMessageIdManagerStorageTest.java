@@ -42,6 +42,7 @@ import org.apache.james.mailbox.MessageUid;
 import org.apache.james.mailbox.ModSeq;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.exception.MailboxNotFoundException;
+import org.apache.james.mailbox.exception.TooManyUserFlagsException;
 import org.apache.james.mailbox.fixture.MailboxFixture;
 import org.apache.james.mailbox.model.ComposedMessageIdWithMetaData;
 import org.apache.james.mailbox.model.DeleteResult;
@@ -52,6 +53,7 @@ import org.apache.james.mailbox.model.MailboxACL.Rfc4314Rights;
 import org.apache.james.mailbox.model.MailboxACL.Right;
 import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.MessageId;
+import org.apache.james.mailbox.model.MessageRange;
 import org.apache.james.mailbox.model.MessageResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -1242,5 +1244,49 @@ public abstract class AbstractMessageIdManagerStorageTest {
         assertThat(messages)
             .extracting(MessageResult::getFlags)
             .containsOnly(FlagsBuilder.builder().add(Flags.Flag.FLAGGED, Flags.Flag.RECENT).build());
+    }
+
+    @Test
+    void setInMailboxesShouldDropExceedingUserFlags() throws Exception {
+        MessageId messageId = testingData.persist(aliceMailbox1.getMailboxId(), messageUid1, flagsAboveTheLimit(), aliceSession);
+
+        messageIdManager.setInMailboxes(messageId, ImmutableList.of(aliceMailbox2.getMailboxId()), aliceSession);
+
+        assertExceedingUserFlagsDropped(messageId, aliceMailbox2);
+    }
+
+    @Test
+    void copyMessagesShouldDropExceedingUserFlags() throws Exception {
+        MessageId messageId = testingData.persist(aliceMailbox1.getMailboxId(), messageUid1, flagsAboveTheLimit(), aliceSession);
+
+        testingData.getMailboxManager().copyMessages(MessageRange.all(), aliceMailbox1.getMailboxId(), aliceMailbox2.getMailboxId(), aliceSession);
+
+        assertExceedingUserFlagsDropped(messageId, aliceMailbox2);
+    }
+
+    @Test
+    void moveMessagesShouldDropExceedingUserFlags() throws Exception {
+        MessageId messageId = testingData.persist(aliceMailbox1.getMailboxId(), messageUid1, flagsAboveTheLimit(), aliceSession);
+
+        testingData.getMailboxManager().moveMessages(MessageRange.all(), aliceMailbox1.getMailboxId(), aliceMailbox2.getMailboxId(), aliceSession);
+
+        assertThat(messageIdManager.getMessage(messageId, FetchGroup.MINIMAL, aliceSession))
+            .extracting(MessageResult::getMailboxId)
+            .containsExactly(aliceMailbox2.getMailboxId());
+        assertExceedingUserFlagsDropped(messageId, aliceMailbox2);
+    }
+
+    private Flags flagsAboveTheLimit() {
+        return FlagsBuilder.builder()
+            .add(Flags.Flag.FLAGGED)
+            .add("small", "a".repeat(TooManyUserFlagsException.MAX_USER_FLAGS_TOTAL_SIZE))
+            .build();
+    }
+
+    private void assertExceedingUserFlagsDropped(MessageId messageId, Mailbox mailbox) throws MailboxException {
+        assertThat(messageIdManager.getMessage(messageId, FetchGroup.MINIMAL, aliceSession))
+            .filteredOn(inMailbox(mailbox.getMailboxId()))
+            .extracting(MessageResult::getFlags)
+            .containsExactly(FlagsBuilder.builder().add(Flags.Flag.FLAGGED, Flags.Flag.RECENT).add("small").build());
     }
 }

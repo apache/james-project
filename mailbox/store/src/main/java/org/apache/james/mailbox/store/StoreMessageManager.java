@@ -1085,7 +1085,7 @@ public class StoreMessageManager implements MessageManager {
             QuotaRoot quotaRoot = quotaRootResolver.getQuotaRoot(getMailboxPath());
             return checkQuota(quotaRoot, originalRows)
                 .thenMany(messageMapper.executeReactive(
-                    messageMapper.copyReactive(getMailboxEntity(), withFlagsAllowedToSet(originalRows, session).orElse(originalRows)))
+                    messageMapper.copyReactive(getMailboxEntity(), withFlagsToWrite(originalRows, session).orElse(originalRows)))
                     .flatMapIterable(Function.identity()));
         } catch (MailboxException e) {
             return Flux.error(e);
@@ -1093,29 +1093,27 @@ public class StoreMessageManager implements MessageManager {
     }
 
     /**
-     * Replaces the rows carrying flags the session is not allowed to set on this mailbox by copies holding the allowed
-     * flags only, so that each row is written once. The rows themselves are left untouched as a mapper may return the
-     * instances it stores.
+     * Replaces the rows carrying flags the session is not allowed to set on this mailbox, or more user flags than a message
+     * can have, by copies holding the retained flags only, so that each row is written once. The rows themselves are left
+     * untouched as a mapper may return the instances it stores.
      *
      * @return the rows to write, or empty when no row had to be replaced
      */
-    private Optional<List<MailboxMessage>> withFlagsAllowedToSet(List<MailboxMessage> rows, MailboxSession session) throws MailboxException {
+    private Optional<List<MailboxMessage>> withFlagsToWrite(List<MailboxMessage> rows, MailboxSession session) throws MailboxException {
         MailboxACL.Rfc4314Rights myRights = storeRightManager.myRights(mailbox, session);
-        if (myRights.contains(MailboxACL.Right.WriteSeenFlag, MailboxACL.Right.DeleteMessages, MailboxACL.Right.Write)) {
-            return Optional.empty();
-        }
         boolean replaced = false;
         ImmutableList.Builder<MailboxMessage> result = ImmutableList.builder();
         for (MailboxMessage row : rows) {
             Flags flags = row.createFlags();
-            Flags notAllowed = flagsNotAllowedToSet(flags, myRights);
-            if (notAllowed.getSystemFlags().length == 0 && notAllowed.getUserFlags().length == 0) {
+            Flags toRemove = flagsNotAllowedToSet(flags, myRights);
+            toRemove.add(TooManyUserFlagsException.exceedingUserFlags(flags));
+            if (toRemove.getSystemFlags().length == 0 && toRemove.getUserFlags().length == 0) {
                 result.add(row);
             } else {
                 MailboxMessage filteredRow = row.copy(mailbox);
                 filteredRow.setUid(row.getUid());
                 filteredRow.setModSeq(row.getModSeq());
-                flags.remove(notAllowed);
+                flags.remove(toRemove);
                 filteredRow.setFlags(flags);
                 result.add(filteredRow);
                 replaced = true;
@@ -1145,7 +1143,7 @@ public class StoreMessageManager implements MessageManager {
         Optional<List<MailboxMessage>> filteredRows;
         Mono<Void> quotaCheck;
         try {
-            filteredRows = withFlagsAllowedToSet(originalRows, session);
+            filteredRows = withFlagsToWrite(originalRows, session);
             QuotaRoot quotaRoot = quotaRootResolver.getQuotaRoot(getMailboxPath());
             // A move within a quota root does not change its usage
             quotaCheck = quotaRoot.equals(quotaRootResolver.getQuotaRoot(from.getMailboxPath()))
@@ -1160,7 +1158,7 @@ public class StoreMessageManager implements MessageManager {
                 .map(data -> new MoveResult(data, originalRowsCopy));
         }
         List<MailboxMessage> rowsToWrite = filteredRows.get();
-        // The mappers move a row with its own flags: copy the rows holding the allowed flags, then delete the source rows
+        // The mappers move a row with its own flags: copy the rows holding the retained flags, then delete the source rows
         List<MessageUid> sourceUids = originalRowsCopy.stream()
             .map(MessageMetaData::getUid)
             .collect(ImmutableList.toImmutableList());

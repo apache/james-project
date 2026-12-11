@@ -49,6 +49,7 @@ import org.apache.james.mailbox.events.MailboxIdRegistrationKey;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.exception.MailboxNotFoundException;
 import org.apache.james.mailbox.exception.OverQuotaException;
+import org.apache.james.mailbox.exception.TooManyUserFlagsException;
 import org.apache.james.mailbox.extension.PreDeletionHook;
 import org.apache.james.mailbox.model.ComposedMessageIdWithMetaData;
 import org.apache.james.mailbox.model.DeleteResult;
@@ -608,6 +609,7 @@ public class StoreMessageIdManager implements MessageIdManager {
                 MailboxMessage copy = mailboxMessage.copy(mailbox);
                 Flags flags = mailboxMessage.createFlags();
                 flags.remove(StoreMessageManager.flagsNotAllowedToSet(flags, myRights));
+                flags.remove(TooManyUserFlagsException.exceedingUserFlags(flags));
                 copy.setFlags(markRecent(flags, StoreMessageManager.HANDLE_RECENT));
 
                 return save(messageIdMapper, copy, mailbox, mailboxSession)
