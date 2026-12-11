@@ -76,6 +76,10 @@ The `auth.gssapi` properties are:
 | `realmMapping`
 | Optional. Maps Kerberos realms onto mail domains, see <<_identity_mapping>>. Absent, the mail domain is the Kerberos realm.
 
+| `ldapPrincipalAttribute`
+| Optional. LDAP attribute holding the full Kerberos principal of each user: principals are then resolved through the
+LDAP users repository instead of the realm mapping, see <<_directory_lookup>>.
+
 |===
 
 GSSAPI uses the top-level `auth.requireSSL` transport policy and defaults to requiring TLS when that property is absent.
@@ -126,6 +130,41 @@ account, notably for IMAP mailbox access.
 When a client requests a SASL authorization identity, a canonically spelled Kerberos principal goes through the realm
 mapping as well, and any other value is read as a James username.
 James then applies its normal authorization rules to the result.
+
+=== Directory Lookup
+
+When the users repository is LDAP, the directory can tell which user a principal belongs to, whatever its name and
+realm. This fits deployments where some principals do not match the mail address of their mailbox, for example
+`martin.dupont@KRB.EXAMPLE.COM` whose mailbox is `martin.dupont@other.example.com`.
+
+[source,xml]
+....
+<gssapi>
+    <serviceName>imap</serviceName>
+    <serverName>mail.example.com</serverName>
+    <principal>imap/mail.example.com@KRB.EXAMPLE.COM</principal>
+    <keyTab>/run/secrets/james/imap.keytab</keyTab>
+    <ldapPrincipalAttribute>krbPrincipalName</ldapPrincipalAttribute>
+</gssapi>
+....
+
+James searches the entry whose `krbPrincipalName` equals the full canonical principal, e.g. `alice@EXAMPLE.COM`, and
+authenticates as the James username of that entry. The search reuses the LDAP connection and rules of
+`usersrepository.xml`, like a password login:
+
+* the entry has the `userObjectClass`, matches the `filter`, sits under the `userBase` (or the per domain base DN of
+its own username's domain, not the `userListBase`) and passes the group `restriction`;
+* the username is read from `usernameAttribute`, else from `userIdAttribute`.
+
+The principal is matched as a whole, realm included, so a principal of one realm never matches the entry of a user of
+the same name in another realm: `realmMapping` plays no role, and James refuses to start when both are configured.
+Configure the attribute by the name the directory returns for it (`krbPrincipalName`, not an alias), and let the LDAP
+bind account read it: the value it returns is compared exactly. No entry, several entries matching the principal (with
+a case-insensitive attribute, entries holding case variants of it match too), or an entry failing the rules above
+reject the authentication. A directory that cannot be searched completely fails it as a server error. Set the LDAP `connectionTimeout` and `readTimeout` of `usersrepository.xml`, as
+the lookup is part of each GSSAPI authentication.
+
+`ldapPrincipalAttribute` requires the LDAP users repository: James refuses to start otherwise.
 
 == Security
 

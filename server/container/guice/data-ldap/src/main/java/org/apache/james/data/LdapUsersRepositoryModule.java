@@ -20,6 +20,7 @@ package org.apache.james.data;
 
 import org.apache.commons.configuration2.ex.ConfigurationException;
 import org.apache.james.core.healthcheck.HealthCheck;
+import org.apache.james.protocols.api.sasl.KerberosPrincipalLookup;
 import org.apache.james.server.core.configuration.ConfigurationProvider;
 import org.apache.james.user.api.UsersRepository;
 import org.apache.james.user.ldap.LDAPConnectionFactory;
@@ -34,6 +35,7 @@ import com.google.inject.Provides;
 import com.google.inject.Scopes;
 import com.google.inject.Singleton;
 import com.google.inject.multibindings.Multibinder;
+import com.google.inject.multibindings.ProvidesIntoOptional;
 import com.google.inject.multibindings.ProvidesIntoSet;
 import com.unboundid.ldap.sdk.LDAPConnectionPool;
 import com.unboundid.ldap.sdk.LDAPException;
@@ -57,6 +59,12 @@ public class LdapUsersRepositoryModule extends AbstractModule {
     @Singleton
     public LDAPConnectionPool provideConfiguration(LdapRepositoryConfiguration configuration) throws LDAPException {
         return new LDAPConnectionFactory(configuration).getLdapConnectionPool();
+    }
+
+    @ProvidesIntoOptional(ProvidesIntoOptional.Type.ACTUAL)
+    @Singleton
+    KerberosPrincipalLookup provideKerberosPrincipalLookup(ReadOnlyUsersLDAPRepository usersRepository) {
+        return usersRepository::userHolding;
     }
 
     @ProvidesIntoSet
