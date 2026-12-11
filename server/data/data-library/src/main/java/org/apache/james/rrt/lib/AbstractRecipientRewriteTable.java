@@ -146,17 +146,27 @@ public abstract class AbstractRecipientRewriteTable implements RecipientRewriteT
         }
     }
 
-    private Stream<Mapping> convertAndRecurseMapping(Username originalUsername, Mapping associatedMapping, int remainingLoops, EnumSet<Type> mappingTypes) throws ErrorMappingException, SkipMappingProcessingException, AddressException {
+    private Stream<Mapping> convertAndRecurseMapping(Username originalUsername, Mapping associatedMapping, int remainingLoops, EnumSet<Type> mappingTypes) throws ErrorMappingException, SkipMappingProcessingException {
 
         Function<Username, Stream<Mapping>> convertAndRecurseMapping =
             Throwing
                 .function((Username rewrittenUser) -> convertAndRecurseMapping(associatedMapping, originalUsername, rewrittenUser, remainingLoops, mappingTypes))
                 .sneakyThrow();
 
-        return associatedMapping.rewriteUser(originalUsername)
+        return rewriteUser(originalUsername, associatedMapping)
             .map(rewrittenUser -> rewrittenUser.withDefaultDomainFromUser(originalUsername))
             .map(convertAndRecurseMapping)
             .orElse(Stream.empty());
+    }
+
+    private Optional<Username> rewriteUser(Username username, Mapping mapping) throws ErrorMappingException {
+        try {
+            return mapping.rewriteUser(username);
+        } catch (AddressException | IllegalArgumentException e) {
+            // A regex mapping can rewrite an address into an invalid one
+            LOGGER.warn("Mapping {} can not be applied to {}", mapping.asString(), username.asString(), e);
+            throw new ErrorMappingException("554 Invalid address upon mapping processing");
+        }
     }
 
     private Stream<Mapping> convertAndRecurseMapping(Mapping mapping, Username originalUsername, Username rewrittenUsername, int remainingLoops, EnumSet<Type> mappingTypes) throws ErrorMappingException, RecipientRewriteTableException {
