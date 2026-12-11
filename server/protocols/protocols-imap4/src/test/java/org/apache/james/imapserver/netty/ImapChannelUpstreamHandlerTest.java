@@ -21,6 +21,8 @@ package org.apache.james.imapserver.netty;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.time.Duration;
@@ -34,6 +36,7 @@ import org.apache.james.imap.api.Tag;
 import org.apache.james.imap.api.message.response.ImapResponseMessage;
 import org.apache.james.imap.api.process.ImapProcessor;
 import org.apache.james.imap.api.process.ImapSession;
+import org.apache.james.imap.message.Literal;
 import org.apache.james.imap.message.request.CompressRequest;
 import org.apache.james.metrics.api.NoopGaugeRegistry;
 import org.apache.james.metrics.tests.RecordingMetricFactory;
@@ -215,6 +218,60 @@ class ImapChannelUpstreamHandlerTest {
         assertThat(compressInFlightUponWrites)
             .isNotEmpty()
             .containsOnly(false);
+    }
+
+    @Test
+    void failingToWriteTheResponsesShouldCloseTheConnection() {
+        List<ImapMessage> processed = new CopyOnWriteArrayList<>();
+        Sinks.One<Void> firstCommand = Sinks.one();
+        ImapProcessor processor = new ImapProcessor() {
+            @Override
+            public Mono<Void> processReactive(ImapMessage message, Responder responder, ImapSession session) {
+                processed.add(message);
+                responder.respond(new ImapResponseMessage() { });
+                return firstCommand.asMono();
+            }
+
+            @Override
+            public void configure(ImapConfiguration imapConfiguration) {
+            }
+        };
+        ImapChannelUpstreamHandler handler = ImapChannelUpstreamHandler.builder()
+            .hello("* OK test")
+            .processor(processor)
+            .encoder((message, composer) -> composer.literal(new Literal() {
+                @Override
+                public long size() {
+                    return 12;
+                }
+
+                @Override
+                public InputStream getInputStream() throws IOException {
+                    throw new IOException("unreadable literal");
+                }
+            }))
+            .compress(false)
+            .imapMetrics(new ImapMetrics(new RecordingMetricFactory()))
+            .ignoreIDLEUponProcessing(true)
+            .heartbeatInterval(Duration.ZERO)
+            .reactiveThrottler(new ReactiveThrottler(new NoopGaugeRegistry(), -1, 0))
+            .connectionChecks(ImmutableSet.of())
+            .proxyRequired(false)
+            .imapChannelGroup(new DefaultChannelGroup(GlobalEventExecutor.INSTANCE))
+            .build();
+        EmbeddedChannel channel = channelWith(handler);
+
+        channel.pipeline().fireChannelRead(FAILING_COMMAND);
+        channel.pipeline().fireChannelRead(LONG_COMMAND);
+        firstCommand.tryEmitEmpty();
+        channel.runPendingTasks();
+
+        assertThat(channel.isOpen())
+            .as("the client must not wait for the lost responses")
+            .isFalse();
+        assertThat(processed)
+            .as("the pipelined command must not run once the responses of the previous one are lost")
+            .containsExactly(FAILING_COMMAND);
     }
 
     private static EmbeddedChannel channelWith(ImapChannelUpstreamHandler handler) {

@@ -216,14 +216,21 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
      * in between (a continuation line of AUTHENTICATE answers with the same composer).
      */
     private static void flushOnEventLoop(ChannelHandlerContext ctx, ImapResponseComposerImpl response) throws IOException {
-        if (ctx.channel().eventLoop().inEventLoop()) {
-            response.flush();
-            return;
+        try {
+            if (ctx.channel().eventLoop().inEventLoop()) {
+                response.flush();
+                return;
+            }
+            ctx.channel().eventLoop().submit(() -> {
+                response.flush();
+                return null;
+            }).syncUninterruptibly();
+        } catch (Exception e) {
+            // The responses are lost: the client would wait for them forever, and the next commands must not run
+            LOGGER.error("Failed to write IMAP responses, closing the connection", e);
+            ctx.channel().close();
+            throw e;
         }
-        ctx.channel().eventLoop().submit(() -> {
-            response.flush();
-            return null;
-        }).syncUninterruptibly();
     }
 
     private void resumeReadingIfDrained(ChannelHandlerContext ctx, ImapLinerarizer linearizer) {
