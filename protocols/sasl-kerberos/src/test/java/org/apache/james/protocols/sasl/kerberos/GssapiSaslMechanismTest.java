@@ -45,6 +45,7 @@ import javax.security.sasl.SaslServer;
 import org.apache.commons.configuration2.BaseHierarchicalConfiguration;
 import org.apache.commons.configuration2.ex.ConfigurationException;
 import org.apache.james.core.Username;
+import org.apache.james.protocols.api.sasl.KerberosPrincipalLookup;
 import org.apache.james.protocols.api.sasl.SaslAuthenticationResult;
 import org.apache.james.protocols.api.sasl.SaslAuthenticator;
 import org.apache.james.protocols.api.sasl.SaslExchange;
@@ -271,6 +272,46 @@ class GssapiSaslMechanismTest {
         try (SaslExchange exchange = testee.create(configuration).start(request(Optional.of(INITIAL_TOKEN)), authenticating())) {
             assertThat(exchange.firstStep()).isEqualTo(new SaslStep.Success(IDENTITY, Optional.empty()));
         }
+    }
+
+    @Test
+    void factoryShouldResolveIdentitiesThroughTheLdapPrincipalAttribute() throws Exception {
+        Path keyTab = Files.createFile(temporaryDirectory.resolve("imap.keytab"));
+        KerberosLoginContextFactory loginContextFactory = mock(KerberosLoginContextFactory.class);
+        loginContext(loginContextFactory);
+        SaslServer saslServer = mock(SaslServer.class);
+        AtomicReference<CallbackHandler> callbackHandler = new AtomicReference<>();
+        when(saslServer.evaluateResponse(any())).thenAnswer(invocation -> {
+            authorize(callbackHandler.get(), "alice@CORP.EXAMPLE.COM", "alice@CORP.EXAMPLE.COM");
+            return null;
+        });
+        when(saslServer.isComplete()).thenReturn(true);
+        when(saslServer.getNegotiatedProperty(Sasl.QOP)).thenReturn("auth");
+        KerberosPrincipalLookup lookup = (attribute, principal) -> Optional.of(USERNAME)
+            .filter(user -> attribute.equals("krbPrincipalName") && principal.equals("alice@CORP.EXAMPLE.COM"));
+        GssapiSaslMechanismFactory testee = new GssapiSaslMechanismFactory(mock(KeyTabPrincipalVerifier.class), loginContextFactory,
+            capturingFactory(saslServer, callbackHandler), Optional.of(lookup));
+        BaseHierarchicalConfiguration configuration = configuration(keyTab);
+        configuration.addProperty("auth.gssapi.ldapPrincipalAttribute", "krbPrincipalName");
+
+        try (SaslExchange exchange = testee.create(configuration).start(request(Optional.of(INITIAL_TOKEN)), authenticating())) {
+            assertThat(exchange.firstStep()).isEqualTo(new SaslStep.Success(IDENTITY, Optional.empty()));
+        }
+    }
+
+    @Test
+    void factoryShouldRejectLdapPrincipalAttributeWithoutLookup() throws Exception {
+        Path keyTab = Files.createFile(temporaryDirectory.resolve("imap.keytab"));
+        KerberosLoginContextFactory loginContextFactory = mock(KerberosLoginContextFactory.class);
+        GssapiSaslMechanismFactory testee = new GssapiSaslMechanismFactory(mock(KeyTabPrincipalVerifier.class), loginContextFactory,
+            mock(GssapiSaslServerFactory.class));
+        BaseHierarchicalConfiguration configuration = configuration(keyTab);
+        configuration.addProperty("auth.gssapi.ldapPrincipalAttribute", "krbPrincipalName");
+
+        assertThatThrownBy(() -> testee.create(configuration))
+            .isInstanceOf(ConfigurationException.class)
+            .hasMessage("auth.gssapi.ldapPrincipalAttribute requires an LDAP users repository");
+        verify(loginContextFactory, never()).login(any());
     }
 
     private TestExchange completedExchange(byte[] output, String qop, SaslAuthenticator authenticator) throws Exception {

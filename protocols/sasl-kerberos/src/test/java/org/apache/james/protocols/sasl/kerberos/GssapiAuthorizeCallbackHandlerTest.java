@@ -22,6 +22,8 @@ package org.apache.james.protocols.sasl.kerberos;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -139,6 +141,77 @@ class GssapiAuthorizeCallbackHandlerTest {
         assertThat(testee.result()).hasValueSatisfying(result -> assertThat(result)
             .isInstanceOfSatisfying(SaslAuthenticationResult.Failure.class,
                 actual -> assertThat(actual.failure().type()).isEqualTo(SaslFailure.Type.AUTHENTICATION_FAILED)));
+    }
+
+    @Test
+    void shouldAuthorizeTheUserTheDirectoryHoldsThePrincipalFor() throws Exception {
+        AtomicReference<SaslIdentity> identity = new AtomicReference<>();
+        List<String> lookups = new ArrayList<>();
+        GssapiAuthorizeCallbackHandler testee = new GssapiAuthorizeCallbackHandler(authorizing(identity),
+            PrincipalResolver.directory("krbPrincipalName", (attribute, principal) -> {
+                lookups.add(attribute + "=" + principal);
+                return Optional.of(Username.of("martin.dupont@anfsi.example.com"));
+            }));
+        AuthorizeCallback callback = new AuthorizeCallback("martin.dupont@KRB.EXAMPLE.COM", "martin.dupont@KRB.EXAMPLE.COM");
+
+        testee.handle(new AuthorizeCallback[] {callback});
+
+        Username expected = Username.of("martin.dupont@anfsi.example.com");
+        assertThat(identity.get()).isEqualTo(new SaslIdentity(expected, expected));
+        assertThat(callback.isAuthorized()).isTrue();
+        assertThat(callback.getAuthorizedID()).isEqualTo("martin.dupont@anfsi.example.com");
+        // the echoed authorization identity is the same principal: looked up once
+        assertThat(lookups).containsExactly("krbPrincipalName=martin.dupont@KRB.EXAMPLE.COM");
+    }
+
+    @Test
+    void shouldRejectAPrincipalTheDirectoryDoesNotHold() throws Exception {
+        AtomicReference<SaslIdentity> identity = new AtomicReference<>();
+        GssapiAuthorizeCallbackHandler testee = new GssapiAuthorizeCallbackHandler(authorizing(identity),
+            PrincipalResolver.directory("krbPrincipalName", (attribute, principal) -> Optional.empty()));
+        AuthorizeCallback callback = new AuthorizeCallback("alice@EXAMPLE.COM", "alice@EXAMPLE.COM");
+
+        testee.handle(new AuthorizeCallback[] {callback});
+
+        assertThat(identity.get()).isNull();
+        assertThat(callback.isAuthorized()).isFalse();
+        assertThat(testee.result()).hasValueSatisfying(result -> assertThat(result)
+            .isInstanceOfSatisfying(SaslAuthenticationResult.Failure.class,
+                actual -> assertThat(actual.failure().type()).isEqualTo(SaslFailure.Type.AUTHENTICATION_FAILED)));
+    }
+
+    @Test
+    void shouldReportADirectoryFailureAsAServerError() throws Exception {
+        AtomicReference<SaslIdentity> identity = new AtomicReference<>();
+        RuntimeException outage = new RuntimeException("LDAP down");
+        GssapiAuthorizeCallbackHandler testee = new GssapiAuthorizeCallbackHandler(authorizing(identity),
+            PrincipalResolver.directory("krbPrincipalName", (attribute, principal) -> {
+                throw outage;
+            }));
+        AuthorizeCallback callback = new AuthorizeCallback("alice@EXAMPLE.COM", "alice@EXAMPLE.COM");
+
+        testee.handle(new AuthorizeCallback[] {callback});
+
+        assertThat(identity.get()).isNull();
+        assertThat(callback.isAuthorized()).isFalse();
+        assertThat(testee.result()).hasValueSatisfying(result -> assertThat(result)
+            .isInstanceOfSatisfying(SaslAuthenticationResult.Failure.class, actual -> {
+                assertThat(actual.failure().type()).isEqualTo(SaslFailure.Type.SERVER_ERROR);
+                assertThat(actual.failure().cause()).contains(outage);
+            }));
+    }
+
+    @Test
+    void shouldResolveARequestedPrincipalAuthorizationIdentityThroughTheDirectory() throws Exception {
+        AtomicReference<SaslIdentity> identity = new AtomicReference<>();
+        GssapiAuthorizeCallbackHandler testee = new GssapiAuthorizeCallbackHandler(authorizing(identity),
+            PrincipalResolver.directory("krbPrincipalName", (attribute, principal) -> Optional.of(Username.of(
+                principal.substring(0, principal.indexOf('@')) + "@mail.example.com"))));
+        AuthorizeCallback callback = new AuthorizeCallback("alice@EXAMPLE.COM", "bob@EXAMPLE.COM");
+
+        testee.handle(new AuthorizeCallback[] {callback});
+
+        assertThat(identity.get()).isEqualTo(new SaslIdentity(Username.of("alice@mail.example.com"), Username.of("bob@mail.example.com")));
     }
 
     @Test

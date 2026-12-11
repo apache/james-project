@@ -76,6 +76,8 @@ public class LdapGenericContainer extends ExternalResource {
             return DockerContainer.fromName(Images.OPEN_LDAP)
                 .withClasspathResourceMapping(dockerFilePrefix.orElse("") + "ldif-files/populate.ldif",
                     "/container/service/slapd/assets/config/bootstrap/ldif/data.ldif", BindMode.READ_ONLY)
+                .withClasspathResourceMapping("ldap-schemas/kerberos.schema",
+                    "/container/service/slapd/assets/config/bootstrap/schema/custom/kerberos.schema", BindMode.READ_ONLY)
                 .withAffinityToContainer()
                 .withEnv("LDAP_DOMAIN", domain)
                 .withEnv("LDAP_ADMIN_PASSWORD", password)

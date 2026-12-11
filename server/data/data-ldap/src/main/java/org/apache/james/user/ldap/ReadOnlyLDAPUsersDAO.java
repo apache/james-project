@@ -22,6 +22,7 @@ package org.apache.james.user.ldap;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -56,6 +57,8 @@ import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.LinkedHashMultimap;
+import com.google.common.collect.SetMultimap;
 import com.unboundid.asn1.ASN1OctetString;
 import com.unboundid.ldap.sdk.Attribute;
 import com.unboundid.ldap.sdk.DN;
@@ -64,6 +67,7 @@ import com.unboundid.ldap.sdk.Filter;
 import com.unboundid.ldap.sdk.LDAPConnection;
 import com.unboundid.ldap.sdk.LDAPConnectionPool;
 import com.unboundid.ldap.sdk.LDAPException;
+import com.unboundid.ldap.sdk.LDAPRuntimeException;
 import com.unboundid.ldap.sdk.ResultCode;
 import com.unboundid.ldap.sdk.SearchRequest;
 import com.unboundid.ldap.sdk.SearchResult;
@@ -189,6 +193,95 @@ public class ReadOnlyLDAPUsersDAO implements UsersDAO, Configurable {
             .flatMap(Throwing.<String, Stream<SearchResultEntry>>function(this::entriesFromDN).sneakyThrow())
             .map(Throwing.function(Entry::getParsedDN))
             .collect(ImmutableSet.toImmutableSet());
+    }
+
+    /**
+     * The user of the single entry holding exactly this value on the given attribute, as a login identity. Like a
+     * login, the entry must have the user object class, match the configured filter, sit under the user base of its
+     * own username (the per domain base DN when there is one) and pass the group restriction.
+     *
+     * Every entry the directory matches counts against uniqueness, even one whose value it does not return (access
+     * control, attribute alias). The single match must then return the value exactly, whatever the matching rule of
+     * the attribute: a case-insensitive attribute must not let {@code alice@EXAMPLE.COM} match the entry of
+     * {@code Alice@EXAMPLE.COM}.
+     *
+     * @return empty when no entry holds the value, when several match it, or when that entry is not a valid login
+     * @throws LDAPRuntimeException when a base DN cannot be searched completely, as one match would then not be reliable
+     */
+    public Optional<Username> userHolding(String attribute, String value) {
+        try {
+            return searchUserHolding(attribute, value);
+        } catch (LDAPException e) {
+            throw new LDAPRuntimeException(e);
+        }
+    }
+
+    private Optional<Username> searchUserHolding(String attribute, String value) throws LDAPException {
+        Filter filter = createFilter(value, attribute);
+        String usernameAttribute = usernameAttribute();
+        // Keyed by the DN the directory returns, not a parsed DN: a parsed DN compares case-insensitively without the
+        // schema, which could merge two entries differing by the case of a case-sensitive naming attribute. For the
+        // same reason, the base DNs whose search returned an entry tell where it sits, as the directory matches them.
+        Map<String, SearchResultEntry> entries = new LinkedHashMap<>();
+        SetMultimap<String, String> baseDNsByEntry = LinkedHashMultimap.create();
+        for (String baseDN : loginBaseDNs()) {
+            SearchRequest searchRequest = new SearchRequest(baseDN, SearchScope.SUB, filter, usernameAttribute, attribute);
+            searchRequest.setFollowReferrals(false);
+            SearchResult searchResult = ldapConnectionPool.search(searchRequest);
+            if (!searchResult.getSearchReferences().isEmpty()) {
+                throw new LDAPException(ResultCode.REFERRAL, "Unresolved referral while searching " + baseDN);
+            }
+            searchResult.getSearchEntries().forEach(entry -> {
+                entries.putIfAbsent(entry.getDN(), entry);
+                baseDNsByEntry.put(entry.getDN(), baseDN);
+            });
+        }
+        if (entries.size() > 1) {
+            LOGGER.warn("{} LDAP entries match the {} value {}: none of them is used", entries.size(), attribute, value);
+            return Optional.empty();
+        }
+        Optional<SearchResultEntry> entry = entries.values().stream().findFirst();
+        if (entry.isEmpty()) {
+            return Optional.empty();
+        }
+        if (!holdsExactly(entry.get(), attribute, value)) {
+            LOGGER.warn("LDAP entry {} matches the {} value {} but does not return it exactly under {}", entry.get().getDN(), attribute, value, attribute);
+            return Optional.empty();
+        }
+        Optional<Username> username = asUsername(entry.get(), usernameAttribute);
+        if (username.isEmpty()) {
+            LOGGER.warn("LDAP entry {} holding the {} value {} has no valid {}", entry.get().getDN(), attribute, value, usernameAttribute);
+            return Optional.empty();
+        }
+        if (isLoginEntry(entry.get(), baseDNsByEntry.get(entry.get().getDN()), username.get())) {
+            return username;
+        }
+        return Optional.empty();
+    }
+
+    private boolean holdsExactly(SearchResultEntry entry, String attribute, String value) {
+        return Optional.ofNullable(entry.getAttribute(attribute))
+            .map(Attribute::getValues)
+            .stream()
+            .flatMap(Stream::of)
+            .anyMatch(value::equals);
+    }
+
+    private boolean isLoginEntry(SearchResultEntry entry, Set<String> foundUnder, Username username) throws LDAPException {
+        if (!foundUnder.contains(userBase(username))) {
+            LOGGER.warn("LDAP entry {} is not under the user base of {}", entry.getDN(), username.asString());
+            return false;
+        }
+        return !ldapConfiguration.getRestriction().isActivated()
+            || userInGroupsMembershipList(entry.getParsedDN(), ldapConfiguration.getRestriction().getGroupMembershipLists(ldapConnectionPool));
+    }
+
+    private List<String> loginBaseDNs() {
+        return Stream.concat(
+                Stream.of(ldapConfiguration.getUserBase()),
+                ldapConfiguration.getPerDomainBaseDN().values().stream())
+            .distinct()
+            .toList();
     }
 
     private Stream<String> allDNs() {

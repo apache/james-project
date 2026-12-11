@@ -12,12 +12,14 @@ objectClass: organizationalUnit
 
 dn: uid=james-user, ou=people, dc=james,dc=org
 objectClass: inetOrgPerson
+objectClass: krbPrincipalAux
 uid: james-user
 cn: james-user
 sn: james-user
 mail: james-user@james.org
 userPassword: secret
 description: James user
+krbPrincipalName: alice@JAMES.TEST
 
 dn: uid=bob, ou=whatever, dc=james,dc=org
 objectClass: inetOrgPerson
@@ -27,3 +29,4 @@ sn: bob
 mail: bob@extra.org
 userPassword: secret
 description: bob user
+description: JAMES USER
