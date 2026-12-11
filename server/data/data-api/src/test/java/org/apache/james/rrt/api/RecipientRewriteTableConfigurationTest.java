@@ -80,4 +80,28 @@ class RecipientRewriteTableConfigurationTest {
         assertThat(recipientRewriteTableConfiguration.isRecursive())
             .isFalse();
     }
+
+    @Test
+    void sendersMaxLookupsShouldBeUnlimitedByDefault() throws ConfigurationException {
+        assertThat(RecipientRewriteTableConfiguration.fromConfiguration(new BaseHierarchicalConfiguration()).getSendersMaxLookups())
+            .isEqualTo(Integer.MAX_VALUE);
+    }
+
+    @Test
+    void sendersMaxLookupsShouldBeConfigurable() throws ConfigurationException {
+        BaseHierarchicalConfiguration configuration = new BaseHierarchicalConfiguration();
+        configuration.addProperty("sendersMaxLookups", 36);
+
+        assertThat(RecipientRewriteTableConfiguration.fromConfiguration(configuration))
+            .isEqualTo(new RecipientRewriteTableConfiguration(true, 10, 36));
+    }
+
+    @Test
+    void invalidSendersMaxLookupsShouldThrow() {
+        BaseHierarchicalConfiguration configuration = new BaseHierarchicalConfiguration();
+        configuration.addProperty("sendersMaxLookups", 0);
+
+        assertThatCode(() -> RecipientRewriteTableConfiguration.fromConfiguration(configuration))
+            .isInstanceOf(ConfigurationException.class);
+    }
 }

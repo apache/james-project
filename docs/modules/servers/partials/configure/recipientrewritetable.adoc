@@ -12,4 +12,10 @@ to get some examples and hints.
 
 | mappingLimit
 |By setting the mappingLimit you can specify how much mapping will get processed before a bounce will send. This avoids infinity loops. Default 10.
+
+| sendersMaxLookups
+| Maximum number of lookups performed in order to list the addresses a user can send from, or to check that a user can send
+from a given address. This bounds the load caused by users having many aliases and alias domains. When exceeded, a warning
+is logged, the list is truncated and the checked sender is refused. Mail delivery is not affected. Default
+unlimited. The sample configuration sets it to 500.
 |===
