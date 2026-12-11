@@ -212,6 +212,13 @@ public class ReadOnlyUsersLDAPRepository extends UsersRepositoryImpl<ReadOnlyLDA
         usersDAO.init();
     }
 
+    /**
+     * See {@link ReadOnlyLDAPUsersDAO#userHolding(String, String)}.
+     */
+    public Optional<Username> userHolding(String attribute, String value) {
+        return usersDAO.userHolding(attribute, value);
+    }
+
     @Override
     public boolean supportVirtualHosting() {
         return ldapConfiguration.supportsVirtualHosting();
