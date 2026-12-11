@@ -230,7 +230,7 @@ james.jmap.email.set.range.threshold=3
 
 Adding a user flag (IMAP keyword, JMAP keyword) that would leave a message with more user flags than this limit
 is rejected: IMAP answers `NO [LIMIT]`, JMAP answers a `tooManyKeywords` error. Removing user flags stays possible.
-Defaults to 128.
+Copying or moving a message already above this limit only retains the user flags fitting in it. Defaults to 128.
 
 Ex in `jvm.properties`:
 ----
@@ -241,7 +241,8 @@ james.mailbox.max.user.flags.per.message=128
 
 Adding a user flag (IMAP keyword, JMAP keyword) that would leave a message with user flags whose total size
 (sum of their UTF-8 lengths) exceeds this limit, in bytes, is rejected the same way: IMAP answers `NO [LIMIT]`,
-JMAP answers a `tooManyKeywords` error. Removing user flags stays possible. This keeps the events describing a single
+JMAP answers a `tooManyKeywords` error. Removing user flags stays possible. Copying or moving a message already above
+this limit only retains the user flags fitting in it, the smallest first. This keeps the events describing a single
 message well below the event bus maximum message size. Defaults to 4096.
 
 Ex in `jvm.properties`:
