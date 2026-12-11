@@ -1,0 +1,41 @@
+---
+layout: post
+title:  "Apache James jDKIM 0.6"
+date:   2026-12-09  15:00:00 +0100
+categories: james update
+---
+
+The Apache James developers are pleased to announce the 0.6 release of the jDKIM library.
+
+jDKIM is a DKIM implementation library written in Java. It provides both verification and signing.
+
+Early adopters can [download it][download], any issue can be reported on our issue [tracker][tracker].
+
+This release focuses on hardening and on conformance with RFC 6376, RFC 8301 and RFC 8616, with stricter verification.
+
+Highlights of this release:
+
+ - Java 11 is now the minimum runtime. Default parsing relies on MIME4J 0.8.16, and commons-codec is no longer a dependency.
+ - A new `VerifierOptions` builder lets integrators tune verification: clock drift tolerance, maximum number of signatures,
+ RSA key size bounds, rsa-sha1 acceptance, policies for unsigned duplicate header fields and for body content past `l=`,
+ and a custom DNS resolver. Each option has a system property default.
+ - Hardening against malformed and adversarial input: stricter tag parsing following the RFC 6376 grammar, bounded resource
+ usage, canonicalization fixes, and signatures checked locally before any DNS lookup.
+ - Performance improvements in header capture, canonicalization and tag-value parsing.
+
+Please read the behaviour changes before upgrading, notably:
+
+ - rsa-sha1 signatures are refused by default, as required by RFC 8301.
+ - RSA keys smaller than 1024 bits or larger than 8192 bits are rejected.
+ - Permanent key and record errors are reported as `permerror` instead of `fail`.
+ - Messages carrying an extra unsigned `From:` field are rejected by default (RFC 6376 section 8.15).
+
+The API remains source compatible with 0.5.
+
+The full list of changes is available in the [release notes][release-notes].
+
+The Apache James PMC would like to thanks all contributors who made this release possible!
+
+[tracker]: https://issues.apache.org/jira/projects/JDKIM/issues
+[download]: https://james.apache.org/download.cgi#Apache_jDKIM
+[release-notes]: https://github.com/apache/james-jdkim/blob/master/RELEASE_NOTES.adoc#release-06
