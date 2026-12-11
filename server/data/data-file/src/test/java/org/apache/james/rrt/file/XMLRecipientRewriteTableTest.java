@@ -110,6 +110,18 @@ class XMLRecipientRewriteTableTest implements RecipientRewriteTableContract {
 
     @Test
     @Disabled("XMLRecipientRewriteTable is read only")
+    @Override
+    public void getResolvedMappingsShouldThrowErrorMappingWhenRegexRewritesIntoAnInvalidMailAddress() {
+    }
+
+    @Test
+    @Disabled("XMLRecipientRewriteTable is read only")
+    @Override
+    public void getResolvedMappingsShouldThrowErrorMappingWhenRegexRewritesIntoAnInvalidUsername() {
+    }
+
+    @Test
+    @Disabled("XMLRecipientRewriteTable is read only")
     public void testNonRecursiveMapping() {
     }
 
