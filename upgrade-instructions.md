@@ -55,6 +55,28 @@ Change list:
  - [IMAP literals are limited to 100 MiB by default](#imap-literals-are-limited-to-100-mib-by-default)
  - [The james.protocols.mdc.hostname option is removed](#the-jamesprotocolsmdchostname-option-is-removed)
  - [Shipped SMTP and LMTP configurations limit the message size to 50M](#shipped-smtp-and-lmtp-configurations-limit-the-message-size-to-50m)
+ - [Lookups of the addresses a user can send from are bounded](#lookups-of-the-addresses-a-user-can-send-from-are-bounded)
+
+### Lookups of the addresses a user can send from are bounded
+
+Date: 11/12/2026
+
+Concerned products: all
+
+A user can send from its aliases, and from its addresses in the alias domains. James used to look for them without bounding
+the number of lookups in the recipient rewrite table.
+
+James now performs at most `sendersMaxLookups` lookups (500 by default) to list the addresses a user can send from, or to
+check a sender. Beyond, the list (JMAP identities for instance) is truncated, the sender is refused, and James logs a
+warning naming the user. Mail delivery is not affected.
+
+If some of your users have hundreds of aliases, or of alias domains, raise this limit in `recipientrewritetable.xml`:
+
+```xml
+<recipientrewritetable>
+    <sendersMaxLookups>2000</sendersMaxLookups>
+</recipientrewritetable>
+```
 
 ### Missing environment variables referenced by the configuration prevent startup
 
