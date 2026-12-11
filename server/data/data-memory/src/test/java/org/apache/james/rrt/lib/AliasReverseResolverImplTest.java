@@ -22,7 +22,12 @@ package org.apache.james.rrt.lib;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atMost;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 import org.apache.james.UserEntityValidator;
 import org.apache.james.core.Domain;
@@ -39,6 +44,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 public class AliasReverseResolverImplTest implements AliasReverseResolverContract {
 
@@ -215,5 +221,33 @@ public class AliasReverseResolverImplTest implements AliasReverseResolverContrac
 
         assertThat(Flux.from(aliasReverseResolver.listAddresses(USER)).toStream())
             .containsExactlyInAnyOrder(USER.asMailAddress(), USER_ALIAS.asMailAddress());
+    }
+
+    @Test
+    void hasAddressShouldAgreeWithListAddresses() throws Exception {
+        redirectUser(USER_ALIAS).to(USER);
+        redirectDomain(OTHER_DOMAIN).to(DOMAIN);
+        recipientRewriteTable.addAddressMapping(MappingSource.fromUser(USER.withOtherDomain(OTHER_DOMAIN)), OTHER_USER.asString());
+        recipientRewriteTable.addGroupMapping(MappingSource.fromUser("group", DOMAIN), USER.asString());
+
+        assertThat(Mono.from(aliasReverseResolver.hasAddress(USER, USER_ALIAS.asMailAddress())).block()).isTrue();
+        assertThat(Mono.from(aliasReverseResolver.hasAddress(USER, USER_ALIAS.withOtherDomain(OTHER_DOMAIN).asMailAddress())).block()).isTrue();
+        assertThat(Mono.from(aliasReverseResolver.hasAddress(USER, USER.withOtherDomain(OTHER_DOMAIN).asMailAddress())).block()).isFalse();
+        assertThat(Mono.from(aliasReverseResolver.hasAddress(USER, Username.of("group@example.com").asMailAddress())).block()).isFalse();
+        assertThat(Mono.from(aliasReverseResolver.hasAddress(USER, OTHER_USER.asMailAddress())).block()).isFalse();
+    }
+
+    @Test
+    void refusingASenderShouldNotReadTheAliasesOfTheUser() throws Exception {
+        for (int i = 0; i < 20; i++) {
+            redirectUser(Username.of("alias" + i + "@" + DOMAIN.asString())).to(USER);
+        }
+        redirectDomain(OTHER_DOMAIN).to(DOMAIN);
+        AbstractRecipientRewriteTable spy = spy(recipientRewriteTable);
+
+        assertThat(new CanSendFromImpl(new AliasReverseResolverImpl(spy)).userCanSendFrom(USER, OTHER_USER)).isFalse();
+
+        verify(spy, never()).listSources(any());
+        verify(spy, atMost(4)).getStoredMappings(any());
     }
 }
