@@ -106,4 +106,30 @@ class TooManyUserFlagsExceptionTest {
 
         assertThat(TooManyUserFlagsException.exceedsLimit(oldFlags, newFlags)).isFalse();
     }
+
+    @Test
+    void exceedingUserFlagsShouldBeEmptyWhenWithinTheLimits() {
+        Flags flags = userFlags(keyword('a', MAX_USER_FLAGS_TOTAL_SIZE - 1), "b");
+
+        assertThat(TooManyUserFlagsException.exceedingUserFlags(flags)).isEqualTo(new Flags());
+    }
+
+    @Test
+    void exceedingUserFlagsShouldRetainTheSmallestUserFlags() {
+        Flags flags = userFlags(keyword('a', MAX_USER_FLAGS_TOTAL_SIZE), "b", "c");
+        flags.add(Flags.Flag.SEEN);
+
+        assertThat(TooManyUserFlagsException.exceedingUserFlags(flags))
+            .isEqualTo(userFlags(keyword('a', MAX_USER_FLAGS_TOTAL_SIZE)));
+    }
+
+    @Test
+    void exceedingUserFlagsShouldReturnUserFlagsBeyondTheMaximumCount() {
+        Flags flags = new Flags();
+        for (int i = 0; i < MAX_USER_FLAGS_PER_MESSAGE + 2; i++) {
+            flags.add("k" + i);
+        }
+
+        assertThat(TooManyUserFlagsException.exceedingUserFlags(flags).getUserFlags()).hasSize(2);
+    }
 }

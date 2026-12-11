@@ -22,6 +22,7 @@ package org.apache.james.mailbox.exception;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.util.Arrays;
+import java.util.Comparator;
 
 import jakarta.mail.Flags;
 
@@ -88,6 +89,28 @@ public class TooManyUserFlagsException extends MailboxException {
         return new TooManyUserFlagsException("The user flags of a message can not exceed " + MAX_USER_FLAGS_TOTAL_SIZE + " bytes (got " + totalSize(userFlags) + ")");
     }
 
+    /**
+     * @return the user flags to remove for the given flags to respect the limits, empty when they already do. The smallest
+     * user flags are retained first, in order to retain as many of them as possible.
+     */
+    public static Flags exceedingUserFlags(Flags flags) {
+        Flags exceeding = new Flags();
+        String[] userFlags = flags.getUserFlags();
+        if (!exceedsLimit(userFlags)) {
+            return exceeding;
+        }
+        Arrays.sort(userFlags, Comparator.comparingInt(TooManyUserFlagsException::size)
+            .thenComparing(Comparator.naturalOrder()));
+        long retainedSize = 0;
+        for (int i = 0; i < userFlags.length; i++) {
+            retainedSize += size(userFlags[i]);
+            if (i >= MAX_USER_FLAGS_PER_MESSAGE || retainedSize > MAX_USER_FLAGS_TOTAL_SIZE) {
+                exceeding.add(userFlags[i]);
+            }
+        }
+        return exceeding;
+    }
+
     private static boolean exceedsLimit(String[] userFlags) {
         return userFlags.length > MAX_USER_FLAGS_PER_MESSAGE
             || totalSize(userFlags) > MAX_USER_FLAGS_TOTAL_SIZE;
@@ -95,8 +118,12 @@ public class TooManyUserFlagsException extends MailboxException {
 
     private static long totalSize(String[] userFlags) {
         return Arrays.stream(userFlags)
-            .mapToLong(userFlag -> userFlag.getBytes(UTF_8).length)
+            .mapToLong(TooManyUserFlagsException::size)
             .sum();
+    }
+
+    private static int size(String userFlag) {
+        return userFlag.getBytes(UTF_8).length;
     }
 
     private static int strictlyPositiveIntProperty(String property, int defaultValue) {
