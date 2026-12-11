@@ -1,0 +1,33 @@
+---
+layout: post
+title:  "Apache James JSieve 0.9"
+date:   2026-12-09  15:30:00 +0100
+categories: james update
+---
+
+The Apache James developers are pleased to announce the 0.9 release of the JSieve library.
+
+Early adopters can [download it][download], any issue can be reported on our issue [tracker][tracker].
+
+Highlights of this release:
+
+ - JDK 11 is now the build target. Dependencies are upgraded, including MIME4J 0.8.16.
+ - Hardening of script evaluation: a configurable comparison budget bounds the work done by a single evaluation, the number
+ of redirects per evaluation is limited (32 by default), and deeply nested scripts, lexical errors or NUL characters are
+ rejected at parse time.
+ - Improved RFC 5228 compliance: commands, tests and arguments are validated when the script is parsed (unknown or
+ duplicated tags, misplaced `elsif`/`else`, extensions or comparators used without their `require`...), and string
+ escapes and multi-line literals follow the specification.
+ - Numerous fixes in the `address`, `envelope`, `header`, `body` and `vacation` implementations, as well as in address
+ list parsing.
+ - Better performance: the executable tree is built once, and header values are decoded once per evaluation.
+ - `MailAdapter` gains new default methods, so existing adapters keep compiling.
+ - The documentation is migrated to Antora.
+
+The full list of changes is available in the [release notes][notes].
+
+The Apache James PMC would like to thanks all contributors who made this release possible!
+
+[notes]: https://github.com/apache/james-jsieve/blob/master/RELEASE_NOTES.txt
+[tracker]: https://issues.apache.org/jira/projects/JSIEVE/issues
+[download]: https://james.apache.org/download.cgi#Apache_JSieve
