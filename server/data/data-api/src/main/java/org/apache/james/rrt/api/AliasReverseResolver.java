@@ -29,7 +29,8 @@ public interface AliasReverseResolver {
     Publisher<MailAddress> listAddresses(Username user);
 
     /**
-     * Whether listAddresses contains the address. Implementations should avoid checking the other addresses of the user.
+     * Whether the user can use the address. Implementations should avoid checking the other addresses of the user, and may
+     * be stricter than listAddresses.
      */
     default Publisher<Boolean> hasAddress(Username user, MailAddress address) {
         return Flux.from(listAddresses(user))
