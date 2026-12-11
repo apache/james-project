@@ -1,0 +1,14 @@
+# The attribute holding a Kerberos principal and its auxiliary object class, as the MIT Kerberos LDAP schema
+# (kerberos.schema) defines them. Only what the tests need: the other Kerberos attributes are left out.
+
+attributetype ( 2.16.840.1.113719.1.301.4.1.1
+    NAME 'krbPrincipalName'
+    EQUALITY caseExactIA5Match
+    SUBSTR caseExactSubstringsMatch
+    SYNTAX 1.3.6.1.4.1.1466.115.121.1.26 )
+
+objectclass ( 2.16.840.1.113719.1.301.6.8.1
+    NAME 'krbPrincipalAux'
+    SUP top
+    AUXILIARY
+    MAY ( krbPrincipalName ) )

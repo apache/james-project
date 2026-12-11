@@ -33,8 +33,9 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * populate.ldif: uid=james-user under ou=people (description "James user", mail james-user@james.org) and uid=bob
- * under ou=whatever (descriptions "bob user" and "JAMES USER", mail bob@extra.org).
+ * populate.ldif: uid=james-user under ou=people (description "James user", mail james-user@james.org, Kerberos
+ * principal alice@JAMES.TEST) and uid=bob under ou=whatever (descriptions "bob user" and "JAMES USER", mail
+ * bob@extra.org).
  */
 class ReadOnlyUsersLDAPRepositoryUserHoldingTest {
     static LdapGenericContainer ldapContainer = DockerLdapSingleton.ldapContainer;
