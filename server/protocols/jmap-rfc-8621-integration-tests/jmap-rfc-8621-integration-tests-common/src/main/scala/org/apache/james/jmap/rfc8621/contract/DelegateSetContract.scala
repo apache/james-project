@@ -43,7 +43,7 @@ import org.apache.james.mailbox.store.DelegatedSendAsImpl
 import org.apache.james.modules.MailboxProbeImpl
 import org.apache.james.modules.protocols.ImapGuiceProbe
 import org.apache.james.utils.{DataProbeImpl, TestIMAPClient}
-import org.assertj.core.api.Assertions.{assertThat, assertThatThrownBy}
+import org.assertj.core.api.Assertions.assertThat
 import org.awaitility.Awaitility
 import org.awaitility.Durations.ONE_HUNDRED_MILLISECONDS
 import org.junit.jupiter.api.{BeforeEach, Test}
@@ -1028,8 +1028,8 @@ trait DelegateSetContract {
     Using.resource(new TestIMAPClient()) { imapClient =>
       imapClient.connect(LOCALHOST_IP, server.getProbe(classOf[ImapGuiceProbe]).getImapPort)
         .login(bobUsername, BOB_PASSWORD)
-      assertThatThrownBy(() => imapClient.sendCommand(s"SETMETADATA INBOX (${DelegatedSendAsImpl.restrictionKey(andreUsername).asString} NIL)"))
-        .hasMessageContaining("NO SETMETADATA annotation is read-only")
+      assertThat(imapClient.sendCommand(s"SETMETADATA INBOX (${DelegatedSendAsImpl.restrictionKey(andreUsername).asString} NIL)"))
+        .contains("NO SETMETADATA annotation is read-only")
     }
 
     val response = bobRequest(s"""["Delegate/get", {"accountId": "$bobAccountId", "ids": null}, "0"]""")
