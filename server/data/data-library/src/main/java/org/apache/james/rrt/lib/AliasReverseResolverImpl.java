@@ -19,6 +19,7 @@
 
 package org.apache.james.rrt.lib;
 
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -26,6 +27,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 import jakarta.inject.Inject;
+import jakarta.mail.internet.AddressException;
 
 import org.apache.commons.lang3.tuple.Pair;
 import org.apache.james.core.Domain;
@@ -41,6 +43,9 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 public class AliasReverseResolverImpl implements AliasReverseResolver {
+    private static final EnumSet<Mapping.Type> ALL_TYPES = EnumSet.allOf(Mapping.Type.class);
+    private static final EnumSet<Mapping.Type> ALL_BUT_FORWARD = EnumSet.complementOf(EnumSet.of(Mapping.Type.Forward));
+
     private final RecipientRewriteTable recipientRewriteTable;
 
     @Inject
@@ -50,6 +55,26 @@ public class AliasReverseResolverImpl implements AliasReverseResolver {
 
     @Override
     public Flux<MailAddress> listAddresses(Username user) {
+        return Mono.fromCallable(user::asMailAddress)
+            .flatMapMany(userAddress -> {
+                Mono<Set<MailAddress>> userRecipients = resolve(userAddress, ALL_BUT_FORWARD).cache();
+                Mono<Boolean> userIsDeliverable = resolve(userAddress, ALL_TYPES).hasElement().cache();
+
+                return candidateAddresses(user)
+                    .flatMapSequential(candidate -> Mono.just(candidate)
+                        .filter(userAddress::equals)
+                        .switchIfEmpty(Mono.just(candidate)
+                            .filterWhen(address -> reachesUser(address, userAddress, userRecipients))
+                            .filterWhen(address -> isDeliverable(address, userIsDeliverable))),
+                        ReactorUtils.DEFAULT_CONCURRENCY);
+            });
+    }
+
+    /**
+     * Walks the aliases and the domain aliases backward, from the user. This only looks at one mapping at a time: whether
+     * the mail of a candidate actually reaches the user is up to {@link #reachesUser}.
+     */
+    private Flux<MailAddress> candidateAddresses(Username user) {
         CanSendFromImpl.DomainFetcher domains = domainFetcher();
 
         return relatedAliases(user)
@@ -69,8 +94,65 @@ public class AliasReverseResolverImpl implements AliasReverseResolver {
     }
 
     /**
+     * An address reaches the user when its mail is delivered to the user, or everywhere the mail of the user is delivered
+     * (an administrator may have redirected the user).
+     *
+     * Forwards are left out, as they are applied once the recipient is resolved: users manage their own forwards, which
+     * should neither grant nor revoke an address.
+     */
+    private Mono<Boolean> reachesUser(MailAddress address, MailAddress userAddress, Mono<Set<MailAddress>> userRecipients) {
+        return resolve(address, ALL_BUT_FORWARD)
+            .flatMap(recipients -> {
+                if (recipients.contains(userAddress)) {
+                    return Mono.just(true);
+                }
+                return userRecipients.map(expected -> !expected.isEmpty() && recipients.containsAll(expected));
+            })
+            .defaultIfEmpty(false);
+    }
+
+    /**
+     * Forwards count in the mapping limit when the mailet container is configured to resolve them along with the other
+     * mappings: the mail of the address should not bounce when the one of the user does not.
+     */
+    private Mono<Boolean> isDeliverable(MailAddress address, Mono<Boolean> userIsDeliverable) {
+        return resolve(address, ALL_TYPES)
+            .hasElement()
+            .flatMap(deliverable -> {
+                if (deliverable) {
+                    return Mono.just(true);
+                }
+                return userIsDeliverable.map(userDeliverable -> !userDeliverable);
+            });
+    }
+
+    /**
+     * Resolves the recipients of an address. Empty when its mail bounces: error mapping, mapping limit exceeded, or
+     * rewrite into an invalid address.
+     */
+    private Mono<Set<MailAddress>> resolve(MailAddress address, EnumSet<Mapping.Type> mappingTypes) {
+        return Mono.fromCallable(() -> recipientRewriteTable.getResolvedMappings(address.getLocalPart(), address.getDomain(), mappingTypes))
+            .subscribeOn(ReactorUtils.BLOCKING_CALL_WRAPPER)
+            .map(mappings -> {
+                if (mappings.isEmpty()) {
+                    return Set.of(address);
+                }
+                return mappings.asStream()
+                    .flatMap(mapping -> mapping.asMailAddress().stream())
+                    .collect(Collectors.toSet());
+            })
+            .onErrorResume(AliasReverseResolverImpl::isResolutionFailure, e -> Mono.empty());
+    }
+
+    private static boolean isResolutionFailure(Throwable e) {
+        return e instanceof RecipientRewriteTable.ErrorMappingException
+            || e instanceof AddressException
+            || e instanceof IllegalArgumentException;
+    }
+
+    /**
      * Delivery to an address that is {@code depth} rewrites away from the user also looks up the mappings of the
-     * user itself, hence it needs {@code depth + 1} mapping loops.
+     * user itself, hence it needs at least {@code depth + 1} mapping loops.
      */
     private boolean isWithinMappingLimit(int depth) {
         return depth + 1 <= getMappingLimit();

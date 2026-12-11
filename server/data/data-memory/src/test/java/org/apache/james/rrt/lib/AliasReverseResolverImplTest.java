@@ -131,4 +131,89 @@ public class AliasReverseResolverImplTest implements AliasReverseResolverContrac
             .contains(USER.withOtherDomain(Domain.of("domain8.tld")).asMailAddress())
             .doesNotContain(USER.withOtherDomain(Domain.of("domain9.tld")).asMailAddress());
     }
+
+    @Test
+    void listAddressesShouldNotContainAnAliasDomainAddressRedirectedAtAnIntermediateAliasDomain() throws Exception {
+        Domain thirdDomain = Domain.of("third.tld");
+        domainList.addDomain(thirdDomain);
+        redirectDomain(OTHER_DOMAIN).to(DOMAIN);
+        redirectDomain(thirdDomain).to(OTHER_DOMAIN);
+        recipientRewriteTable.addAddressMapping(MappingSource.fromUser(USER.withOtherDomain(OTHER_DOMAIN)), OTHER_USER.asString());
+
+        assertThat(Flux.from(aliasReverseResolver.listAddresses(USER)).toStream())
+            .containsExactly(USER.asMailAddress());
+    }
+
+    @Test
+    void listAddressesShouldContainAddressesOfAnAliasDomainChain() throws Exception {
+        Domain thirdDomain = Domain.of("third.tld");
+        domainList.addDomain(thirdDomain);
+        redirectDomain(OTHER_DOMAIN).to(DOMAIN);
+        redirectDomain(thirdDomain).to(OTHER_DOMAIN);
+
+        assertThat(Flux.from(aliasReverseResolver.listAddresses(USER)).toStream())
+            .containsExactlyInAnyOrder(USER.asMailAddress(),
+                USER.withOtherDomain(OTHER_DOMAIN).asMailAddress(),
+                USER.withOtherDomain(thirdDomain).asMailAddress());
+    }
+
+    @Test
+    void listAddressesShouldNotContainAliasesWhoseDeliveryExceedsTheMappingLimitBecauseTheUserForwards() throws Exception {
+        redirectUser(USER_ALIAS).to(USER);
+        for (int i = 0; i < 8; i++) {
+            Username to = i == 0 ? USER_ALIAS : Username.of("alias" + (i - 1) + "@" + DOMAIN.asString());
+            redirectUser(Username.of("alias" + i + "@" + DOMAIN.asString())).to(to);
+        }
+        recipientRewriteTable.addForwardMapping(MappingSource.fromUser(USER), "forwarded@" + OTHER_DOMAIN.asString());
+
+        assertThat(recipientRewriteTable.getResolvedMappings("alias6", DOMAIN)).isNotEmpty();
+        assertThatThrownBy(() -> recipientRewriteTable.getResolvedMappings("alias7", DOMAIN))
+            .isInstanceOf(RecipientRewriteTable.TooManyMappingException.class);
+        assertThat(Flux.from(aliasReverseResolver.listAddresses(USER)).toStream())
+            .contains(Username.of("alias6@" + DOMAIN.asString()).asMailAddress())
+            .doesNotContain(Username.of("alias7@" + DOMAIN.asString()).asMailAddress());
+    }
+
+    @Test
+    void listAddressesShouldContainAliasesWhenTheUserForwardsWithoutKeepingACopy() throws Exception {
+        redirectUser(USER_ALIAS).to(USER);
+        recipientRewriteTable.addForwardMapping(MappingSource.fromUser(USER), "forwarded@" + OTHER_DOMAIN.asString());
+
+        assertThat(Flux.from(aliasReverseResolver.listAddresses(USER)).toStream())
+            .containsExactlyInAnyOrder(USER.asMailAddress(), USER_ALIAS.asMailAddress());
+    }
+
+    @Test
+    void listAddressesShouldContainAliasesWhenTheUserForwardsAndKeepsACopy() throws Exception {
+        redirectUser(USER_ALIAS).to(USER);
+        recipientRewriteTable.addForwardMapping(MappingSource.fromUser(USER), USER.asString());
+        recipientRewriteTable.addForwardMapping(MappingSource.fromUser(USER), "forwarded@" + OTHER_DOMAIN.asString());
+
+        assertThat(Flux.from(aliasReverseResolver.listAddresses(USER)).toStream())
+            .containsExactlyInAnyOrder(USER.asMailAddress(), USER_ALIAS.asMailAddress());
+    }
+
+    @Test
+    void listAddressesShouldNotContainAnAddressRedirectedToTheForwardTargetOfTheUser() throws Exception {
+        Domain thirdDomain = Domain.of("third.tld");
+        domainList.addDomain(thirdDomain);
+        redirectDomain(OTHER_DOMAIN).to(DOMAIN);
+        redirectDomain(thirdDomain).to(OTHER_DOMAIN);
+        recipientRewriteTable.addAddressMapping(MappingSource.fromUser(USER.withOtherDomain(OTHER_DOMAIN)), OTHER_USER.asString());
+        recipientRewriteTable.addForwardMapping(MappingSource.fromUser(USER), OTHER_USER.asString());
+
+        assertThat(Flux.from(aliasReverseResolver.listAddresses(USER)).toStream())
+            .containsExactly(USER.asMailAddress());
+    }
+
+    @Test
+    void listAddressesShouldContainAliasesWhenTheForwardTargetOfTheUserIsInError() throws Exception {
+        redirectUser(USER_ALIAS).to(USER);
+        recipientRewriteTable.addForwardMapping(MappingSource.fromUser(USER), USER.asString());
+        recipientRewriteTable.addForwardMapping(MappingSource.fromUser(USER), OTHER_USER.asString());
+        recipientRewriteTable.addErrorMapping(MappingSource.fromUser(OTHER_USER), "550 disabled");
+
+        assertThat(Flux.from(aliasReverseResolver.listAddresses(USER)).toStream())
+            .containsExactlyInAnyOrder(USER.asMailAddress(), USER_ALIAS.asMailAddress());
+    }
 }
