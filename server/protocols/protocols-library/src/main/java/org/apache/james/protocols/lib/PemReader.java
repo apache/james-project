@@ -21,7 +21,8 @@ package org.apache.james.protocols.lib;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.security.PrivateKey;
 import java.security.Provider;
@@ -30,6 +31,9 @@ import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import org.bouncycastle.cert.X509CertificateHolder;
@@ -45,6 +49,8 @@ import org.bouncycastle.openssl.jcajce.JcePEMDecryptorProviderBuilder;
 import org.bouncycastle.operator.OperatorCreationException;
 import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfo;
 import org.bouncycastle.pkcs.PKCSException;
+import org.bouncycastle.util.io.pem.PemObject;
+import org.bouncycastle.util.io.pem.PemWriter;
 
 /**
  * Reads PEM encoded certificate chains and private keys.
@@ -58,15 +64,21 @@ import org.bouncycastle.pkcs.PKCSException;
  *     <li>Legacy OpenSSL encryption of PKCS#1 and SEC1 keys ({@code Proc-Type: 4,ENCRYPTED} headers)</li>
  * </ul>
  *
+ * Text outside of PEM blocks, a leading UTF-8 byte order mark and PEM blocks of unknown types
+ * (eg {@code DH PARAMETERS}) are ignored.
+ *
  * The Bouncy Castle provider is only used for decrypting keys and is not registered globally.
  */
 class PemReader {
     private static final Provider BOUNCY_CASTLE = new BouncyCastleProvider();
+    private static final char BYTE_ORDER_MARK = '\uFEFF';
+    private static final Pattern PEM_BLOCK = Pattern.compile("-----BEGIN ([^-]+)-----(.*?)-----END \\1-----", Pattern.DOTALL);
+    private static final Pattern WHITESPACES = Pattern.compile("\\s+");
 
     static List<X509Certificate> readCertificates(InputStream inputStream) throws IOException, CertificateException {
         JcaX509CertificateConverter converter = new JcaX509CertificateConverter();
         List<X509Certificate> certificates = new ArrayList<>();
-        try (PEMParser parser = new PEMParser(new InputStreamReader(inputStream, StandardCharsets.US_ASCII))) {
+        try (PEMParser parser = parser(inputStream)) {
             Object pemObject;
             while ((pemObject = parser.readObject()) != null) {
                 if (pemObject instanceof X509CertificateHolder certificateHolder) {
@@ -85,7 +97,7 @@ class PemReader {
     }
 
     static PrivateKey readPrivateKey(InputStream inputStream, Optional<char[]> password) throws IOException {
-        try (PEMParser parser = new PEMParser(new InputStreamReader(inputStream, StandardCharsets.US_ASCII))) {
+        try (PEMParser parser = parser(inputStream)) {
             Object pemObject;
             while ((pemObject = parser.readObject()) != null) {
                 Optional<PrivateKeyInfo> privateKeyInfo = asPrivateKeyInfo(pemObject, password);
@@ -95,6 +107,55 @@ class PemReader {
             }
         }
         throw new IllegalArgumentException("No PEM encoded private key found");
+    }
+
+    /**
+     * {@link PEMParser} fails on PEM block types it does not know, misses a first block preceded by a byte order mark,
+     * and blocks whose base64 body is not on its own lines (eg written on one line by {@code echo $CERT}):
+     * reflow the blocks and keep only the ones it supports.
+     */
+    private static PEMParser parser(InputStream inputStream) throws IOException {
+        String content = new String(inputStream.readAllBytes(), StandardCharsets.UTF_8);
+        if (!content.isEmpty() && content.charAt(0) == BYTE_ORDER_MARK) {
+            content = content.substring(1);
+        }
+        Set<String> supportedTypes = new PEMParser(new StringReader("")).getSupportedTypes();
+
+        StringWriter supportedBlocks = new StringWriter();
+        try (org.bouncycastle.util.io.pem.PemReader pemReader = new org.bouncycastle.util.io.pem.PemReader(new StringReader(reflow(content)));
+             PemWriter pemWriter = new PemWriter(supportedBlocks)) {
+            PemObject pemObject;
+            while ((pemObject = pemReader.readPemObject()) != null) {
+                if (supportedTypes.contains(pemObject.getType())) {
+                    pemWriter.writeObject(pemObject);
+                }
+            }
+        }
+        return new PEMParser(new StringReader(supportedBlocks.toString()));
+    }
+
+    /**
+     * Puts the markers of each PEM block on their own lines, and its base64 body without whitespaces in between.
+     *
+     * Blocks carrying headers (legacy OpenSSL encryption) are left untouched: once on one line, headers can not
+     * be told apart from the body.
+     */
+    private static String reflow(String content) {
+        Matcher matcher = PEM_BLOCK.matcher(content);
+        StringBuilder result = new StringBuilder();
+        while (matcher.find()) {
+            String type = matcher.group(1);
+            String body = matcher.group(2);
+            if (body.indexOf(':') >= 0) {
+                matcher.appendReplacement(result, Matcher.quoteReplacement(matcher.group()));
+            } else {
+                matcher.appendReplacement(result, Matcher.quoteReplacement("\n-----BEGIN " + type + "-----\n"
+                    + WHITESPACES.matcher(body).replaceAll("")
+                    + "\n-----END " + type + "-----\n"));
+            }
+        }
+        matcher.appendTail(result);
+        return result.toString();
     }
 
     private static Optional<PrivateKeyInfo> asPrivateKeyInfo(Object pemObject, Optional<char[]> password) throws IOException {

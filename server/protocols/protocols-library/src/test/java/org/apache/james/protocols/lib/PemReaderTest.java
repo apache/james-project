@@ -135,12 +135,91 @@ class PemReaderTest {
     }
 
     @Test
+    void readCertificatesShouldIgnoreUnknownPemBlocks() throws Exception {
+        String dhParameters = """
+            -----BEGIN DH PARAMETERS-----
+            MAgCAQsCAQI=
+            -----END DH PARAMETERS-----
+            """;
+        byte[] chain = (dhParameters + read("rsa-certificate.pem") + dhParameters).getBytes(StandardCharsets.US_ASCII);
+
+        assertThat(PemReader.readCertificates(new ByteArrayInputStream(chain)))
+            .extracting(X509Certificate::getSigAlgName)
+            .containsExactly("SHA256withRSA");
+    }
+
+    @Test
+    void readPrivateKeyShouldIgnoreUnknownPemBlocks() throws Exception {
+        byte[] key = ("""
+            -----BEGIN DH PARAMETERS-----
+            MAgCAQsCAQI=
+            -----END DH PARAMETERS-----
+            """ + read("ec-sec1.pem")).getBytes(StandardCharsets.US_ASCII);
+
+        assertThat(PemReader.readPrivateKey(new ByteArrayInputStream(key), Optional.empty()).getAlgorithm())
+            .isEqualTo("EC");
+    }
+
+    @Test
+    void readCertificatesShouldIgnoreLeadingByteOrderMark() throws Exception {
+        byte[] chain = ("\uFEFF" + read("rsa-certificate.pem") + read("ec-certificate-with-text.pem")).getBytes(StandardCharsets.UTF_8);
+
+        assertThat(PemReader.readCertificates(new ByteArrayInputStream(chain)))
+            .extracting(X509Certificate::getSigAlgName)
+            .containsExactly("SHA256withRSA", "SHA256withECDSA");
+    }
+
+    @Test
+    void readPrivateKeyShouldIgnoreLeadingByteOrderMark() throws Exception {
+        byte[] key = ("\uFEFF" + read("rsa-pkcs1-aes256.pem")).getBytes(StandardCharsets.UTF_8);
+
+        assertThat(PemReader.readPrivateKey(new ByteArrayInputStream(key), PASSWORD).getAlgorithm())
+            .isEqualTo("RSA");
+    }
+
+    @Test
     void readCertificatesShouldSupportOpenSslTrustedCertificates() throws Exception {
         byte[] chain = (read("ec-certificate-with-text.pem") + read("rsa-trusted-certificate.pem")).getBytes(StandardCharsets.US_ASCII);
 
         assertThat(PemReader.readCertificates(new ByteArrayInputStream(chain)))
             .extracting(X509Certificate::getSigAlgName)
             .containsExactly("SHA256withECDSA", "SHA256withRSA");
+    }
+
+    @Test
+    void readCertificatesShouldSupportBlocksOnOneLine() throws Exception {
+        // As written by echo $CERT: newlines become spaces
+        byte[] chain = oneLine(read("rsa-certificate.pem") + read("ec-certificate-with-text.pem")).getBytes(StandardCharsets.US_ASCII);
+
+        assertThat(PemReader.readCertificates(new ByteArrayInputStream(chain)))
+            .extracting(X509Certificate::getSigAlgName)
+            .containsExactly("SHA256withRSA", "SHA256withECDSA");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "rsa-pkcs1.pem, RSA",
+        "rsa-pkcs8.pem, RSA",
+        "ec-sec1.pem, EC",
+        "ec-pkcs8.pem, EC"
+    })
+    void readPrivateKeyShouldSupportBlocksOnOneLine(String file, String algorithm) throws Exception {
+        byte[] key = oneLine(read(file)).getBytes(StandardCharsets.US_ASCII);
+
+        assertThat(PemReader.readPrivateKey(new ByteArrayInputStream(key), Optional.empty()).getAlgorithm())
+            .isEqualTo(algorithm);
+    }
+
+    @Test
+    void readPrivateKeyShouldSupportEncryptedPkcs8BlocksOnOneLine() throws Exception {
+        byte[] key = oneLine(read("rsa-pkcs8-encrypted.pem")).getBytes(StandardCharsets.US_ASCII);
+
+        assertThat(PemReader.readPrivateKey(new ByteArrayInputStream(key), PASSWORD).getAlgorithm())
+            .isEqualTo("RSA");
+    }
+
+    private static String oneLine(String pem) {
+        return pem.replaceAll("\\s+", " ");
     }
 
     @Test
