@@ -30,7 +30,7 @@ There are also examples after the table.
 | `supportedCipherSuites`
 | Contains the ciphersuites that should be enabled.
 Every ciphersuite is in its own `cipherSuite` element.
-If not configured, the library's default is used.
+It is mandatory: James refuses to start when `clientAuth` is configured without a truststore, as the JVM default truststore would accept any client certificate issued by a public CA. This unsafe behaviour can be restored with the `-Djames.tls.clientauth.jvm.truststore.allow=true` JVM property.
 
 | `supportedProtocols`
 | Contains the protocols that should be enabled.
@@ -65,7 +65,7 @@ a| Configures TLS client authentication.
 If this is present, all clients are required to authenticate on the TLS level.
 It has the following child elements:
 
-- `clientAuth.truststore`: An optional path to the truststore for verifying client certificates. The truststore can contain client certificates directly or CAs that issued client certificates. If not configured, the library's default is used.
+- `clientAuth.truststore`: The path to the truststore for verifying client certificates. The truststore can contain client certificates directly or CAs that issued client certificates. If not configured, the library's default is used.
 - `clientAuth.truststoreType`: The type of the keystore. It is optional and defaults to `JKS`.
 - `clientAuth.truststoreSecret`: An optional secret for the truststore.
 
@@ -182,6 +182,18 @@ the port **must only be exposed** to the local SMTP server that uses it.
   <secret>yoursecret</secret>
 </tls>
 ....
+
+The following private key formats are supported:
+
+* PKCS#8 (`BEGIN PRIVATE KEY`): RSA, EC and EdDSA keys
+* Encrypted PKCS#8 (`BEGIN ENCRYPTED PRIVATE KEY`)
+* PKCS#1 RSA keys (`BEGIN RSA PRIVATE KEY`)
+* SEC1 EC keys (`BEGIN EC PRIVATE KEY`), optionally preceded by an `EC PARAMETERS` block
+* Legacy OpenSSL encryption of PKCS#1 and SEC1 keys (`Proc-Type: 4,ENCRYPTED` header)
+
+The `secret` is only needed for encrypted keys, and is ignored for unencrypted ones.
+
+The certificates file can hold the whole chain, server certificate first. Text outside of the PEM blocks is ignored.
 
 === Explicitly Selected Protocol Versions and Ciphersuites
 
