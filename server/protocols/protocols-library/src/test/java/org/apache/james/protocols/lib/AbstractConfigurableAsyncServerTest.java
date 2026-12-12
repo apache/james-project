@@ -34,6 +34,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
+import org.apache.commons.configuration2.ex.ConfigurationException;
 import org.apache.commons.lang3.NotImplementedException;
 import org.apache.james.filesystem.api.FileSystem;
 import org.apache.james.protocols.api.ClientAuth;
@@ -41,6 +42,7 @@ import org.apache.james.protocols.lib.mock.ConfigLoader;
 import org.apache.james.protocols.lib.netty.AbstractConfigurableAsyncServer;
 import org.apache.james.protocols.netty.ChannelHandlerFactory;
 import org.apache.james.protocols.netty.Encryption;
+import org.apache.james.protocols.netty.SslConfig;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -253,15 +255,26 @@ class AbstractConfigurableAsyncServerTest {
     }
 
     @Test
-    void testServerTLSDefaultClientAuth() throws Exception {
+    void clientAuthWithoutTruststoreShouldBeRejected() {
         memoryFileSystem.put("file://conf/keystore", "keystore");
-        // memoryFileSystem.put("file://conf/truststore", "keystore");
 
-        initTestServer("testServerTLSDefaultAuth.xml");
+        assertThatThrownBy(() -> initTestServer("testServerTLSDefaultAuth.xml"))
+            .isInstanceOf(ConfigurationException.class)
+            .hasMessageContaining(SslConfig.ALLOW_CLIENT_AUTH_WITH_JVM_TRUSTSTORE_PROPERTY);
+    }
+
+    @Test
+    void clientAuthWithoutTruststoreShouldBeAcceptedWhenExplicitlyAllowed() throws Exception {
+        memoryFileSystem.put("file://conf/keystore", "keystore");
+
+        System.setProperty(SslConfig.ALLOW_CLIENT_AUTH_WITH_JVM_TRUSTSTORE_PROPERTY, "true");
+        try {
+            initTestServer("testServerTLSDefaultAuth.xml");
+        } finally {
+            System.clearProperty(SslConfig.ALLOW_CLIENT_AUTH_WITH_JVM_TRUSTSTORE_PROPERTY);
+        }
         testServer.buildSSLContext();
 
-        assertThat(testServer.getEncryption()).isNotNull();
-        assertThat(testServer.getEncryption().getClientAuth()).isNotNull();
         assertThat(testServer.getEncryption().getClientAuth()).isEqualTo(ClientAuth.NEED);
     }
 
