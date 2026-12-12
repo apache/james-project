@@ -34,6 +34,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
@@ -50,6 +51,8 @@ import org.junit.jupiter.api.Test;
 
 import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Strings;
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 
 import reactor.core.publisher.Mono;
 
@@ -153,6 +156,22 @@ class CachingTextExtractorTest {
         textExtractor.extractContent(STREAM_GENERATOR.apply(0), CONTENT_TYPE);
 
         verifyNoMoreInteractions(wrappedTextExtractor);
+    }
+
+    @Test
+    void entriesWithoutTextShouldNotWeighZero() {
+        assertThat(CachingTextExtractor.computeWeight(ParsedContent.of(Optional.of(""))))
+            .isPositive();
+    }
+
+    @Test
+    void weightShouldAccountForMetadata() {
+        ParsedContent withoutMetadata = ParsedContent.of(Optional.empty());
+        ParsedContent withMetadata = ParsedContent.of(Optional.empty(),
+            ImmutableMap.of("Author", ImmutableList.of(Strings.repeat("a", 1024))));
+
+        assertThat(CachingTextExtractor.computeWeight(withMetadata))
+            .isGreaterThan(CachingTextExtractor.computeWeight(withoutMetadata) + 2048);
     }
 
     @RepeatedTest(10)
