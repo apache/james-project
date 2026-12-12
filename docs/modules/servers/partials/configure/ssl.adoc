@@ -125,7 +125,7 @@ When you enable TLS, you may also configure the server to require a client certi
 </tls>
 ....
 
-James verifies client certificates against the provided truststore. You can fill it with trusted peer certificates directly, or an issuer certificate (CA) if you trust all certificates created by it. If you omit the truststore configuration, James will use the Java default truststore instead, effectively trusting any known CA.
+James verifies client certificates against the provided truststore. You can fill it with trusted peer certificates directly, or an issuer certificate (CA) if you trust all certificates created by it. The truststore is mandatory: James refuses to start when `clientAuth` is configured without a truststore, as the Java default truststore would accept any client certificate issued by a public CA. This unsafe behaviour can be restored with the `-Djames.tls.clientauth.jvm.truststore.allow=true` JVM property.
 
 James can optionally enable OCSP verifications for client certificates against Certificate Revocation List referenced
 in the certificate itself.
