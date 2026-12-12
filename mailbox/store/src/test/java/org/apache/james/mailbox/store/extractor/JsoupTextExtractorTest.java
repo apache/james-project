@@ -20,17 +20,23 @@
 package org.apache.james.mailbox.store.extractor;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 
 import org.apache.james.mailbox.extractor.ParsedContent;
 import org.apache.james.mailbox.extractor.TextExtractor;
 import org.apache.james.mailbox.model.ContentType;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class JsoupTextExtractorTest {
 
@@ -119,6 +125,30 @@ class JsoupTextExtractorTest {
         assertThat(textExtractor.extractContent(inputStream, ContentType.of("text/html; charset=ISO-8859-1"))
             .getTextualContent())
             .contains("\"é\" this is a simple HTML text \"à\"");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "<p>a</p>b<div>c<br>d</div>",
+        "x<object>y</object>z",
+        "x<object><span></span></object>z",
+        "x<object><object><b>y</b></object></object><button>z</button>t",
+        "x<object> <span> </span></object>y",
+        "a<pre>  b\n  c </pre>d",
+        "<ul><li>a</li><li>b</li></ul><select><option>c</option><option>d</option></select>e",
+        "<span>a<div>b</div>c</span>d",
+    })
+    void textShouldMatchJsoupText(String html) {
+        Document document = Jsoup.parse(html);
+
+        assertThat(JsoupTextExtractor.text(document)).isEqualTo(document.text());
+    }
+
+    @Test
+    void textShouldBeLinearWithNestedTextBoundaryElements() {
+        Document document = Jsoup.parse("x" + "<object>".repeat(500) + "<br>".repeat(500_000));
+
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> JsoupTextExtractor.text(document));
     }
 
     private InputStream textContentWithManyNullCharacters() {

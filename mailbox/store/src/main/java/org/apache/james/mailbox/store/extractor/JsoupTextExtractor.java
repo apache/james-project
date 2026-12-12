@@ -32,10 +32,16 @@ import org.apache.james.mailbox.extractor.ParsedContent;
 import org.apache.james.mailbox.extractor.TextExtractor;
 import org.apache.james.mailbox.model.ContentType;
 import org.apache.james.mailbox.model.ContentType.MimeType;
+import org.jsoup.internal.StringUtil;
+import org.jsoup.nodes.CDataNode;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+import org.jsoup.nodes.Node;
+import org.jsoup.nodes.TextNode;
 import org.jsoup.parser.Parser;
 import org.jsoup.parser.StreamParser;
+import org.jsoup.parser.Tag;
+import org.jsoup.select.NodeVisitor;
 
 import com.google.common.annotations.VisibleForTesting;
 
@@ -98,7 +104,7 @@ public class JsoupTextExtractor implements TextExtractor {
     private ParsedContent parseHtmlContent(InputStream inputStream, Charset charset) throws IOException {
         Document doc = parseHtml(new InputStreamReader(inputStream, charset));
         doc.select(TITLE_HTML_TAG).remove();
-        return ParsedContent.of(doc.text());
+        return ParsedContent.of(text(doc));
     }
 
     /**
@@ -116,5 +122,99 @@ public class JsoupTextExtractor implements TextExtractor {
             .filter(element -> FORMATTING_TAGS.contains(element.normalName()))
             .forEach(Element::unwrap);
         return streamParser.document();
+    }
+
+    /**
+     * Same output as {@link Element#text()}, in a single traversal.
+     *
+     * <p>{@link Element#text()} checks, for each text boundary element (object, button, select...), whether its whole
+     * subtree holds text before adding a separator. Nested boundary elements hence make it quadratic. Here the
+     * separator is added lazily, when the first non-blank text of the boundary element is met.</p>
+     */
+    static String text(Element root) {
+        StringBuilder accum = new StringBuilder();
+        new TextAccumulator(accum).traverse(root);
+        return accum.toString().trim();
+    }
+
+    private static class TextAccumulator implements NodeVisitor {
+        private static final int PRESERVE_WHITESPACE_LOOKUP_DEPTH = 6;
+
+        private final StringBuilder accum;
+        private Element pendingBoundary;
+
+        TextAccumulator(StringBuilder accum) {
+            this.accum = accum;
+        }
+
+        @Override
+        public void head(Node node, int depth) {
+            if (node instanceof TextNode textNode) {
+                if (pendingBoundary != null && !textNode.isBlank()) {
+                    appendSeparator();
+                    pendingBoundary = null;
+                }
+                appendNormalisedText(textNode);
+            } else if (node instanceof Element element && accum.length() > 0) {
+                if (element.isBlock() || element.nameIs("br")) {
+                    appendSeparator();
+                } else if (pendingBoundary == null && element.tag().is(Tag.TextBoundary) && element.childNodeSize() > 0
+                    && !lastCharIsWhitespace()) {
+                    pendingBoundary = element;
+                }
+            }
+        }
+
+        @Override
+        public void tail(Node node, int depth) {
+            if (node instanceof Element element) {
+                if (element == pendingBoundary) {
+                    pendingBoundary = null;
+                }
+                Node next = node.nextSibling();
+                if (needsTrailingTextSeparator(element)
+                    && (next instanceof TextNode || next instanceof Element nextElement && nextElement.tag().isInline())) {
+                    appendSeparator();
+                }
+            }
+        }
+
+        private void appendSeparator() {
+            if (!lastCharIsWhitespace()) {
+                accum.append(' ');
+            }
+        }
+
+        private boolean lastCharIsWhitespace() {
+            return accum.length() != 0 && accum.charAt(accum.length() - 1) == ' ';
+        }
+
+        private void appendNormalisedText(TextNode textNode) {
+            String text = textNode.getWholeText();
+            if (preserveWhitespace(textNode.parent()) || textNode instanceof CDataNode) {
+                accum.append(text);
+            } else {
+                StringUtil.appendNormalisedWhitespace(accum, text, lastCharIsWhitespace());
+            }
+        }
+
+        private static boolean preserveWhitespace(Node node) {
+            if (node instanceof Element element) {
+                Element current = element;
+                for (int i = 0; i < PRESERVE_WHITESPACE_LOOKUP_DEPTH && current != null; i++) {
+                    if (current.tag().preserveWhitespace()) {
+                        return true;
+                    }
+                    current = current.parent();
+                }
+            }
+            return false;
+        }
+
+        private static boolean needsTrailingTextSeparator(Element element) {
+            return element.tag().is(Tag.TextBoundary)
+                || !element.tag().isInline()
+                || element.children().stream().anyMatch(Element::isBlock);
+        }
     }
 }
