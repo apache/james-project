@@ -135,6 +135,49 @@ class PemReaderTest {
     }
 
     @Test
+    void readCertificatesShouldIgnoreUnknownPemBlocks() throws Exception {
+        String dhParameters = """
+            -----BEGIN DH PARAMETERS-----
+            MAgCAQsCAQI=
+            -----END DH PARAMETERS-----
+            """;
+        byte[] chain = (dhParameters + read("rsa-certificate.pem") + dhParameters).getBytes(StandardCharsets.US_ASCII);
+
+        assertThat(PemReader.readCertificates(new ByteArrayInputStream(chain)))
+            .extracting(X509Certificate::getSigAlgName)
+            .containsExactly("SHA256withRSA");
+    }
+
+    @Test
+    void readPrivateKeyShouldIgnoreUnknownPemBlocks() throws Exception {
+        byte[] key = ("""
+            -----BEGIN DH PARAMETERS-----
+            MAgCAQsCAQI=
+            -----END DH PARAMETERS-----
+            """ + read("ec-sec1.pem")).getBytes(StandardCharsets.US_ASCII);
+
+        assertThat(PemReader.readPrivateKey(new ByteArrayInputStream(key), Optional.empty()).getAlgorithm())
+            .isEqualTo("EC");
+    }
+
+    @Test
+    void readCertificatesShouldIgnoreLeadingByteOrderMark() throws Exception {
+        byte[] chain = ("\uFEFF" + read("rsa-certificate.pem") + read("ec-certificate-with-text.pem")).getBytes(StandardCharsets.UTF_8);
+
+        assertThat(PemReader.readCertificates(new ByteArrayInputStream(chain)))
+            .extracting(X509Certificate::getSigAlgName)
+            .containsExactly("SHA256withRSA", "SHA256withECDSA");
+    }
+
+    @Test
+    void readPrivateKeyShouldIgnoreLeadingByteOrderMark() throws Exception {
+        byte[] key = ("\uFEFF" + read("rsa-pkcs1-aes256.pem")).getBytes(StandardCharsets.UTF_8);
+
+        assertThat(PemReader.readPrivateKey(new ByteArrayInputStream(key), PASSWORD).getAlgorithm())
+            .isEqualTo("RSA");
+    }
+
+    @Test
     void readCertificatesShouldThrowWhenNoCertificate() {
         assertThatThrownBy(() -> PemReader.readCertificates(resource("rsa-pkcs8.pem")))
             .isInstanceOf(IllegalArgumentException.class)
