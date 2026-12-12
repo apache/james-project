@@ -36,12 +36,16 @@ import com.github.benmanes.caffeine.cache.AsyncCache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.RemovalListener;
 import com.github.benmanes.caffeine.cache.Weigher;
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.hash.Hashing;
 
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 public class CachingTextExtractor implements TextExtractor {
+    // Never weigh an entry 0: Caffeine never evicts zero-weight entries on size
+    private static final int ENTRY_OVERHEAD_IN_BYTES = 256;
+
     private final TextExtractor underlying;
     private final AsyncCache<String, ParsedContent> cache;
     private final Metric weightMetric;
@@ -53,7 +57,7 @@ public class CachingTextExtractor implements TextExtractor {
 
         RemovalListener<String, ParsedContent> removalListener =
             (key, value, removalCause) -> Optional.ofNullable(value)
-                .map(this::computeWeight)
+                .map(CachingTextExtractor::computeWeight)
                 .ifPresent(weightMetric::remove);
 
         Weigher<String, ParsedContent> weigher =
@@ -98,14 +102,19 @@ public class CachingTextExtractor implements TextExtractor {
                 cache.synchronous()::estimatedSize);
     }
 
-    private int computeWeight(ParsedContent parsedContent) {
-        return parsedContent.getTextualContent()
+    @VisibleForTesting
+    static int computeWeight(ParsedContent parsedContent) {
+        long textLength = parsedContent.getTextualContent()
             .map(String::length)
-            .map(this::utf16LengthToBytesCount)
             .orElse(0);
+        long metadataLength = parsedContent.getMetadata().entrySet().stream()
+            .mapToLong(entry -> entry.getKey().length() + entry.getValue().stream().mapToLong(String::length).sum())
+            .sum();
+        long weight = ENTRY_OVERHEAD_IN_BYTES + utf16LengthToBytesCount(textLength + metadataLength);
+        return (int) Math.min(weight, Integer.MAX_VALUE);
     }
 
-    private int utf16LengthToBytesCount(Integer value) {
+    private static long utf16LengthToBytesCount(long value) {
         return value * 2;
     }
 
