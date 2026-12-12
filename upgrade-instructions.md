@@ -15,6 +15,7 @@ Note: this section is in progress. It will be updated during all the development
 Changes to apply between 3.9.x and 3.10.0 will be reported here.
 
 Change list:
+ - [TLS client authentication requires a truststore](#tls-client-authentication-requires-a-truststore)
  - [Missing environment variables referenced by the configuration prevent startup](#missing-environment-variables-referenced-by-the-configuration-prevent-startup)
  - [Docker images read their secrets from the environment](#docker-images-read-their-secrets-from-the-environment)
  - [OpenSearch normalizes indexed and searched text to NFC](#opensearch-normalizes-indexed-and-searched-text-to-nfc)
@@ -55,6 +56,19 @@ Change list:
  - [IMAP literals are limited to 100 MiB by default](#imap-literals-are-limited-to-100-mib-by-default)
  - [The james.protocols.mdc.hostname option is removed](#the-jamesprotocolsmdchostname-option-is-removed)
  - [Shipped SMTP and LMTP configurations limit the message size to 50M](#shipped-smtp-and-lmtp-configurations-limit-the-message-size-to-50m)
+
+### TLS client authentication requires a truststore
+
+Date: 14/12/2026
+
+Concerned products: all.
+
+A `clientAuth` element of the `tls` configuration of the SMTP, LMTP, IMAP, POP3 and ManageSieve servers without a
+`truststore` used to verify client certificates against the default truststore of the JVM: any certificate issued
+by a public CA passed mutual TLS. James now refuses to start with such a configuration.
+
+Configure `clientAuth.truststore` with the certificates, or the CAs, of your clients. The
+`-Djames.tls.clientauth.jvm.truststore.allow=true` JVM property restores the previous, unsafe, behaviour.
 
 ### Missing environment variables referenced by the configuration prevent startup
 
