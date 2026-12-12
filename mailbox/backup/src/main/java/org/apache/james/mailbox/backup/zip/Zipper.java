@@ -40,10 +40,9 @@ import org.apache.james.mailbox.model.Content;
 import org.apache.james.mailbox.model.Mailbox;
 import org.apache.james.mailbox.model.MailboxAnnotation;
 import org.apache.james.mailbox.model.MessageResult;
+import org.apache.james.util.lambdas.Throwing;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
-import com.github.fge.lambdas.Throwing;
 
 public class Zipper implements ArchiveService {
 

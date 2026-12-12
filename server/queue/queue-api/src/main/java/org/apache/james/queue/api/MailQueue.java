@@ -25,11 +25,10 @@ import java.util.concurrent.TimeUnit;
 
 import jakarta.mail.MessagingException;
 
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.mailet.Mail;
 import org.reactivestreams.Publisher;
 import org.threeten.extra.Temporals;
-
-import com.github.fge.lambdas.Throwing;
 
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;

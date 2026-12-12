@@ -27,12 +27,11 @@ import java.nio.charset.StandardCharsets;
 import org.apache.james.core.MailAddress;
 import org.apache.james.transport.mailets.ICal4JConfigurator;
 import org.apache.james.util.ClassLoaderUtils;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.mailet.base.MailAddressFixture;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-
-import com.github.fge.lambdas.Throwing;
 
 import net.fortuna.ical4j.data.CalendarBuilder;
 import net.fortuna.ical4j.model.Calendar;

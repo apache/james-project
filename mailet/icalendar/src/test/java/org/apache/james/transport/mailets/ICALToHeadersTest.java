@@ -28,6 +28,7 @@ import java.util.Map;
 import jakarta.mail.MessagingException;
 
 import org.apache.james.util.MimeMessageUtil;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.mailet.Attribute;
 import org.apache.mailet.AttributeValue;
 import org.apache.mailet.Mail;
@@ -37,7 +38,6 @@ import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableMap;
 
 import net.fortuna.ical4j.data.CalendarBuilder;

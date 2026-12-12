@@ -26,10 +26,10 @@ import java.util.concurrent.TimeUnit;
 
 import org.apache.james.protocols.api.ProtocolServer;
 import org.apache.james.util.concurrent.NamedThreadFactory;
+import org.apache.james.util.lambdas.Throwing;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
 
 import io.netty.bootstrap.ServerBootstrap;

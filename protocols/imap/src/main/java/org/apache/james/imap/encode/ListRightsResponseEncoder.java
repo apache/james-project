@@ -27,8 +27,7 @@ import org.apache.james.imap.api.ImapConstants;
 import org.apache.james.imap.message.response.ListRightsResponse;
 import org.apache.james.mailbox.model.MailboxACL;
 import org.apache.james.mailbox.model.MailboxACL.Rfc4314Rights;
-
-import com.github.fge.lambdas.Throwing;
+import org.apache.james.util.lambdas.Throwing;
 
 /**
  * ACL Response Encoder.

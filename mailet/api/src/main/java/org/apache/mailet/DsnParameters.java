@@ -31,8 +31,8 @@ import jakarta.mail.internet.AddressException;
 
 import org.apache.commons.lang3.tuple.Pair;
 import org.apache.james.core.MailAddress;
+import org.apache.james.util.lambdas.Throwing;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.base.CharMatcher;
 import com.google.common.base.Joiner;
 import com.google.common.base.MoreObjects;

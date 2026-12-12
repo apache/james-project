@@ -29,9 +29,9 @@ import org.apache.james.server.core.JamesServerResourceLoader;
 import org.apache.james.server.core.MissingArgumentException;
 import org.apache.james.server.core.configuration.Configuration;
 import org.apache.james.server.core.filesystem.FileSystemImpl;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.james.utils.PropertiesProvider;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.base.MoreObjects;
 
 public record MigrationConfiguration(

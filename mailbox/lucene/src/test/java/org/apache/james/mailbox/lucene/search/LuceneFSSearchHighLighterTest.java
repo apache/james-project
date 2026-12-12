@@ -43,11 +43,10 @@ import org.apache.james.mailbox.store.StoreMailboxManager;
 import org.apache.james.mailbox.store.StoreMessageManager;
 import org.apache.james.mailbox.store.extractor.JsoupTextExtractor;
 import org.apache.james.mailbox.store.search.MessageSearchIndex;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.lucene.store.FSDirectory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.io.TempDir;
-
-import com.github.fge.lambdas.Throwing;
 
 class LuceneFSSearchHighLighterTest implements SearchHighLighterContract {
     private MessageSearchIndex messageSearchIndex;

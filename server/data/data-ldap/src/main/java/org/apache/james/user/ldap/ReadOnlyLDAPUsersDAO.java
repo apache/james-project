@@ -48,11 +48,11 @@ import org.apache.james.user.api.model.User;
 import org.apache.james.user.api.model.UsernamePredicate;
 import org.apache.james.user.api.model.UsersPaginationHelpers;
 import org.apache.james.user.lib.UsersDAO;
+import org.apache.james.util.lambdas.Throwing;
 import org.reactivestreams.Publisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;

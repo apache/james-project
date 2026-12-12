@@ -30,9 +30,8 @@ import org.apache.james.user.api.model.User;
 import org.apache.james.user.api.model.UsernamePredicate;
 import org.apache.james.user.api.model.UsersPaginationHelpers;
 import org.apache.james.util.ReactorUtils;
+import org.apache.james.util.lambdas.Throwing;
 import org.reactivestreams.Publisher;
-
-import com.github.fge.lambdas.Throwing;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;

@@ -27,8 +27,8 @@ import java.util.function.Function;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.james.task.Task;
 import org.apache.james.task.TaskManager;
+import org.apache.james.util.lambdas.Throwing;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Joiner;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;

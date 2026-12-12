@@ -34,6 +34,7 @@ import org.apache.james.rrt.api.RecipientRewriteTableException;
 import org.apache.james.rrt.lib.Mapping;
 import org.apache.james.rrt.lib.MappingSource;
 import org.apache.james.rrt.lib.Mappings;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.james.webadmin.Routes;
 import org.apache.james.webadmin.dto.MappingsModule;
 import org.apache.james.webadmin.utils.ErrorResponder;
@@ -45,7 +46,6 @@ import org.apache.james.webadmin.utils.Responses;
 import org.eclipse.jetty.http.HttpStatus;
 
 import com.fasterxml.jackson.core.type.TypeReference;
-import com.github.fge.lambdas.Throwing;
 
 import spark.HaltException;
 import spark.Request;

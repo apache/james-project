@@ -22,8 +22,7 @@ package org.apache.james.mailbox.extractor;
 import java.io.InputStream;
 
 import org.apache.james.mailbox.model.ContentType;
-
-import com.github.fge.lambdas.Throwing;
+import org.apache.james.util.lambdas.Throwing;
 
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;

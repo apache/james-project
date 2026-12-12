@@ -30,6 +30,7 @@ import jakarta.mail.MessagingException;
 import jakarta.mail.SendFailedException;
 
 import org.apache.james.core.MailAddress;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.mailet.Attribute;
 import org.apache.mailet.AttributeName;
 import org.apache.mailet.AttributeValue;
@@ -38,8 +39,6 @@ import org.apache.mailet.MailetContext;
 import org.apache.mailet.ProcessingState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
-import com.github.fge.lambdas.Throwing;
 
 public class Bouncer {
     private static final Logger LOGGER = LoggerFactory.getLogger(Bouncer.class);

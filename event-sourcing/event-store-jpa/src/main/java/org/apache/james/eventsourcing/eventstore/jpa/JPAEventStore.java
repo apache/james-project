@@ -34,9 +34,9 @@ import org.apache.james.eventsourcing.eventstore.EventStoreFailedException;
 import org.apache.james.eventsourcing.eventstore.History;
 import org.apache.james.eventsourcing.eventstore.JsonEventSerializer;
 import org.apache.james.eventsourcing.eventstore.jpa.model.JPAEvent;
+import org.apache.james.util.lambdas.Throwing;
 import org.reactivestreams.Publisher;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
 

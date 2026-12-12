@@ -27,9 +27,8 @@ import java.net.URI;
 import java.util.Optional;
 
 import org.apache.james.blob.objectstorage.aws.sse.S3SSECConfiguration;
+import org.apache.james.util.lambdas.Throwing;
 import org.junit.jupiter.api.Test;
-
-import com.github.fge.lambdas.Throwing;
 
 import nl.jqno.equalsverifier.EqualsVerifier;
 import reactor.util.retry.Retry;

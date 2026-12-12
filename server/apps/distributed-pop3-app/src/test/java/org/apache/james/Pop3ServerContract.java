@@ -54,14 +54,14 @@ import org.apache.james.modules.protocols.SmtpGuiceProbe;
 import org.apache.james.pop3server.mailbox.CassandraPop3MetadataStore;
 import org.apache.james.pop3server.mailbox.Pop3MetadataStore;
 import org.apache.james.util.ClassLoaderUtils;
+import org.apache.james.util.lambdas.Throwing;
+import org.apache.james.util.lambdas.ThrowingConsumer;
 import org.apache.james.utils.DataProbeImpl;
 import org.apache.james.utils.GuiceProbe;
 import org.apache.james.utils.SMTPMessageSender;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 
-import com.github.fge.lambdas.Throwing;
-import com.github.fge.lambdas.consumers.ThrowingConsumer;
 import com.google.common.collect.ImmutableList;
 import com.google.common.io.CharStreams;
 import com.google.inject.AbstractModule;

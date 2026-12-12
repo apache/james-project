@@ -21,6 +21,7 @@ package org.apache.james.core.builder;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Arrays;
@@ -47,7 +48,6 @@ import jakarta.mail.util.ByteArrayDataSource;
 
 import org.apache.commons.io.IOUtils;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 import com.google.common.primitives.Booleans;
@@ -118,15 +118,23 @@ public class MimeMessageBuilder {
         }
 
         public MultipartBuilder addBodies(BodyPartBuilder... bodyParts) {
-            this.bodyParts.addAll(Arrays.stream(bodyParts)
-                .map(Throwing.function(BodyPartBuilder::build).sneakyThrow())
-                .collect(ImmutableList.toImmutableList()));
+            for (BodyPartBuilder bodyPart : bodyParts) {
+                try {
+                    this.bodyParts.add(bodyPart.build());
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                } catch (MessagingException e) {
+                    throw new IllegalStateException("Failed building body part", e);
+                }
+            }
             return this;
         }
 
         public MimeMultipart build() throws MessagingException {
             MimeMultipart multipart = new MimeMultipart();
-            subType.ifPresent(Throwing.consumer(multipart::setSubType));
+            if (subType.isPresent()) {
+                multipart.setSubType(subType.get());
+            }
             List<BodyPart> bodyParts = this.bodyParts.build();
             for (BodyPart bodyPart : bodyParts) {
                 multipart.addBodyPart(bodyPart);
@@ -312,23 +320,23 @@ public class MimeMessageBuilder {
     }
 
     public MimeMessageBuilder addToRecipient(String... tos) throws AddressException {
-        this.to.addAll(Arrays.stream(tos)
-            .map(Throwing.function(InternetAddress::new))
-            .collect(ImmutableList.toImmutableList()));
+        for (String to : tos) {
+            this.to.add(new InternetAddress(to));
+        }
         return this;
     }
 
     public MimeMessageBuilder addCcRecipient(String... ccs) throws AddressException {
-        this.cc.addAll(Arrays.stream(ccs)
-            .map(Throwing.function(InternetAddress::new))
-            .collect(ImmutableList.toImmutableList()));
+        for (String cc : ccs) {
+            this.cc.add(new InternetAddress(cc));
+        }
         return this;
     }
 
     public MimeMessageBuilder addBccRecipient(String... bccs) throws AddressException {
-        this.bcc.addAll(Arrays.stream(bccs)
-            .map(Throwing.function(InternetAddress::new))
-            .collect(ImmutableList.toImmutableList()));
+        for (String bcc : bccs) {
+            this.bcc.add(new InternetAddress(bcc));
+        }
         return this;
     }
 

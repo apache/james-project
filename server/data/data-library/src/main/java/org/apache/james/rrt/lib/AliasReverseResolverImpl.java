@@ -34,8 +34,7 @@ import org.apache.james.core.Username;
 import org.apache.james.rrt.api.AliasReverseResolver;
 import org.apache.james.rrt.api.RecipientRewriteTable;
 import org.apache.james.util.ReactorUtils;
-
-import com.github.fge.lambdas.Throwing;
+import org.apache.james.util.lambdas.Throwing;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;

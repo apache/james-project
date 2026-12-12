@@ -25,7 +25,6 @@ import jakarta.mail.MessagingException;
 
 import org.apache.mailet.MailetConfig;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Strings;
 
 /**
@@ -74,10 +73,10 @@ public class MailetUtil {
             throw new MessagingException("Condition is required. It should be a strictly positive integer");
         }
 
-        return Optional.ofNullable(condition)
-            .map(Throwing.<String, Integer>function(MailetUtil::tryParseInteger).sneakyThrow())
-            .or(() -> defaultValue)
-            .get();
+        if (condition == null) {
+            return defaultValue.get();
+        }
+        return tryParseInteger(condition);
     }
 
     private static int tryParseInteger(String value) throws MessagingException {

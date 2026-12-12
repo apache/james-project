@@ -46,6 +46,7 @@ import org.apache.james.rrt.lib.MappingSource;
 import org.apache.james.transport.mailets.RecipientRewriteTable;
 import org.apache.james.transport.mailets.ToRepository;
 import org.apache.james.transport.matchers.All;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.james.utils.DataProbeImpl;
 import org.apache.james.utils.FilteringManagementProbeImpl;
 import org.apache.james.utils.GuiceProbe;
@@ -61,7 +62,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
 import com.google.inject.multibindings.Multibinder;
 

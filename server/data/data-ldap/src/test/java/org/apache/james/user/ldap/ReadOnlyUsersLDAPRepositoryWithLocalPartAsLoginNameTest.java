@@ -38,6 +38,7 @@ import org.apache.james.domainlist.api.DomainList;
 import org.apache.james.metrics.api.NoopGaugeRegistry;
 import org.apache.james.user.api.InvalidUsernameException;
 import org.apache.james.user.lib.UsersRepositoryContract;
+import org.apache.james.util.lambdas.Throwing;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -45,8 +46,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
-
-import com.github.fge.lambdas.Throwing;
 
 public class ReadOnlyUsersLDAPRepositoryWithLocalPartAsLoginNameTest {
     public static final Username JAMES_USER_WITH_DOMAIN_PART = Username.of(JAMES_USER.getLocalPart() + "@" + DOMAIN);

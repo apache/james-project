@@ -73,13 +73,13 @@ import org.apache.james.util.Size;
 import org.apache.james.util.date.DefaultZonedDateTimeProvider;
 import org.apache.james.util.date.ZonedDateTimeProvider;
 import org.apache.james.util.html.HtmlTextExtractor;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.james.util.mime.MessageContentExtractor;
 import org.apache.james.utils.PropertiesProvider;
 import org.apache.mailet.Mail;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Joiner;
 import com.google.common.collect.ImmutableList;
 import com.google.inject.AbstractModule;

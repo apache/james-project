@@ -33,6 +33,7 @@ import org.apache.james.mailbox.model.MessageId;
 import org.apache.james.task.Task;
 import org.apache.james.task.TaskManager;
 import org.apache.james.user.api.UsersRepository;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.james.webadmin.Routes;
 import org.apache.james.webadmin.service.ExpireMailboxService;
 import org.apache.james.webadmin.service.ExpireMailboxTask;
@@ -43,7 +44,6 @@ import org.apache.james.webadmin.utils.JsonTransformer;
 import org.apache.james.webadmin.utils.Parsers;
 import org.eclipse.jetty.http.HttpStatus;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Preconditions;
 
 import spark.Request;

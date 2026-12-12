@@ -28,12 +28,11 @@ import java.util.concurrent.ConcurrentLinkedDeque;
 
 import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.model.MailboxPath;
+import org.apache.james.util.lambdas.Throwing;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
-import com.github.fge.lambdas.Throwing;
 
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.compression.JdkZlibDecoder;

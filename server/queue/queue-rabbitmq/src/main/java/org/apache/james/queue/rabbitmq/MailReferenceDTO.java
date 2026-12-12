@@ -33,6 +33,8 @@ import org.apache.james.blob.mail.MimeMessagePartsId;
 import org.apache.james.core.MailAddress;
 import org.apache.james.core.MaybeSender;
 import org.apache.james.server.core.MailImpl;
+import org.apache.james.util.lambdas.Throwing;
+import org.apache.james.util.lambdas.ThrowingBiConsumer;
 import org.apache.mailet.Attribute;
 import org.apache.mailet.AttributeName;
 import org.apache.mailet.AttributeValue;
@@ -42,8 +44,6 @@ import org.apache.mailet.PerRecipientHeaders;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.github.fge.lambdas.Throwing;
-import com.github.fge.lambdas.consumers.ThrowingBiConsumer;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 

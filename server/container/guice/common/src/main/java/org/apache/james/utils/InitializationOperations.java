@@ -23,7 +23,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import com.github.fge.lambdas.Throwing;
+import org.apache.james.util.lambdas.Throwing;
+
 import com.google.inject.Inject;
 
 public class InitializationOperations {

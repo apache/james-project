@@ -24,9 +24,8 @@ import java.security.spec.InvalidKeySpecException;
 
 import org.apache.james.blob.api.BlobId;
 import org.apache.james.blob.api.BucketName;
+import org.apache.james.util.lambdas.Throwing;
 import org.reactivestreams.Publisher;
-
-import com.github.fge.lambdas.Throwing;
 
 import reactor.core.publisher.Mono;
 

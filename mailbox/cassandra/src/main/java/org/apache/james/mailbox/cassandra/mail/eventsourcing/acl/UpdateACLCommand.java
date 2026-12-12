@@ -26,9 +26,8 @@ import org.apache.james.eventsourcing.Command;
 import org.apache.james.eventsourcing.EventWithState;
 import org.apache.james.eventsourcing.eventstore.EventStore;
 import org.apache.james.mailbox.model.MailboxACL;
+import org.apache.james.util.lambdas.Throwing;
 import org.reactivestreams.Publisher;
-
-import com.github.fge.lambdas.Throwing;
 
 import reactor.core.publisher.Mono;
 

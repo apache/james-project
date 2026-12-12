@@ -24,10 +24,10 @@ import java.util.Objects;
 
 import org.apache.commons.lang3.tuple.Pair;
 import org.apache.james.mailbox.model.MailboxACL;
+import org.apache.james.util.lambdas.Throwing;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableMap;
 
 public class ACLDTO {

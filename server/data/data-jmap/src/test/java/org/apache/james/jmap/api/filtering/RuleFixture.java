@@ -22,8 +22,8 @@ package org.apache.james.jmap.api.filtering;
 import java.util.Optional;
 
 import org.apache.james.core.MailAddress;
+import org.apache.james.util.lambdas.Throwing;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
 
 public interface RuleFixture {

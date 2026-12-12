@@ -23,8 +23,8 @@ import java.util.Collection;
 import java.util.Set;
 
 import org.apache.james.core.MailAddress;
+import org.apache.james.util.lambdas.Throwing;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Sets;

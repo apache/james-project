@@ -29,10 +29,9 @@ import org.apache.james.mailbox.model.CurrentQuotas;
 import org.apache.james.mailbox.model.QuotaOperation;
 import org.apache.james.mailbox.model.QuotaRoot;
 import org.apache.james.mailbox.quota.CurrentQuotaManager;
+import org.apache.james.util.lambdas.Throwing;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.Test;
-
-import com.github.fge.lambdas.Throwing;
 
 import reactor.core.publisher.Mono;
 

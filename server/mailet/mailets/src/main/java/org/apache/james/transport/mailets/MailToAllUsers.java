@@ -24,10 +24,9 @@ import jakarta.mail.MessagingException;
 
 import org.apache.james.core.Username;
 import org.apache.james.user.api.UsersRepository;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.mailet.Mail;
 import org.apache.mailet.base.GenericMailet;
-
-import com.github.fge.lambdas.Throwing;
 
 import reactor.core.publisher.Flux;
 

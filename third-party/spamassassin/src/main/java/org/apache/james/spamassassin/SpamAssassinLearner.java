@@ -28,8 +28,7 @@ import jakarta.inject.Inject;
 import org.apache.james.core.Username;
 import org.apache.james.metrics.api.MetricFactory;
 import org.apache.james.util.Host;
-
-import com.github.fge.lambdas.Throwing;
+import org.apache.james.util.lambdas.Throwing;
 
 public class SpamAssassinLearner {
 

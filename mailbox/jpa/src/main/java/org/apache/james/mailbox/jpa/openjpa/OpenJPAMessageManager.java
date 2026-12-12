@@ -44,8 +44,7 @@ import org.apache.james.mailbox.store.StoreRightManager;
 import org.apache.james.mailbox.store.mail.MessageMapper;
 import org.apache.james.mailbox.store.mail.ThreadIdGuessingAlgorithm;
 import org.apache.james.mailbox.store.search.MessageSearchIndex;
-
-import com.github.fge.lambdas.Throwing;
+import org.apache.james.util.lambdas.Throwing;
 
 import reactor.core.publisher.Mono;
 

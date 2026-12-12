@@ -24,8 +24,7 @@ import java.util.Optional;
 
 import org.apache.james.imap.api.ImapConstants;
 import org.apache.james.imap.message.response.MyRightsResponse;
-
-import com.github.fge.lambdas.Throwing;
+import org.apache.james.util.lambdas.Throwing;
 
 /**
  * MYRIGHTS Response Encoder.

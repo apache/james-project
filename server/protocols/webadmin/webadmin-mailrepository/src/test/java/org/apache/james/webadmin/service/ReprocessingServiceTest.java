@@ -43,6 +43,8 @@ import org.apache.james.queue.api.ManageableMailQueue;
 import org.apache.james.queue.api.RawMailQueueItemDecoratorFactory;
 import org.apache.james.queue.memory.MemoryMailQueueFactory;
 import org.apache.james.util.MimeMessageUtil;
+import org.apache.james.util.lambdas.ConsumerChainer;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.james.util.streams.Limit;
 import org.apache.james.webadmin.service.ReprocessingService.Configuration;
 import org.apache.mailet.Attribute;
@@ -52,8 +54,6 @@ import org.apache.mailet.base.test.FakeMail;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import com.github.fge.lambdas.Throwing;
-import com.github.fge.lambdas.consumers.ConsumerChainer;
 import com.google.common.collect.ImmutableList;
 
 class ReprocessingServiceTest {

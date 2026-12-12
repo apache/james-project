@@ -27,10 +27,10 @@ import static org.apache.james.events.PostgresEventDeadLettersDataDefinition.Pos
 import jakarta.inject.Inject;
 
 import org.apache.james.backends.postgres.utils.PostgresExecutor;
+import org.apache.james.util.lambdas.Throwing;
 import org.jooq.Record;
 import org.jooq.impl.DSL;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Preconditions;
 
 import reactor.core.publisher.Flux;

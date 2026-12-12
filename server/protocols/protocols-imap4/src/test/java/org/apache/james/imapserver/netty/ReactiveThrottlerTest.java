@@ -37,11 +37,10 @@ import org.apache.james.metrics.api.Gauge;
 import org.apache.james.metrics.api.GaugeRegistry;
 import org.apache.james.metrics.api.NoopGaugeRegistry;
 import org.apache.james.util.concurrency.ConcurrentTestRunner;
+import org.apache.james.util.lambdas.Throwing;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
-
-import com.github.fge.lambdas.Throwing;
 
 import reactor.core.Disposable;
 import reactor.core.publisher.Mono;

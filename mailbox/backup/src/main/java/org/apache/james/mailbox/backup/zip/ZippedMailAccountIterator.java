@@ -39,8 +39,8 @@ import org.apache.james.mailbox.backup.SerializedMailboxId;
 import org.apache.james.mailbox.backup.SerializedMessageId;
 import org.apache.james.mailbox.backup.UnknownArchiveEntry;
 import org.apache.james.mailbox.model.MailboxAnnotation;
+import org.apache.james.util.lambdas.Throwing;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
 
 public class ZippedMailAccountIterator implements MailArchiveIterator {

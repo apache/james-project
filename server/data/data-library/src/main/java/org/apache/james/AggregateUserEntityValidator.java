@@ -23,8 +23,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.apache.james.core.Username;
-
-import com.github.fge.lambdas.Throwing;
+import org.apache.james.util.lambdas.Throwing;
 
 public class AggregateUserEntityValidator implements UserEntityValidator {
     private final Set<UserEntityValidator> validatorSet;

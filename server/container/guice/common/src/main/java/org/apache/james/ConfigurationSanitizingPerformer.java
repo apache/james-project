@@ -24,8 +24,7 @@ import java.util.Set;
 import jakarta.inject.Inject;
 
 import org.apache.james.lifecycle.api.ConfigurationSanitizer;
-
-import com.github.fge.lambdas.Throwing;
+import org.apache.james.util.lambdas.Throwing;
 
 public class ConfigurationSanitizingPerformer {
     private final Set<ConfigurationSanitizer> sanitizers;

@@ -34,6 +34,7 @@ import java.util.stream.IntStream;
 import jakarta.mail.MessagingException;
 
 import org.apache.james.metrics.api.Gauge;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.mailet.base.test.FakeMail;
 import org.awaitility.Awaitility;
 import org.awaitility.Durations;
@@ -41,8 +42,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
-
-import com.github.fge.lambdas.Throwing;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;

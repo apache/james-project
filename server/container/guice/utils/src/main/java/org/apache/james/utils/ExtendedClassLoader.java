@@ -33,10 +33,9 @@ import jakarta.inject.Inject;
 
 import org.apache.james.filesystem.api.FileSystem;
 import org.apache.james.util.StreamUtils;
+import org.apache.james.util.lambdas.Throwing;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
-import com.github.fge.lambdas.Throwing;
 
 public class ExtendedClassLoader {
     private static final Map<FullyQualifiedClassName, Optional<Class<?>>> cache = new HashMap<>();

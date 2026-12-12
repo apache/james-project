@@ -48,10 +48,10 @@ import org.apache.james.user.api.model.User;
 import org.apache.james.user.api.model.UsernamePredicate;
 import org.apache.james.user.lib.model.DefaultUser;
 import org.apache.james.util.DurationParser;
+import org.apache.james.util.lambdas.Throwing;
 import org.reactivestreams.Publisher;
 import org.slf4j.LoggerFactory;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.base.CharMatcher;
 import com.google.common.collect.ImmutableSet;
 

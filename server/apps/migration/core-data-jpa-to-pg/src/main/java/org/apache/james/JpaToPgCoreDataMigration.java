@@ -82,6 +82,7 @@ import org.apache.james.user.lib.model.DefaultUser;
 import org.apache.james.user.postgres.PostgresUsersDAO;
 import org.apache.james.user.postgres.PostgresUsersRepositoryConfiguration;
 import org.apache.james.util.LoggingLevel;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.james.utils.InitializationOperation;
 import org.apache.james.utils.InitializationOperations;
 import org.apache.james.utils.InitilizationOperationBuilder;
@@ -90,7 +91,6 @@ import org.apache.mailet.Mail;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
 import com.google.inject.AbstractModule;
 import com.google.inject.Guice;

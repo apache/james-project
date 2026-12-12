@@ -44,10 +44,9 @@ import org.apache.james.protocols.pop3.mailbox.Mailbox;
 import org.apache.james.protocols.sasl.JamesSaslAuthenticator;
 import org.apache.james.protocols.sasl.plain.PlainSaslMechanism;
 import org.apache.james.util.MDCBuilder;
+import org.apache.james.util.lambdas.Throwing;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
-import com.github.fge.lambdas.Throwing;
 
 /**
  * {@link PassCmdHandler} which also handles POP3 Before SMTP

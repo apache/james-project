@@ -25,12 +25,12 @@ import java.util.UUID;
 import org.apache.http.client.utils.URIBuilder;
 import org.apache.james.util.docker.DockerContainer;
 import org.apache.james.util.docker.Images;
+import org.apache.james.util.lambdas.Throwing;
 import org.junit.rules.ExternalResource;
 import org.testcontainers.containers.BindMode;
 import org.testcontainers.containers.startupcheck.MinimumDurationRunningStartupCheckStrategy;
 import org.testcontainers.containers.wait.strategy.LogMessageWaitStrategy;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Preconditions;
 import com.google.common.base.Strings;
 

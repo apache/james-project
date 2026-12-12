@@ -37,10 +37,9 @@ import org.apache.james.mailbox.model.ByteSourceContent;
 import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.mailbox.store.mail.model.MailboxMessage;
+import org.apache.james.util.lambdas.Throwing;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
-import com.github.fge.lambdas.Throwing;
 
 class ZipArchivesLoaderTest implements MailboxMessageFixture {
     private static final int BUFFER_SIZE = 4096;

@@ -27,14 +27,13 @@ import java.util.UUID;
 
 import org.apache.james.GuiceModuleTestExtension;
 import org.apache.james.util.Runnables;
+import org.apache.james.util.lambdas.Throwing;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
-
-import com.github.fge.lambdas.Throwing;
 
 public class RspamdExtension implements GuiceModuleTestExtension {
     public static final Duration STARTUP_TIMEOUT = Duration.ofMinutes(5);

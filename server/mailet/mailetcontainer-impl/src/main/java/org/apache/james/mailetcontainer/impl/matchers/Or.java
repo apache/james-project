@@ -27,10 +27,9 @@ import java.util.stream.Stream;
 import jakarta.mail.MessagingException;
 
 import org.apache.james.core.MailAddress;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.mailet.Mail;
 import org.apache.mailet.Matcher;
-
-import com.github.fge.lambdas.Throwing;
 
 /**
  * This is the Or CompositeMatcher - consider it to be a union of the

@@ -33,9 +33,9 @@ import org.apache.commons.io.IOUtils;
 import org.apache.james.mailbox.backup.zip.MessageIdExtraField;
 import org.apache.james.mailbox.backup.zip.SizeExtraField;
 import org.apache.james.mailbox.model.MessageId;
+import org.apache.james.util.lambdas.Throwing;
+import org.apache.james.util.lambdas.ThrowingConsumer;
 
-import com.github.fge.lambdas.Throwing;
-import com.github.fge.lambdas.consumers.ThrowingConsumer;
 import com.google.common.annotations.VisibleForTesting;
 
 public class DeletedMessageZipper {

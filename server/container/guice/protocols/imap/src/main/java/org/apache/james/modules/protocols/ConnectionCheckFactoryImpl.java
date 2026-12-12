@@ -28,10 +28,10 @@ import org.apache.commons.configuration2.HierarchicalConfiguration;
 import org.apache.commons.configuration2.tree.ImmutableNode;
 import org.apache.james.imap.api.ConnectionCheck;
 import org.apache.james.imap.api.ConnectionCheckFactory;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.james.utils.ClassName;
 import org.apache.james.utils.GuiceLoader;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableSet;
 
 public class ConnectionCheckFactoryImpl implements ConnectionCheckFactory {

@@ -22,7 +22,6 @@ package org.apache.james.jmap.rfc8621.contract
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-import com.github.fge.lambdas.Throwing
 import org.apache.commons.net.smtp.SMTPClient
 import org.apache.james.GuiceJamesServer
 import org.apache.james.core.MailAddress
@@ -39,6 +38,7 @@ import org.apache.james.mock.smtp.server.model.Mail
 import org.apache.james.mock.smtp.server.testing.MockSmtpServerExtension
 import org.apache.james.modules.MailboxProbeImpl
 import org.apache.james.modules.protocols.SmtpGuiceProbe
+import org.apache.james.util.lambdas.Throwing
 import org.apache.james.utils.DataProbeImpl
 import org.apache.james.vacation.api.VacationPatch
 import org.assertj.core.api.Assertions.assertThat

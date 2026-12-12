@@ -42,8 +42,7 @@ import org.apache.james.metrics.api.MetricFactory;
 import org.apache.james.protocols.lib.netty.AbstractConfigurableAsyncServer;
 import org.apache.james.protocols.lib.netty.AbstractServerFactory;
 import org.apache.james.protocols.netty.Encryption;
-
-import com.github.fge.lambdas.functions.ThrowingFunction;
+import org.apache.james.util.lambdas.ThrowingFunction;
 
 public class IMAPServerFactory extends AbstractServerFactory implements Disconnector, ConnectionDescriptionSupplier {
 

@@ -31,9 +31,9 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.james.mailrepository.api.MailKey;
 import org.apache.james.mailrepository.api.MailRepository;
 import org.apache.james.util.AuditTrail;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.mailet.Mail;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableMap;
 
 public class MemoryMailRepository implements MailRepository {

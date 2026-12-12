@@ -30,9 +30,8 @@ import org.apache.james.jmap.rfc8621.contract.IdentityProbeModule;
 import org.apache.james.jmap.rfc8621.contract.WebSocketWithPingIntervalContract;
 import org.apache.james.jmap.rfc8621.contract.probe.DelegationProbeModule;
 import org.apache.james.modules.TestJMAPServerModule;
+import org.apache.james.util.lambdas.Throwing;
 import org.junit.jupiter.api.io.TempDir;
-
-import com.github.fge.lambdas.Throwing;
 
 import scala.collection.immutable.Map;
 import scala.jdk.javaapi.CollectionConverters;

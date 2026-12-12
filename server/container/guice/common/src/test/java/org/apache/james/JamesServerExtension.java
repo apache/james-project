@@ -24,6 +24,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
 
+import org.apache.james.util.lambdas.Throwing;
+import org.apache.james.util.lambdas.ThrowingBiConsumer;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.AfterEachCallback;
@@ -35,9 +37,6 @@ import org.junit.jupiter.api.extension.ParameterResolutionException;
 import org.junit.jupiter.api.extension.ParameterResolver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
-import com.github.fge.lambdas.Throwing;
-import com.github.fge.lambdas.consumers.ThrowingBiConsumer;
 
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;

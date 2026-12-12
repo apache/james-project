@@ -28,10 +28,10 @@ import org.apache.james.GuiceModuleTestRule;
 import org.apache.james.user.ldap.DockerLdapSingleton;
 import org.apache.james.user.ldap.LdapGenericContainer;
 import org.apache.james.user.ldap.LdapRepositoryConfiguration;
+import org.apache.james.util.lambdas.Throwing;
 import org.junit.runner.Description;
 import org.junit.runners.model.Statement;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.inject.Module;
 
 public class DockerLdapRule implements GuiceModuleTestRule {

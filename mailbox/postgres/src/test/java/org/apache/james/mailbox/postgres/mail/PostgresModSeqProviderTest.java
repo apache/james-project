@@ -37,11 +37,10 @@ import org.apache.james.mailbox.model.UidValidity;
 import org.apache.james.mailbox.postgres.mail.dao.PostgresMailboxDAO;
 import org.apache.james.mailbox.store.mail.ModSeqProvider;
 import org.apache.james.util.concurrency.ConcurrentTestRunner;
+import org.apache.james.util.lambdas.Throwing;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
-
-import com.github.fge.lambdas.Throwing;
 
 public class PostgresModSeqProviderTest {
 

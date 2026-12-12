@@ -26,9 +26,8 @@ import java.util.stream.IntStream;
 import org.apache.james.core.Domain;
 import org.apache.james.core.Username;
 import org.apache.james.rrt.api.AliasReverseResolver;
+import org.apache.james.util.lambdas.Throwing;
 import org.junit.jupiter.api.Test;
-
-import com.github.fge.lambdas.Throwing;
 
 import reactor.core.publisher.Flux;
 

@@ -28,9 +28,8 @@ import org.apache.james.rrt.lib.RewriteTablesStepdefs;
 import org.apache.james.user.cassandra.CassandraUsersDAO;
 import org.apache.james.user.cassandra.CassandraUsersRepositoryDataDefinition;
 import org.apache.james.user.lib.UsersRepositoryImpl;
+import org.apache.james.util.lambdas.Throwing;
 import org.junit.Rule;
-
-import com.github.fge.lambdas.Throwing;
 
 import io.cucumber.java.After;
 import io.cucumber.java.Before;

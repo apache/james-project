@@ -32,9 +32,8 @@ import java.util.stream.IntStream;
 
 import org.apache.james.core.MailAddress;
 import org.apache.james.util.date.ZonedDateTimeProvider;
+import org.apache.james.util.lambdas.Throwing;
 import org.junit.jupiter.api.Test;
-
-import com.github.fge.lambdas.Throwing;
 
 public interface NotificationRegistryContract {
     ZonedDateTime ZONED_DATE_TIME = ZonedDateTime.parse("2016-04-03T02:01:01+07:00[Asia/Vientiane]");

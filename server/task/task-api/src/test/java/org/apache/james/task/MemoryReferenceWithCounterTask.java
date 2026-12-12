@@ -24,7 +24,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
-import com.github.fge.lambdas.functions.ThrowingFunction;
+import org.apache.james.util.lambdas.ThrowingFunction;
+
 import com.google.common.base.MoreObjects;
 
 /**

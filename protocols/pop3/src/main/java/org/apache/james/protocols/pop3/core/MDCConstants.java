@@ -25,8 +25,7 @@ import org.apache.james.protocols.api.Request;
 import org.apache.james.protocols.pop3.POP3Session;
 import org.apache.james.protocols.pop3.mailbox.Mailbox;
 import org.apache.james.util.MDCBuilder;
-
-import com.github.fge.lambdas.Throwing;
+import org.apache.james.util.lambdas.Throwing;
 
 public interface MDCConstants {
     String MAILBOX = "mailbox";

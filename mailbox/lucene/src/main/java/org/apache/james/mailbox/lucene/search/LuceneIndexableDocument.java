@@ -84,6 +84,7 @@ import org.apache.james.mailbox.store.search.mime.EMailers;
 import org.apache.james.mailbox.store.search.mime.HeaderCollection;
 import org.apache.james.mailbox.store.search.mime.MimePart;
 import org.apache.james.mailbox.store.search.mime.MimePartParser;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.lucene.document.DateTools;
 import org.apache.lucene.document.Document;
 import org.apache.lucene.document.Field;
@@ -96,7 +97,6 @@ import org.apache.lucene.document.StringField;
 import org.apache.lucene.document.TextField;
 import org.apache.lucene.util.BytesRef;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableMap;
 
 import reactor.core.publisher.Mono;

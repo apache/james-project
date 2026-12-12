@@ -33,11 +33,11 @@ import jakarta.inject.Inject;
 
 import org.apache.james.lifecycle.api.Startable;
 import org.apache.james.util.ReactorUtils;
+import org.apache.james.util.lambdas.Throwing;
 import org.reactivestreams.Publisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.github.fge.lambdas.Throwing;
 import com.rabbitmq.client.Connection;
 
 import reactor.core.publisher.Flux;

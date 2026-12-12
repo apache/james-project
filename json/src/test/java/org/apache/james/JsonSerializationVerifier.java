@@ -38,7 +38,6 @@ import org.apache.james.json.DTOModule;
 import org.apache.james.json.JsonGenericSerializer;
 import org.assertj.core.api.recursive.comparison.RecursiveComparisonConfiguration;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
 
 public class JsonSerializationVerifier<T, U extends DTO> {
@@ -115,7 +114,9 @@ public class JsonSerializationVerifier<T, U extends DTO> {
     }
 
     public void verify() throws IOException {
-        testValues.forEach(Throwing.<Pair<String, T>>consumer(this::verify).sneakyThrow());
+        for (Pair<String, T> testValue : testValues) {
+            verify(testValue);
+        }
     }
 
     private void verify(Pair<String, T> testValue) throws IOException {

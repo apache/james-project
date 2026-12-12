@@ -21,11 +21,10 @@ package org.apache.james.mpt.imapmailbox.rabbitmq.host;
 
 import org.apache.james.backends.rabbitmq.RabbitMQExtension;
 import org.apache.james.backends.rabbitmq.RabbitMQManagementAPI;
+import org.apache.james.util.lambdas.ThrowingRunnable;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.BeforeEachCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
-
-import com.github.fge.lambdas.runnable.ThrowingRunnable;
 
 public class RabbitMQEventBusHostSystemExtension implements BeforeEachCallback, AfterEachCallback {
     private final RabbitMQExtension rabbitMQExtension;

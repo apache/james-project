@@ -27,8 +27,7 @@ import org.apache.james.imap.api.message.IdRange;
 import org.apache.james.imap.api.message.request.SearchResultOption;
 import org.apache.james.imap.message.response.ESearchResponse;
 import org.apache.james.mailbox.ModSeq;
-
-import com.github.fge.lambdas.Throwing;
+import org.apache.james.util.lambdas.Throwing;
 
 /**
  * Encoders IMAP4rev1 <code>ESEARCH</code> responses.

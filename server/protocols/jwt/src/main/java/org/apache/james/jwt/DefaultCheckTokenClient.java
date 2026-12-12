@@ -28,10 +28,10 @@ import org.apache.james.jwt.introspection.TokenIntrospectionException;
 import org.apache.james.jwt.introspection.TokenIntrospectionResponse;
 import org.apache.james.jwt.userinfo.UserInfoCheckException;
 import org.apache.james.jwt.userinfo.UserinfoResponse;
+import org.apache.james.util.lambdas.Throwing;
 import org.reactivestreams.Publisher;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.github.fge.lambdas.Throwing;
 
 import io.netty.handler.codec.http.HttpResponseStatus;
 import reactor.core.publisher.Mono;

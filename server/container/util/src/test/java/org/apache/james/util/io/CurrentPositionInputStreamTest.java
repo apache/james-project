@@ -25,9 +25,9 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.stream.IntStream;
 
+import org.apache.james.util.lambdas.Throwing;
 import org.junit.jupiter.api.Test;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Strings;
 
 class CurrentPositionInputStreamTest {

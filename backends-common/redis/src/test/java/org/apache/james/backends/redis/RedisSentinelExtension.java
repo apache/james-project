@@ -32,6 +32,7 @@ import jakarta.inject.Singleton;
 
 import org.apache.james.GuiceModuleTestExtension;
 import org.apache.james.util.Runnables;
+import org.apache.james.util.lambdas.Throwing;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterContext;
 import org.junit.jupiter.api.extension.ParameterResolutionException;
@@ -40,7 +41,6 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.wait.strategy.Wait;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.inject.AbstractModule;
 import com.google.inject.Module;
 import com.google.inject.Provides;

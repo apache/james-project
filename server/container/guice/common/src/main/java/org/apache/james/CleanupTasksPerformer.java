@@ -27,8 +27,7 @@ import jakarta.inject.Inject;
 import org.apache.james.task.Task;
 import org.apache.james.task.TaskType;
 import org.apache.james.util.Runnables;
-
-import com.github.fge.lambdas.Throwing;
+import org.apache.james.util.lambdas.Throwing;
 
 import reactor.core.publisher.Flux;
 

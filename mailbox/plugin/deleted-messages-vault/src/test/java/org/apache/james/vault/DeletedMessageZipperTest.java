@@ -54,12 +54,11 @@ import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream;
 import org.apache.james.mailbox.backup.ZipAssert;
 import org.apache.james.mailbox.backup.zip.MessageIdExtraField;
 import org.apache.james.mailbox.backup.zip.SizeExtraField;
+import org.apache.james.util.lambdas.Throwing;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.stubbing.Answer;
-
-import com.github.fge.lambdas.Throwing;
 
 class DeletedMessageZipperTest {
     private static final DeletedMessageContentLoader CONTENT_LOADER = message -> Optional.of(new ByteArrayInputStream(CONTENT));

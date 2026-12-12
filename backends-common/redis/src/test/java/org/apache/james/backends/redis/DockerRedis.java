@@ -26,12 +26,11 @@ import java.time.Duration;
 import java.util.UUID;
 
 import org.apache.http.client.utils.URIBuilder;
+import org.apache.james.util.lambdas.Throwing;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
-
-import com.github.fge.lambdas.Throwing;
 
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.api.sync.RedisCommands;

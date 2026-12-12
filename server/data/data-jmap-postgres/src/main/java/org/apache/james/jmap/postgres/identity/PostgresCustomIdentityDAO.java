@@ -55,6 +55,7 @@ import org.apache.james.jmap.api.model.EmailAddress;
 import org.apache.james.jmap.api.model.Identity;
 import org.apache.james.jmap.api.model.IdentityId;
 import org.apache.james.jmap.change.AccountIdRegistrationKey;
+import org.apache.james.util.lambdas.Throwing;
 import org.jooq.JSON;
 import org.jooq.Record;
 import org.reactivestreams.Publisher;
@@ -64,7 +65,6 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 

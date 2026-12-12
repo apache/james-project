@@ -23,13 +23,13 @@ import java.time.Duration;
 import java.util.UUID;
 
 import org.apache.http.client.utils.URIBuilder;
+import org.apache.james.util.lambdas.Throwing;
 import org.testcontainers.containers.BindMode;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Preconditions;
 
 public class S3MinioDocker {

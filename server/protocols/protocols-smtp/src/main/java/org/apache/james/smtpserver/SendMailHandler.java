@@ -41,11 +41,11 @@ import org.apache.james.queue.api.MailQueueFactory;
 import org.apache.james.smtpserver.futurerelease.FutureReleaseParameters;
 import org.apache.james.util.AuditTrail;
 import org.apache.james.util.MDCBuilder;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.mailet.Mail;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableMap;
 
 /**

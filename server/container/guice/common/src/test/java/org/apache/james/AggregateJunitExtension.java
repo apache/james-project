@@ -23,11 +23,11 @@ import java.util.List;
 import java.util.Optional;
 
 import org.apache.james.util.Runnables;
+import org.apache.james.util.lambdas.Throwing;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterContext;
 import org.junit.jupiter.api.extension.ParameterResolutionException;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.Lists;
 
 import reactor.core.publisher.Flux;

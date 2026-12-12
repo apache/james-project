@@ -50,6 +50,7 @@ import org.apache.james.task.TaskManager;
 import org.apache.james.user.api.UsersRepository;
 import org.apache.james.user.memory.MemoryUsersRepository;
 import org.apache.james.util.html.HtmlTextExtractor;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.james.util.mime.MessageContentExtractor;
 import org.apache.james.webadmin.Routes;
 import org.apache.james.webadmin.WebAdminServer;
@@ -62,8 +63,6 @@ import org.eclipse.jetty.http.HttpStatus;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
-import com.github.fge.lambdas.Throwing;
 
 import io.restassured.RestAssured;
 import spark.Service;

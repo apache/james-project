@@ -73,6 +73,7 @@ import org.apache.james.sieverepository.api.exception.StorageException;
 import org.apache.james.user.api.UsersRepositoryException;
 import org.apache.james.user.jpa.JPAUsersDAO;
 import org.apache.james.user.postgres.PostgresUsersDAO;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.mailet.Attribute;
 import org.apache.mailet.Mail;
 import org.jetbrains.annotations.NotNull;
@@ -81,7 +82,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.rules.TemporaryFolder;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.inject.Injector;
 import com.google.inject.util.Modules;
 

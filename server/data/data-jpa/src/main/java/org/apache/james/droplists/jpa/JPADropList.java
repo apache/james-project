@@ -36,8 +36,8 @@ import org.apache.james.droplists.api.DropListEntry;
 import org.apache.james.droplists.api.OwnerScope;
 import org.apache.james.droplists.jpa.model.JPADropListEntry;
 import org.apache.james.sieverepository.api.exception.StorageException;
+import org.apache.james.util.lambdas.Throwing;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Preconditions;
 
 import reactor.core.publisher.Flux;

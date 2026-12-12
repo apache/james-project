@@ -44,9 +44,9 @@ import org.apache.james.protocols.smtp.dsn.DSNStatus;
 import org.apache.james.server.core.MimeMessageInputStreamSource;
 import org.apache.james.smtpserver.DataLineJamesMessageHookHandler;
 import org.apache.james.smtpserver.JamesMessageHook;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.mailet.Mail;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
 
 /**

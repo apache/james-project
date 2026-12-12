@@ -49,6 +49,7 @@ import org.apache.james.core.MailAddress;
 import org.apache.james.core.MaybeSender;
 import org.apache.james.core.builder.MimeMessageBuilder;
 import org.apache.james.util.concurrency.ConcurrentTestRunner;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.mailet.Attribute;
 import org.apache.mailet.DsnParameters;
 import org.apache.mailet.Mail;
@@ -57,7 +58,6 @@ import org.apache.mailet.base.test.FakeMail;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.base.MoreObjects;
 import com.google.common.base.Strings;
 

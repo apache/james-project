@@ -38,6 +38,7 @@ import org.apache.james.mime4j.field.address.LenientAddressParser;
 import org.apache.james.transport.util.MimeMessageBodyGenerator;
 import org.apache.james.util.StreamUtils;
 import org.apache.james.util.date.ZonedDateTimeProvider;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.james.vacation.api.AccountId;
 import org.apache.james.vacation.api.RecipientId;
 import org.apache.james.vacation.api.Vacation;
@@ -49,7 +50,6 @@ import org.apache.mailet.base.MailetUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
 
 import reactor.core.publisher.Flux;

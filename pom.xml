@@ -2260,11 +2260,6 @@
                 <version>3.4.0</version>
             </dependency>
             <dependency>
-                <groupId>com.github.fge</groupId>
-                <artifactId>throwing-lambdas</artifactId>
-                <version>0.5.0</version>
-            </dependency>
-            <dependency>
                 <groupId>com.github.luben</groupId>
                 <artifactId>zstd-jni</artifactId>
                 <version>${zstd-jni.version}</version>

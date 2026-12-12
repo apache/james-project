@@ -27,8 +27,6 @@ import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 
-import com.github.fge.lambdas.Throwing;
-import com.github.fge.lambdas.consumers.ThrowingConsumer;
 
 public class MimeMessageWrapper extends MimeMessage {
 
@@ -40,9 +38,9 @@ public class MimeMessageWrapper extends MimeMessage {
             // Copying manually the headers is the best alternative...
 
             MimeMessageWrapper result = new MimeMessageWrapper();
-            ThrowingConsumer<Header> consumer = header -> result.addHeader(header.getName(), header.getValue());
-            Collections.list(mimeMessage.getAllHeaders())
-                .forEach(Throwing.consumer(consumer).sneakyThrow());
+            for (Header header : Collections.list(mimeMessage.getAllHeaders())) {
+                result.addHeader(header.getName(), header.getValue());
+            }
             result.setText(""); // Avoid future body reads to fail
             return result;
         }

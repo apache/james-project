@@ -28,6 +28,7 @@ import org.apache.commons.configuration2.ex.ConfigurationException;
 import org.apache.james.PeriodicalHealthChecks;
 import org.apache.james.PeriodicalHealthChecksConfiguration;
 import org.apache.james.core.healthcheck.HealthCheck;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.james.utils.ClassName;
 import org.apache.james.utils.GuiceLoader;
 import org.apache.james.utils.InitializationOperation;
@@ -37,7 +38,6 @@ import org.apache.james.utils.PropertiesProvider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableSet;
 import com.google.inject.AbstractModule;
 import com.google.inject.Provides;

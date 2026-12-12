@@ -50,11 +50,11 @@ import org.apache.james.server.core.SubmittedHeaderFields;
 import org.apache.james.user.api.UsersRepository;
 import org.apache.james.user.api.UsersRepositoryException;
 import org.apache.james.util.MemoizedSupplier;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.mailet.Mail;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.net.InternetDomainName;
 
 /**

@@ -38,10 +38,9 @@ import jakarta.inject.Inject;
 import org.apache.james.filesystem.api.FileSystem;
 import org.apache.james.protocols.netty.Encryption;
 import org.apache.james.protocols.netty.SslConfig;
+import org.apache.james.util.lambdas.Throwing;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
-import com.github.fge.lambdas.Throwing;
 
 import nl.altindag.ssl.SSLFactory;
 import nl.altindag.ssl.pem.util.PemUtils;

@@ -26,6 +26,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -37,7 +38,6 @@ import com.fasterxml.jackson.databind.jsontype.NamedType;
 import com.fasterxml.jackson.datatype.guava.GuavaModule;
 import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Sets;
@@ -126,8 +126,11 @@ public class JsonGenericSerializer<T, U extends DTO> {
 
     public Optional<String> maybeSerialize(T domainObject) {
         try {
-            return dtoConverter.toDTO(domainObject)
-                .map(Throwing.function(objectMapper::writeValueAsString).sneakyThrow());
+            Optional<U> dto = dtoConverter.toDTO(domainObject);
+            if (dto.isEmpty()) {
+                return Optional.empty();
+            }
+            return Optional.of(objectMapper.writeValueAsString(dto.get()));
         } catch (Exception exception) {
             return Optional.empty();
         }
@@ -135,8 +138,11 @@ public class JsonGenericSerializer<T, U extends DTO> {
 
     public Optional<byte[]> maybeSerializeToBytes(T domainObject) {
         try {
-            return dtoConverter.toDTO(domainObject)
-                .map(Throwing.function(objectMapper::writeValueAsBytes).sneakyThrow());
+            Optional<U> dto = dtoConverter.toDTO(domainObject);
+            if (dto.isEmpty()) {
+                return Optional.empty();
+            }
+            return Optional.of(objectMapper.writeValueAsBytes(dto.get()));
         } catch (Exception exception) {
             return Optional.empty();
         }

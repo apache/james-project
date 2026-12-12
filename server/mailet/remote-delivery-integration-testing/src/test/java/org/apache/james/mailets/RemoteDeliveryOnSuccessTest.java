@@ -49,6 +49,7 @@ import org.apache.james.modules.protocols.SmtpGuiceProbe;
 import org.apache.james.transport.mailets.RemoteDelivery;
 import org.apache.james.transport.mailets.ToRepository;
 import org.apache.james.transport.matchers.All;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.james.utils.DataProbeImpl;
 import org.apache.james.utils.MailRepositoryProbeImpl;
 import org.apache.james.utils.SMTPMessageSender;
@@ -61,7 +62,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
 
 class RemoteDeliveryOnSuccessTest {

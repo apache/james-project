@@ -28,8 +28,7 @@ import org.apache.james.user.postgres.PostgresUserDataDefinition;
 import org.apache.james.user.postgres.PostgresUsersDAO;
 import org.apache.james.user.postgres.PostgresUsersRepository;
 import org.apache.james.user.postgres.PostgresUsersRepositoryConfiguration;
-
-import com.github.fge.lambdas.Throwing;
+import org.apache.james.util.lambdas.Throwing;
 
 import io.cucumber.java.After;
 import io.cucumber.java.Before;

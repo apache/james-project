@@ -25,8 +25,7 @@ import jakarta.persistence.EntityManagerFactory;
 import org.apache.james.mailrepository.api.MailRepository;
 import org.apache.james.mailrepository.api.MailRepositoryFactory;
 import org.apache.james.mailrepository.api.MailRepositoryUrl;
-
-import com.github.fge.lambdas.Throwing;
+import org.apache.james.util.lambdas.Throwing;
 
 public class JPAMailRepositoryFactory implements MailRepositoryFactory {
     private final EntityManagerFactory entityManagerFactory;

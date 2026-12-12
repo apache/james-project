@@ -42,6 +42,7 @@ import jakarta.mail.internet.AddressException;
 
 import org.apache.james.core.MailAddress;
 import org.apache.james.mailbox.model.MailboxId;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.james.vault.search.Combinator;
 import org.apache.james.vault.search.Criterion;
 import org.apache.james.vault.search.CriterionFactory;
@@ -49,7 +50,6 @@ import org.apache.james.vault.search.FieldName;
 import org.apache.james.vault.search.Operator;
 import org.apache.james.vault.search.Query;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;

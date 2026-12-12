@@ -22,10 +22,10 @@ package org.apache.james.utils;
 import jakarta.inject.Inject;
 
 import org.apache.james.lifecycle.api.Startable;
+import org.apache.james.util.lambdas.Throwing;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.inject.AbstractModule;
 import com.google.inject.Singleton;
 import com.google.inject.multibindings.ProvidesIntoSet;

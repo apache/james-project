@@ -47,6 +47,7 @@ import org.apache.james.crowdsec.model.CrowdsecDecision;
 import org.apache.james.modules.protocols.ImapGuiceProbe;
 import org.apache.james.modules.protocols.Pop3GuiceProbe;
 import org.apache.james.modules.protocols.SmtpGuiceProbe;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.james.utils.DataProbeImpl;
 import org.apache.james.utils.TestIMAPClient;
 import org.assertj.core.api.SoftAssertions;
@@ -60,8 +61,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.testcontainers.utility.MountableFile;
-
-import com.github.fge.lambdas.Throwing;
 
 class CrowdsecIntegrationTest {
     @RegisterExtension

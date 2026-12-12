@@ -51,6 +51,7 @@ import org.apache.james.probe.DataProbe;
 import org.apache.james.server.core.MailImpl;
 import org.apache.james.transport.mailets.RandomStoring;
 import org.apache.james.transport.matchers.All;
+import org.apache.james.util.lambdas.Throwing;
 import org.apache.james.utils.DataProbeImpl;
 import org.apache.james.utils.SMTPMessageSender;
 import org.apache.james.utils.TestIMAPClient;
@@ -62,7 +63,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
 
 class SmtpRandomStoringTest {

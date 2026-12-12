@@ -22,7 +22,6 @@ package org.apache.james.jmap.http
 import java.time.Duration
 import java.util.function.Predicate
 
-import com.github.fge.lambdas.Throwing
 import org.apache.james.core.Username
 import org.apache.james.mailbox.inmemory.InMemoryMailboxManager
 import org.apache.james.mailbox.inmemory.manager.InMemoryIntegrationResources
@@ -31,6 +30,7 @@ import org.apache.james.mailbox.store.StoreSubscriptionManager
 import org.apache.james.mailbox.{DefaultMailboxes, MailboxSession, MailboxSessionUtil}
 import org.apache.james.metrics.tests.RecordingMetricFactory
 import org.apache.james.util.concurrency.ConcurrentTestRunner
+import org.apache.james.util.lambdas.Throwing
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.{BeforeEach, Test}
 

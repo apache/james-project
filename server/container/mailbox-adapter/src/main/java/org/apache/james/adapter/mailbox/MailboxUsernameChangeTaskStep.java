@@ -35,9 +35,8 @@ import org.apache.james.mailbox.model.MessageRange;
 import org.apache.james.mailbox.model.search.MailboxQuery;
 import org.apache.james.mailbox.store.StoreMailboxManager;
 import org.apache.james.user.api.UsernameChangeTaskStep;
+import org.apache.james.util.lambdas.Throwing;
 import org.reactivestreams.Publisher;
-
-import com.github.fge.lambdas.Throwing;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
