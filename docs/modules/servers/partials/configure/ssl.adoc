@@ -183,6 +183,18 @@ the port **must only be exposed** to the local SMTP server that uses it.
 </tls>
 ....
 
+The following private key formats are supported:
+
+* PKCS#8 (`BEGIN PRIVATE KEY`): RSA, EC and EdDSA keys
+* Encrypted PKCS#8 (`BEGIN ENCRYPTED PRIVATE KEY`)
+* PKCS#1 RSA keys (`BEGIN RSA PRIVATE KEY`)
+* SEC1 EC keys (`BEGIN EC PRIVATE KEY`), optionally preceded by an `EC PARAMETERS` block
+* Legacy OpenSSL encryption of PKCS#1 and SEC1 keys (`Proc-Type: 4,ENCRYPTED` header)
+
+The `secret` is only needed for encrypted keys, and is ignored for unencrypted ones.
+
+The certificates file can hold the whole chain, server certificate first. Text outside of the PEM blocks is ignored.
+
 === Explicitly Selected Protocol Versions and Ciphersuites
 
 **Note:** Only modify the following settings if you know exactly what you are doing.
