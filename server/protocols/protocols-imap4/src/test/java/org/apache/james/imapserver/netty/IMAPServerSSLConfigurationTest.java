@@ -23,14 +23,11 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.FileNotFoundException;
+import java.io.IOException;
 
 import org.apache.commons.configuration2.ex.ConfigurationException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-
-import nl.altindag.ssl.exception.GenericKeyStoreException;
-import nl.altindag.ssl.pem.exception.PrivateKeyParseException;
-
 
 @SuppressWarnings("checkstyle:membername")
 class IMAPServerSSLConfigurationTest extends AbstractIMAPServerTest {
@@ -83,14 +80,15 @@ class IMAPServerSSLConfigurationTest extends AbstractIMAPServerTest {
     @Test
     void initShouldThrowWhenJKSWithBadPassword() {
         assertThatThrownBy(() -> createImapServer("imapServerSslJKSBadPassword.xml"))
-            .isInstanceOf(GenericKeyStoreException.class)
+            .isInstanceOf(IOException.class)
             .hasMessageContaining("keystore password was incorrect");
     }
 
     @Test
     void initShouldThrowWhenPEMWithBadPassword() {
         assertThatThrownBy(() -> createImapServer("imapServerSslPEMBadPass.xml"))
-            .isInstanceOf(PrivateKeyParseException.class);
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("Unable to decrypt the private key: is the secret correct?");
     }
 
     @Test
@@ -116,14 +114,14 @@ class IMAPServerSSLConfigurationTest extends AbstractIMAPServerTest {
     @Test
     void initShouldThrowWhenPKCS12WithBadPassword() {
         assertThatThrownBy(() -> createImapServer("imapServerSslPKCS12WrongPassword.xml"))
-            .isInstanceOf(GenericKeyStoreException.class)
+            .isInstanceOf(IOException.class)
             .hasMessageContaining("keystore password was incorrect");
     }
 
     @Test
     void initShouldThrowWhenPKCS12WithMissingPassword() {
         assertThatThrownBy(() -> createImapServer("imapServerSslPKCS12MissingPassword.xml"))
-            .isInstanceOf(GenericKeyStoreException.class)
+            .isInstanceOf(IOException.class)
             .hasMessageContaining("keystore password was incorrect");
     }
 }
