@@ -31,6 +31,7 @@ import org.slf4j.LoggerFactory;
 
 import com.google.common.base.Preconditions;
 
+import io.r2dbc.postgresql.client.ChannelBindingMode;
 import io.r2dbc.postgresql.client.SSLMode;
 
 public class PostgresConfiguration {
@@ -61,6 +62,8 @@ public class PostgresConfiguration {
     public static final String SSL_MODE = "ssl.mode";
     public static final String SSL_MODE_DEFAULT_VALUE = "prefer";
     public static final String SSL_ROOT_CERT_FILE = "ssl.root.cert.file";
+    public static final String SSL_CHANNEL_BINDING = "ssl.channel.binding";
+    public static final String SSL_CHANNEL_BINDING_DEFAULT_VALUE = "prefer";
     public static final String JOOQ_REACTIVE_TIMEOUT = "jooq.reactive.timeout";
     public static final Duration JOOQ_REACTIVE_TIMEOUT_DEFAULT_VALUE = Duration.ofSeconds(10);
     public static final String ATTACHMENT_STORAGE_ENABLED = "attachment.storage.enabled";
@@ -101,6 +104,7 @@ public class PostgresConfiguration {
         private Optional<Integer> byPassRLSPoolMaxSize = Optional.empty();
         private Optional<String> sslMode = Optional.empty();
         private Optional<String> sslRootCertFile = Optional.empty();
+        private Optional<String> sslChannelBinding = Optional.empty();
         private Optional<Duration> jooqReactiveTimeout = Optional.empty();
         private Optional<Boolean> attachmentStorageEnabled = Optional.empty();
 
@@ -254,6 +258,16 @@ public class PostgresConfiguration {
             return this;
         }
 
+        public Builder sslChannelBinding(Optional<String> sslChannelBinding) {
+            this.sslChannelBinding = sslChannelBinding;
+            return this;
+        }
+
+        public Builder sslChannelBinding(String sslChannelBinding) {
+            this.sslChannelBinding = Optional.of(sslChannelBinding);
+            return this;
+        }
+
         public Builder jooqReactiveTimeout(Optional<Duration> jooqReactiveTimeout) {
             this.jooqReactiveTimeout = jooqReactiveTimeout;
             return this;
@@ -291,6 +305,7 @@ public class PostgresConfiguration {
                     byPassRLSPoolMaxSize.orElse(BY_PASS_RLS_POOL_MAX_SIZE_DEFAULT_VALUE),
                     SSLMode.fromValue(sslMode.orElse(SSL_MODE_DEFAULT_VALUE)),
                     sslRootCertFile.filter(file -> !file.isBlank()),
+                    ChannelBindingMode.fromValue(sslChannelBinding.orElse(SSL_CHANNEL_BINDING_DEFAULT_VALUE)),
                     jooqReactiveTimeout.orElse(JOOQ_REACTIVE_TIMEOUT_DEFAULT_VALUE),
                     attachmentStorageEnabled.orElse(ATTACHMENT_STORAGE_ENABLED_DEFAULT_VALUE));
         }
@@ -317,6 +332,7 @@ public class PostgresConfiguration {
                 .byPassRLSPoolMaxSize(Optional.ofNullable(propertiesConfiguration.getInteger(BY_PASS_RLS_POOL_MAX_SIZE, null)))
                 .sslMode(Optional.ofNullable(propertiesConfiguration.getString(SSL_MODE)))
                 .sslRootCertFile(Optional.ofNullable(propertiesConfiguration.getString(SSL_ROOT_CERT_FILE)))
+                .sslChannelBinding(Optional.ofNullable(propertiesConfiguration.getString(SSL_CHANNEL_BINDING)))
                 .jooqReactiveTimeout(Optional.ofNullable(propertiesConfiguration.getString(JOOQ_REACTIVE_TIMEOUT))
                         .map(value -> DurationParser.parse(value, ChronoUnit.SECONDS)))
                 .attachmentStorageEnabled(propertiesConfiguration.getBoolean(ATTACHMENT_STORAGE_ENABLED, ATTACHMENT_STORAGE_ENABLED_DEFAULT_VALUE))
@@ -341,6 +357,7 @@ public class PostgresConfiguration {
     private final Integer byPassRLSPoolMaxSize;
     private final SSLMode sslMode;
     private final Optional<String> sslRootCertFile;
+    private final ChannelBindingMode sslChannelBinding;
     private final Duration jooqReactiveTimeout;
     private final boolean attachmentStorageEnabled;
 
@@ -348,7 +365,7 @@ public class PostgresConfiguration {
                                   Credential defaultCredential, Credential byPassRLSCredential, RowLevelSecurity rowLevelSecurity,
                                   Integer poolInitialSize, Integer poolMaxSize,
                                   Integer byPassRLSPoolInitialSize, Integer byPassRLSPoolMaxSize,
-                                  SSLMode sslMode, Optional<String> sslRootCertFile, Duration jooqReactiveTimeout, boolean attachmentStorageEnabled) {
+                                  SSLMode sslMode, Optional<String> sslRootCertFile, ChannelBindingMode sslChannelBinding, Duration jooqReactiveTimeout, boolean attachmentStorageEnabled) {
         this.host = host;
         this.port = port;
         this.databaseName = databaseName;
@@ -362,6 +379,7 @@ public class PostgresConfiguration {
         this.byPassRLSPoolMaxSize = byPassRLSPoolMaxSize;
         this.sslMode = sslMode;
         this.sslRootCertFile = sslRootCertFile;
+        this.sslChannelBinding = sslChannelBinding;
         this.jooqReactiveTimeout = jooqReactiveTimeout;
         this.attachmentStorageEnabled = attachmentStorageEnabled;
     }
@@ -418,6 +436,10 @@ public class PostgresConfiguration {
         return sslRootCertFile;
     }
 
+    public ChannelBindingMode getSslChannelBinding() {
+        return sslChannelBinding;
+    }
+
     public Duration getJooqReactiveTimeout() {
         return jooqReactiveTimeout;
     }
@@ -428,7 +450,7 @@ public class PostgresConfiguration {
 
     @Override
     public final int hashCode() {
-        return Objects.hash(host, port, databaseName, databaseSchema, defaultCredential, byPassRLSCredential, rowLevelSecurity, poolInitialSize, poolMaxSize, sslMode, sslRootCertFile, jooqReactiveTimeout, attachmentStorageEnabled);
+        return Objects.hash(host, port, databaseName, databaseSchema, defaultCredential, byPassRLSCredential, rowLevelSecurity, poolInitialSize, poolMaxSize, sslMode, sslRootCertFile, sslChannelBinding, jooqReactiveTimeout, attachmentStorageEnabled);
     }
 
     @Override
@@ -447,6 +469,7 @@ public class PostgresConfiguration {
                    && Objects.equals(this.poolMaxSize, that.poolMaxSize)
                    && Objects.equals(this.sslMode, that.sslMode)
                    && Objects.equals(this.sslRootCertFile, that.sslRootCertFile)
+                   && Objects.equals(this.sslChannelBinding, that.sslChannelBinding)
                    && Objects.equals(this.jooqReactiveTimeout, that.jooqReactiveTimeout)
                    && Objects.equals(this.attachmentStorageEnabled, that.attachmentStorageEnabled);
         }

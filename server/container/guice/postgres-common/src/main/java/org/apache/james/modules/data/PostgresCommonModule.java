@@ -109,7 +109,8 @@ public class PostgresCommonModule extends AbstractModule {
             .password(postgresConfiguration.getDefaultCredential().getPassword())
             .database(postgresConfiguration.getDatabaseName())
             .schema(postgresConfiguration.getDatabaseSchema())
-            .sslMode(postgresConfiguration.getSslMode());
+            .sslMode(postgresConfiguration.getSslMode())
+            .channelBinding(postgresConfiguration.getSslChannelBinding());
         postgresConfiguration.getSslRootCertFile().ifPresent(builder::sslRootCert);
         return new PostgresqlConnectionFactory(builder.build());
     }
@@ -125,7 +126,8 @@ public class PostgresCommonModule extends AbstractModule {
             .password(postgresConfiguration.getByPassRLSCredential().getPassword())
             .database(postgresConfiguration.getDatabaseName())
             .schema(postgresConfiguration.getDatabaseSchema())
-            .sslMode(postgresConfiguration.getSslMode());
+            .sslMode(postgresConfiguration.getSslMode())
+            .channelBinding(postgresConfiguration.getSslChannelBinding());
         postgresConfiguration.getSslRootCertFile().ifPresent(builder::sslRootCert);
         return new PostgresqlConnectionFactory(builder.build());
     }
