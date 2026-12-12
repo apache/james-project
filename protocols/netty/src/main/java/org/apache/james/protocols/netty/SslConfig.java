@@ -33,6 +33,12 @@ import org.slf4j.LoggerFactory;
 public class SslConfig {
     private static final Logger LOGGER = LoggerFactory.getLogger(SslConfig.class);
 
+    /**
+     * Unsafe: when set to true, client certificates are verified against the JVM default truststore (public CAs)
+     * when clientAuth is configured without a truststore.
+     */
+    public static final String ALLOW_CLIENT_AUTH_WITH_JVM_TRUSTSTORE_PROPERTY = "james.tls.clientauth.jvm.truststore.allow";
+
     public static SslConfig parse(HierarchicalConfiguration<ImmutableNode> config) throws ConfigurationException {
         boolean useStartTLS = config.getBoolean("tls.[@startTLS]", false);
         boolean useSSL = config.getBoolean("tls.[@socketTLS]", false);
@@ -61,6 +67,15 @@ public class SslConfig {
             String secret = config.getString("tls.secret", null);
 
             String truststore = config.getString("tls.clientAuth.truststore", null);
+            if (clientAuth == ClientAuth.NEED && truststore == null) {
+                if (!Boolean.parseBoolean(System.getProperty(ALLOW_CLIENT_AUTH_WITH_JVM_TRUSTSTORE_PROPERTY, "false"))) {
+                    throw new ConfigurationException("clientAuth requires a truststore (tls.clientAuth.truststore): without it, any client "
+                        + "certificate issued by a public CA would be accepted. To restore this unsafe behaviour, run James with the -D"
+                        + ALLOW_CLIENT_AUTH_WITH_JVM_TRUSTSTORE_PROPERTY + "=true system property.");
+                }
+                LOGGER.warn("clientAuth is configured without a truststore: client certificates are verified against the JVM default truststore. "
+                    + "Any certificate issued by a public CA is accepted.");
+            }
             String truststoreType = config.getString("tls.clientAuth.truststoreType", "JKS");
             char[] truststoreSecret = config.getString("tls.clientAuth.truststoreSecret", "").toCharArray();
             boolean enableOCSPCRLChecks = config.getBoolean("tls.enableOCSPCRLChecks", false);
