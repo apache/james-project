@@ -25,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.apache.commons.configuration2.PropertiesConfiguration;
 import org.junit.jupiter.api.Test;
 
+import io.r2dbc.postgresql.client.ChannelBindingMode;
 import io.r2dbc.postgresql.client.SSLMode;
 
 class PostgresConfigurationTest {
@@ -42,6 +43,7 @@ class PostgresConfigurationTest {
             .byPassRLSPassword("2")
             .rowLevelSecurityEnabled()
             .sslMode("require")
+            .sslChannelBinding("require")
             .build();
 
         assertThat(configuration.getHost()).isEqualTo("1.1.1.1");
@@ -54,6 +56,7 @@ class PostgresConfigurationTest {
         assertThat(configuration.getByPassRLSCredential().getPassword()).isEqualTo("2");
         assertThat(configuration.getRowLevelSecurity()).isEqualTo(RowLevelSecurity.ENABLED);
         assertThat(configuration.getSslMode()).isEqualTo(SSLMode.REQUIRE);
+        assertThat(configuration.getSslChannelBinding()).isEqualTo(ChannelBindingMode.REQUIRE);
     }
 
     @Test
@@ -72,6 +75,7 @@ class PostgresConfigurationTest {
         assertThat(configuration.getRowLevelSecurity()).isEqualTo(RowLevelSecurity.DISABLED);
         assertThat(configuration.getSslMode()).isEqualTo(SSLMode.PREFER);
         assertThat(configuration.getSslRootCertFile()).isEmpty();
+        assertThat(configuration.getSslChannelBinding()).isEqualTo(ChannelBindingMode.PREFER);
     }
 
     @Test
