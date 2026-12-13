@@ -141,9 +141,7 @@ class UploadRoutes @Inject()(@Named(InjectionKeys.RFC_8621) val authenticator: A
       }})
       .flatMap(uploadContent(accountId, contentType, _, mailboxSession))
       .flatMap(uploadResponse => {
-        val jsonValue = serializer.serialize(uploadResponse)
-        val json = Json.stringify(jsonValue)
-        val bytes = json.getBytes(StandardCharsets.UTF_8)
+        val bytes = Json.toBytes(serializer.serialize(uploadResponse))
 
         SMono.fromPublisher(response
           .header(CONTENT_TYPE, JSON_CONTENT_TYPE)

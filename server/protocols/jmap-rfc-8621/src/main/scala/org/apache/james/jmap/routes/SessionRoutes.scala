@@ -108,8 +108,7 @@ class SessionRoutes @Inject()(@Named(InjectionKeys.RFC_8621) val authenticator: 
       .getOrElse(mailboxSession.getUser)))
 
   private def sendRespond(session: Session, resp: HttpServerResponse): SMono[Void] =
-    SMono.fromCallable(() => Json.stringify(ResponseSerializer.serialize(session)))
-      .map(_.getBytes(StandardCharsets.UTF_8))
+    SMono.fromCallable(() => Json.toBytes(ResponseSerializer.serialize(session)))
       .flatMap(bytes => SMono(resp.header(CONTENT_TYPE, JSON_CONTENT_TYPE_UTF8)
         .status(OK)
         .header(CONTENT_LENGTH, Integer.toString(bytes.length))
