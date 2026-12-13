@@ -148,8 +148,7 @@ class JMAPApiRoutes @Inject() (@Named(InjectionKeys.RFC_8621) val authenticator:
                       mailboxSession: MailboxSession): SMono[Void] =
     jmapApi.process(requestObject, mailboxSession)
       .map(ResponseSerializer.serialize)
-      .map(Json.stringify)
-      .map(_.getBytes(StandardCharsets.UTF_8))
+      .map(Json.toBytes)
       .flatMap(bytes =>
         SMono.fromPublisher(httpServerResponse.status(OK)
           .header(CONTENT_TYPE, JSON_CONTENT_TYPE)
