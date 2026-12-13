@@ -22,7 +22,14 @@ package org.apache.james.user.lib.model;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Random;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
+
+import jakarta.mail.internet.MimeUtility;
 
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.Test;
@@ -384,5 +391,27 @@ class AlgorithmTest {
     void testPBKDF2Sha51210Iteration128KeySize(String password, String expectedHash) {
         assertThat(Algorithm.of("PBKDF2-SHA512-10-128").digest(password, "salt"))
             .isEqualTo(expectedHash);
+    }
+
+    private static Stream<Arguments> digestLengths() {
+        return Stream.of(Algorithm.HashingMode.values())
+            .flatMap(mode -> IntStream.rangeClosed(0, 200).mapToObj(length -> Arguments.of(mode, length)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("digestLengths")
+    void encodeInBase64ShouldMatchTheMimeEncoderTheStoredHashesWereWrittenWith(Algorithm.HashingMode mode, int length) throws Exception {
+        byte[] digest = new byte[length];
+        new Random(length).nextBytes(digest);
+        Algorithm algorithm = Algorithm.of("SHA-512", mode);
+
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        OutputStream encodedStream = MimeUtility.encode(bos, "base64");
+        encodedStream.write(digest);
+        if (!algorithm.isLegacy()) {
+            encodedStream.close();
+        }
+
+        assertThat(algorithm.encodeInBase64(digest)).isEqualTo(bos.toString(StandardCharsets.ISO_8859_1));
     }
 }

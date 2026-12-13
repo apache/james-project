@@ -22,14 +22,13 @@ package org.apache.james.user.lib.model;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.KeySpec;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -38,7 +37,6 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
 import jakarta.mail.MessagingException;
-import jakarta.mail.internet.MimeUtility;
 
 import com.google.common.base.Preconditions;
 import com.google.common.base.Splitter;
@@ -242,6 +240,7 @@ public class Algorithm {
      * Suffix of the algorithms whose digest is computed on the UTF-8 bytes of the password.
      */
     public static final String UTF8_SUFFIX = "-utf8";
+    private static final int BASE64_LINE_LENGTH = 76;
 
     public static Algorithm of(String algorithmName) {
         return Algorithm.of(algorithmName, HashingMode.PLAIN);
@@ -327,14 +326,23 @@ public class Algorithm {
         }
     }
 
+    /**
+     * The digest as jakarta.mail's MIME base64 encoder wrote it (the hashes stored are compared to it): lines of
+     * {@value #BASE64_LINE_LENGTH} characters, each followed by CRLF once full, the last one too as the encoder was
+     * closed. Legacy: the encoder was never closed, so its last partial group of 3 bytes was never written.
+     * (No MimeUtility: it looks its stream provider up through a ServiceLoader on each call.)
+     */
     public String encodeInBase64(byte[] digest) throws MessagingException, IOException {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        OutputStream encodedStream = MimeUtility.encode(bos, "base64");
-        encodedStream.write(digest);
-        if (!isLegacy()) {
-            encodedStream.close();
+        String encoded = Base64.getEncoder().encodeToString(isLegacy() ? Arrays.copyOf(digest, digest.length / 3 * 3) : digest);
+        StringBuilder result = new StringBuilder(encoded.length() + (encoded.length() / BASE64_LINE_LENGTH + 1) * 2);
+        for (int start = 0; start < encoded.length(); start += BASE64_LINE_LENGTH) {
+            int end = Math.min(start + BASE64_LINE_LENGTH, encoded.length());
+            result.append(encoded, start, end);
+            if (end - start == BASE64_LINE_LENGTH || !isLegacy()) {
+                result.append("\r\n");
+            }
         }
-        return bos.toString(ISO_8859_1);
+        return result.toString();
     }
 
     @Override
