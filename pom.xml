@@ -2362,7 +2362,7 @@
             <dependency>
                 <groupId>com.rabbitmq</groupId>
                 <artifactId>amqp-client</artifactId>
-                <version>5.37.0</version>
+                <version>5.38.0</version>
             </dependency>
             <dependency>
                 <groupId>com.sun.xml.bind</groupId>
