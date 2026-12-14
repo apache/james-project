@@ -171,6 +171,21 @@ public class FilterIntegrationTest {
         }
 
         @Test
+        void forwardShouldNotApplyToAutoRepliedEmails() throws Exception {
+            filteringManagementProbe.defineRulesForUser(BOB, asRule(Action.builder().setForward(Forward.to(CEDRIC.asMailAddress()).withoutACopy())));
+
+            messageSender.connect(LOCALHOST_IP, jamesServer.getProbe(SmtpGuiceProbe.class).getSmtpPort())
+                .authenticate(ALICE.asString(), PASSWORD)
+                .sendMessageWithHeaders(ALICE.asString(), BOB.asString(),
+                    "From: " + ALICE.asString() + "\r\nAuto-Submitted: auto-replied\r\nSubject: Out of office\r\n\r\nI am away\r\n");
+
+            Awaitility.await().until(() -> mailRepositoryProbe.getRepositoryMailCount(CUSTOM_REPOSITORY) == 1L);
+
+            Mail mail = mailRepositoryProbe.listMails(CUSTOM_REPOSITORY).findFirst().get();
+            assertThat(mail.getRecipients()).containsOnly(BOB.asMailAddress());
+        }
+
+        @Test
         void regularForwardShouldNotLeadToRecordingRRTError() throws Exception {
             filteringManagementProbe.defineRulesForUser(BOB, asRule(Action.builder().setForward(Forward.to(CEDRIC.asMailAddress()).withoutACopy())));
 
