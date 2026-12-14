@@ -56,6 +56,7 @@ class RedisClusterFailoverTest {
         .toList();
     private static final GenericContainer FIRST_MASTER = NODES.get(0);
     private static final GenericContainer OTHER_MASTER = NODES.get(1);
+    private static final List<GenericContainer> REPLICAS = NODES.subList(3, 6);
 
     private RedisClientFactory redisClientFactory;
     private StatefulRedisClusterConnection<String, String> connection;
@@ -63,7 +64,7 @@ class RedisClusterFailoverTest {
     @BeforeAll
     static void startCluster() throws Exception {
         Runnables.runParallel(Flux.fromIterable(NODES).map(node -> (Runnable) node::start));
-        String result = NODES.get(5).execInContainer("sh", "-c",
+        String result = REPLICAS.get(2).execInContainer("sh", "-c",
             "echo 'yes' | redis-cli --cluster create " +
                 "redis-failover1:6379 redis-failover2:6379 redis-failover3:6379 " +
                 "redis-failover4:6379 redis-failover5:6379 redis-failover6:6379 " +
@@ -72,7 +73,7 @@ class RedisClusterFailoverTest {
         Awaitility.await().atMost(Duration.ofMinutes(1))
             .untilAsserted(() -> assertThat(clusterInfo(FIRST_MASTER)).contains("cluster_state:ok"));
         Awaitility.await().atMost(Duration.ofMinutes(1))
-            .untilAsserted(() -> assertThat(NODES.subList(3, 6))
+            .untilAsserted(() -> assertThat(REPLICAS)
                 .allSatisfy(replica -> assertThat(replica.execInContainer("redis-cli", "info", "replication").getStdout())
                     .contains("master_link_status:up")));
     }
@@ -99,9 +100,7 @@ class RedisClusterFailoverTest {
     void tearDown() {
         connection.close();
         redisClientFactory.close();
-        if (Boolean.TRUE.equals(FIRST_MASTER.getDockerClient().inspectContainerCmd(FIRST_MASTER.getContainerId()).exec().getState().getPaused())) {
-            FIRST_MASTER.getDockerClient().unpauseContainerCmd(FIRST_MASTER.getContainerId()).exec();
-        }
+        unpauseIfPaused(FIRST_MASTER);
     }
 
     @Test
@@ -111,7 +110,7 @@ class RedisClusterFailoverTest {
         commands.set(key, "value");
 
         String pausedNodeId = nodeId(FIRST_MASTER);
-        FIRST_MASTER.getDockerClient().pauseContainerCmd(FIRST_MASTER.getContainerId()).exec();
+        pause(FIRST_MASTER);
         Awaitility.await().atMost(Duration.ofMinutes(1))
             .untilAsserted(() -> assertThat(clusterNodes(OTHER_MASTER))
                 .anySatisfy(line -> assertThat(line).startsWith(pausedNodeId).contains("fail").doesNotContain("fail?"))
@@ -133,6 +132,16 @@ class RedisClusterFailoverTest {
             .filter(candidate -> masterId.equals(connection.getPartitions().getPartitionBySlot(SlotHash.getSlot(candidate)).getNodeId()))
             .findFirst()
             .orElseThrow();
+    }
+
+    private static void pause(GenericContainer node) {
+        node.getDockerClient().pauseContainerCmd(node.getContainerId()).exec();
+    }
+
+    private static void unpauseIfPaused(GenericContainer node) {
+        if (Boolean.TRUE.equals(node.getDockerClient().inspectContainerCmd(node.getContainerId()).exec().getState().getPaused())) {
+            node.getDockerClient().unpauseContainerCmd(node.getContainerId()).exec();
+        }
     }
 
     private static String nodeId(GenericContainer node) throws Exception {
