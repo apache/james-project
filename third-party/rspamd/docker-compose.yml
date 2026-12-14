@@ -53,7 +53,7 @@ services:
       redis:
           condition: service_started
     container_name: rspamd
-    image: rspamd/rspamd:3.14.3
+    image: rspamd/rspamd:4.3.3
     environment:
       - RSPAMD_PASSWORD=${RSPAMD_PASSWORD:?RSPAMD_PASSWORD must be set, see .env.example next to this file}
     volumes:
