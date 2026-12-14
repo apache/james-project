@@ -91,6 +91,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 ### Fixes
 
  - [FIX] JMAP DownloadRoutes: avoid noisy benign `IllegalStateException` upon mid-stream errors
+ - [FIX] VacationMailet: reply to the envelope sender by default (`replyMode` defaults to `envelope`)
  - [FIX] JMAP Web Push: accept the `p256dh` key of browsers, an uncompressed P-256 point (RFC-8291); its X.509 encoding is still accepted
  - [FIX] JMAP Web Push: an encrypted `PushVerification` now carries `Content-Encoding: aes128gcm`, without which clients cannot read it
  - [FIX] `ICALAttributeDTO` should sanitize invalid dtstamp (#3084)

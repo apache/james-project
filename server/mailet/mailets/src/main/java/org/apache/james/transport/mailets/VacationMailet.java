@@ -81,7 +81,7 @@ public class VacationMailet extends GenericMailet {
     private final AutomaticallySentMailDetector automaticallySentMailDetector;
     private final MimeMessageBodyGenerator mimeMessageBodyGenerator;
     private boolean useUserAsMailFrom = false;
-    private ReplyMode replyMode = ReplyMode.REPLY_TO_HEADER;
+    private ReplyMode replyMode = ReplyMode.ENVELOPE;
 
     @Inject
     public VacationMailet(VacationService vacationService, ZonedDateTimeProvider zonedDateTimeProvider,
@@ -121,7 +121,7 @@ public class VacationMailet extends GenericMailet {
         useUserAsMailFrom = MailetUtil.getInitParameter(getMailetConfig(), "useUserAsMailFrom").orElse(false);
         replyMode = Optional.ofNullable(getInitParameter("replyMode"))
             .map(value -> ReplyMode.parse(value).orElseThrow(() -> new IllegalArgumentException("Unsupported ReplyMode " + value)))
-            .orElse(ReplyMode.REPLY_TO_HEADER);
+            .orElse(ReplyMode.ENVELOPE);
     }
 
     private static Address[] getReplyTo(Mail mail) throws MessagingException {

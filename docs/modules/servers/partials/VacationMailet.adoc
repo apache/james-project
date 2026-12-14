@@ -6,6 +6,7 @@ sends back a vacation notice to the sender if needed.
 The `useUserAsMailFrom` property can be set to true to use the user as the transport sender instead of `MAIL FROM: <>`.
 
 The `replyMode` property determine how we compute the recipient of the vacation reply:
- - `replyToHeader` (default mode) we lookup the `Reply-To` field of the incoming email
- - `envelope` (legacy, here to enable backward behavioural compatibility) use the MAIL FROM of the original mail, which could
-not be faked but suffers in case of redirections, forwards and sender address rewrites.
+ - `envelope` (default mode) use the MAIL FROM of the original mail, as recommended by RFC-3834. After a redirection
+that rewrites the envelope sender (eg SRS), the reply goes to the redirecting party.
+ - `replyToHeader` we lookup the `Reply-To` field of the incoming email (or its `From` field when absent), which survives
+redirections, forwards and sender address rewrites, but are chosen by the sender of the mail.
