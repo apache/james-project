@@ -32,22 +32,41 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import com.unboundid.ldap.sdk.LDAPConnectionPool;
+
 /**
  * populate.ldif: uid=james-user under ou=people (description "James user", mail james-user@james.org, Kerberos
  * principal alice@JAMES.TEST) and uid=bob under ou=whatever (descriptions "bob user" and "JAMES USER", mail
- * bob@extra.org).
+ * bob@extra.org). The test adds the group cn=mail-users,ou=groups, whose only member is james-user.
  */
 class ReadOnlyUsersLDAPRepositoryUserHoldingTest {
     static LdapGenericContainer ldapContainer = DockerLdapSingleton.ldapContainer;
+    private static final String GROUPS = "ou=groups,dc=james,dc=org";
+    private static final String MAIL_USERS_GROUP = "cn=mail-users," + GROUPS;
 
     @BeforeAll
-    static void setUpAll() {
+    static void setUpAll() throws Exception {
         ldapContainer.start();
+        LDAPConnectionPool connectionPool = adminConnectionPool();
+        try {
+            connectionPool.add("dn: " + GROUPS, "objectClass: organizationalUnit", "ou: groups");
+            connectionPool.add("dn: " + MAIL_USERS_GROUP, "objectClass: groupOfNames", "cn: mail-users",
+                "member: uid=james-user,ou=people,dc=james,dc=org");
+        } finally {
+            connectionPool.close();
+        }
     }
 
     @AfterAll
-    static void afterAll() {
-        ldapContainer.stop();
+    static void afterAll() throws Exception {
+        LDAPConnectionPool connectionPool = adminConnectionPool();
+        try {
+            connectionPool.delete(MAIL_USERS_GROUP);
+            connectionPool.delete(GROUPS);
+        } finally {
+            connectionPool.close();
+            ldapContainer.stop();
+        }
     }
 
     @Test
@@ -162,6 +181,35 @@ class ReadOnlyUsersLDAPRepositoryUserHoldingTest {
         ReadOnlyUsersLDAPRepository testee = start(configuration);
 
         assertThat(testee.userHolding("mail", "james-user@james.org")).isEmpty();
+    }
+
+    @Test
+    void shouldReturnTheUserOfAnEntryOfTheRestrictionGroup() throws Exception {
+        HierarchicalConfiguration<ImmutableNode> configuration = configuration("ou=people,dc=james,dc=org");
+        restrictTo(configuration, MAIL_USERS_GROUP);
+        ReadOnlyUsersLDAPRepository testee = start(configuration);
+
+        assertThat(testee.userHolding("description", "James user")).contains(Username.of("james-user"));
+    }
+
+    @Test
+    void shouldRejectAnEntryHoldingTheValueOutsideTheRestrictionGroup() throws Exception {
+        HierarchicalConfiguration<ImmutableNode> configuration = configuration("dc=james,dc=org");
+        restrictTo(configuration, MAIL_USERS_GROUP);
+        ReadOnlyUsersLDAPRepository testee = start(configuration);
+
+        // bob's entry holds the value, and is found without the restriction (shouldSearchTheWholeUserBase), but bob
+        // is not a member of the group
+        assertThat(testee.userHolding("description", "bob user")).isEmpty();
+    }
+
+    private static void restrictTo(HierarchicalConfiguration<ImmutableNode> configuration, String group) {
+        configuration.addProperty("restriction[@memberAttribute]", "member");
+        configuration.addProperty("restriction.group", group);
+    }
+
+    private static LDAPConnectionPool adminConnectionPool() throws Exception {
+        return new LDAPConnectionFactory(LdapRepositoryConfiguration.from(configuration("dc=james,dc=org"))).getLdapConnectionPool();
     }
 
     private static ReadOnlyUsersLDAPRepository start(HierarchicalConfiguration<ImmutableNode> configuration) throws Exception {
