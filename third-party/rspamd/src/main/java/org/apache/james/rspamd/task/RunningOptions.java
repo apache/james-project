@@ -24,11 +24,13 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
 
+import org.apache.james.core.Username;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.model.MessageResult;
 import org.apache.james.rspamd.RspamdScanner;
 import org.apache.james.util.streams.Iterators;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
@@ -68,6 +70,7 @@ public class RunningOptions {
     public static final Duration DEFAULT_RSPAMD_TIMEOUT = Duration.ofSeconds(15);
     public static final double DEFAULT_SAMPLING_PROBABILITY = 1;
     public static final Optional<Boolean> ALL_MESSAGES = Optional.empty();
+    public static final Optional<Username> ALL_USERS = Optional.empty();
     public static final RunningOptions DEFAULT = new RunningOptions(DEFAULT_PERIOD, DEFAULT_MESSAGES_PER_SECOND, DEFAULT_SAMPLING_PROBABILITY, ALL_MESSAGES, DEFAULT_RSPAMD_TIMEOUT);
 
     private final Optional<Long> periodInSecond;
@@ -75,6 +78,7 @@ public class RunningOptions {
     private final double samplingProbability;
     private final Optional<Boolean> classifiedAsSpam;
     private final Duration rspamdTimeout;
+    private final Optional<Username> user;
 
     public RunningOptions(Optional<Long> periodInSecond,
                           int messagesPerSecond,
@@ -84,16 +88,47 @@ public class RunningOptions {
     }
 
 
-    public RunningOptions(@JsonProperty("periodInSecond") Optional<Long> periodInSecond,
-                          @JsonProperty("messagesPerSecond") int messagesPerSecond,
-                          @JsonProperty("samplingProbability") double samplingProbability,
-                          @JsonProperty("classifiedAsSpam") Optional<Boolean> classifiedAsSpam,
-                          @JsonProperty("rspamdTimeoutInSeconds") Duration rspamdTimeout) {
+    public RunningOptions(Optional<Long> periodInSecond,
+                          int messagesPerSecond,
+                          double samplingProbability,
+                          Optional<Boolean> classifiedAsSpam,
+                          Duration rspamdTimeout) {
+        this(periodInSecond, messagesPerSecond, samplingProbability, classifiedAsSpam, rspamdTimeout, ALL_USERS);
+    }
+
+    @JsonCreator
+    public static RunningOptions fromJson(@JsonProperty("periodInSecond") Optional<Long> periodInSecond,
+                                          @JsonProperty("messagesPerSecond") int messagesPerSecond,
+                                          @JsonProperty("samplingProbability") double samplingProbability,
+                                          @JsonProperty("classifiedAsSpam") Optional<Boolean> classifiedAsSpam,
+                                          @JsonProperty("rspamdTimeoutInSeconds") Duration rspamdTimeout,
+                                          @JsonProperty("user") Optional<String> user) {
+        return new RunningOptions(periodInSecond, messagesPerSecond, samplingProbability, classifiedAsSpam, rspamdTimeout,
+            Optional.ofNullable(user).flatMap(any -> any).map(Username::of));
+    }
+
+    public RunningOptions(Optional<Long> periodInSecond,
+                          int messagesPerSecond,
+                          double samplingProbability,
+                          Optional<Boolean> classifiedAsSpam,
+                          Duration rspamdTimeout,
+                          Optional<Username> user) {
         this.periodInSecond = periodInSecond;
         this.messagesPerSecond = messagesPerSecond;
         this.samplingProbability = samplingProbability;
         this.classifiedAsSpam = classifiedAsSpam;
         this.rspamdTimeout = evaluateRspamdTimeout(rspamdTimeout);
+        this.user = Optional.ofNullable(user).flatMap(any -> any);
+    }
+
+    @JsonIgnore
+    public Optional<Username> getUsername() {
+        return user;
+    }
+
+    @JsonProperty("user")
+    public Optional<String> getUser() {
+        return user.map(Username::asString);
     }
 
     public Optional<Boolean> getClassifiedAsSpam() {
@@ -145,13 +180,14 @@ public class RunningOptions {
                 && Objects.equals(this.samplingProbability, that.samplingProbability)
                 && Objects.equals(this.periodInSecond, that.periodInSecond)
                 && Objects.equals(this.classifiedAsSpam, that.classifiedAsSpam)
-                && Objects.equals(this.rspamdTimeout, that.rspamdTimeout);
+                && Objects.equals(this.rspamdTimeout, that.rspamdTimeout)
+                && Objects.equals(this.user, that.user);
         }
         return false;
     }
 
     @Override
     public final int hashCode() {
-        return Objects.hash(periodInSecond, messagesPerSecond, samplingProbability, classifiedAsSpam, rspamdTimeout);
+        return Objects.hash(periodInSecond, messagesPerSecond, samplingProbability, classifiedAsSpam, rspamdTimeout, user);
     }
 }

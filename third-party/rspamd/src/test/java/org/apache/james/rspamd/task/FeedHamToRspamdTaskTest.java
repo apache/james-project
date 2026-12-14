@@ -188,6 +188,26 @@ public class FeedHamToRspamdTaskTest {
     }
 
     @Test
+    void taskShouldReportOnlyHamMessagesOfTheGivenUser() throws MailboxException {
+        appendHamMessage(BOB_INBOX_MAILBOX, Date.from(NOW));
+        appendHamMessage(ALICE_INBOX_MAILBOX, Date.from(NOW));
+
+        RunningOptions runningOptions = new RunningOptions(RunningOptions.DEFAULT_PERIOD, RunningOptions.DEFAULT_MESSAGES_PER_SECOND,
+            RunningOptions.DEFAULT_SAMPLING_PROBABILITY, RunningOptions.ALL_MESSAGES, RunningOptions.DEFAULT_RSPAMD_TIMEOUT, Optional.of(ALICE));
+        task = new FeedHamToRspamdTask(mailboxManager, usersRepository, messageIdManager, mapperFactory, client, runningOptions, clock, configuration);
+
+        Task.Result result = task.run();
+
+        assertThat(result).isEqualTo(Task.Result.COMPLETED);
+        assertThat(task.snapshot())
+            .isEqualTo(FeedHamToRspamdTask.Context.Snapshot.builder()
+                .hamMessageCount(1)
+                .reportedHamMessageCount(1)
+                .errorCount(0)
+                .build());
+    }
+
+    @Test
     void taskShouldHitToRspamdServerWhenLearnHam() throws MailboxException {
         appendHamMessage(BOB_INBOX_MAILBOX, Date.from(NOW));
         appendHamMessage(ALICE_INBOX_MAILBOX, Date.from(NOW));

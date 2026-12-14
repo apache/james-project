@@ -195,6 +195,40 @@ public class FeedMessageRouteTest {
         }
 
         @Test
+        void taskShouldReportOnlySpamMessagesOfTheGivenUser() throws MailboxException {
+            appendMessage(BOB_SPAM_MAILBOX, Date.from(NOW));
+            appendMessage(ALICE_SPAM_MAILBOX, Date.from(NOW));
+
+            String taskId = given()
+                .queryParam("action", "reportSpam")
+                .queryParam("user", BOB.asString())
+                .post()
+                .jsonPath()
+                .get("taskId");
+
+            given()
+                .basePath(TasksRoutes.BASE)
+            .when()
+                .get(taskId + "/await")
+            .then()
+                .body("status", is("completed"))
+                .body("additionalInformation.spamMessageCount", is(1))
+                .body("additionalInformation.reportedSpamMessageCount", is(1))
+                .body("additionalInformation.runningOptions.user", is(BOB.asString()));
+        }
+
+        @Test
+        void feedSpamShouldReturnErrorWhenUnknownUser() {
+            given()
+                .queryParam("action", "reportSpam")
+                .queryParam("user", "unknown@domain.tld")
+                .post()
+            .then()
+                .statusCode(BAD_REQUEST_400)
+                .body("details", is("'user' must be an existing user"));
+        }
+
+        @Test
         void taskShouldDisplayClassifiedAsSpamRunningOption() throws MailboxException {
             appendMessage(BOB_SPAM_MAILBOX, Date.from(NOW));
             appendMessage(ALICE_SPAM_MAILBOX, Date.from(NOW));

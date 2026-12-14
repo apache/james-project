@@ -183,6 +183,26 @@ public class FeedSpamToRspamdTaskTest {
     }
 
     @Test
+    void taskShouldReportOnlySpamMessagesOfTheGivenUser() throws MailboxException {
+        appendSpamMessage(BOB_SPAM_MAILBOX, Date.from(NOW));
+        appendSpamMessage(ALICE_SPAM_MAILBOX, Date.from(NOW));
+
+        RunningOptions runningOptions = new RunningOptions(RunningOptions.DEFAULT_PERIOD, RunningOptions.DEFAULT_MESSAGES_PER_SECOND,
+            RunningOptions.DEFAULT_SAMPLING_PROBABILITY, RunningOptions.ALL_MESSAGES, RunningOptions.DEFAULT_RSPAMD_TIMEOUT, Optional.of(BOB));
+        task = new FeedSpamToRspamdTask(mailboxManager, usersRepository, messageIdManager, mapperFactory, client, runningOptions, clock, rspamdConfiguration);
+
+        Task.Result result = task.run();
+
+        assertThat(result).isEqualTo(Task.Result.COMPLETED);
+        assertThat(task.snapshot())
+            .isEqualTo(FeedSpamToRspamdTask.Context.Snapshot.builder()
+                .spamMessageCount(1)
+                .reportedSpamMessageCount(1)
+                .errorCount(0)
+                .build());
+    }
+
+    @Test
     void taskShouldHitToRspamdServerWhenLearnSpam() throws MailboxException {
         appendSpamMessage(BOB_SPAM_MAILBOX, Date.from(NOW));
         appendSpamMessage(ALICE_SPAM_MAILBOX, Date.from(NOW));

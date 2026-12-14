@@ -67,14 +67,14 @@ public class GetMailboxMessagesService {
 
     public Flux<Pair<Username, MessageResult>> getMailboxMessagesOfAllUser(String mailboxName, Optional<Date> afterDate, RunningOptions runningOptions,
                                                                            FeedSpamToRspamdTask.Context context) {
-        return Flux.from(userRepository.listReactive())
+        return users(runningOptions)
             .flatMap(username -> getMailboxMessagesOfAUser(username, mailboxName, afterDate, runningOptions, context)
                 .map(result -> Pair.of(username, result)), 2);
     }
 
     public Flux<Pair<Username, MessageResult>> getHamMessagesOfAllUser(Optional<Date> afterDate, RunningOptions runningOptions,
                                                                        FeedHamToRspamdTask.Context context) {
-        return Flux.from(userRepository.listReactive())
+        return users(runningOptions)
             .flatMap(Throwing.function(username ->
                 Flux.from(mailboxManager.search(MailboxQuery.privateMailboxesBuilder(mailboxManager.createSystemSession(username)).build(),
                         mailboxManager.createSystemSession(username)))
@@ -122,6 +122,12 @@ public class GetMailboxMessagesService {
             .flatMap(message -> messageIdManager.getMessagesReactive(List.of(message.getMessageId()), FetchGroup.FULL_CONTENT, mailboxSession), ReactorUtils.DEFAULT_CONCURRENCY)
             .filter(runningOptions.correspondingClassificationFilter())
             .doFinally(any -> mailboxManager.endProcessingRequest(mailboxSession));
+    }
+
+    private Flux<Username> users(RunningOptions runningOptions) {
+        return runningOptions.getUsername()
+            .map(Flux::just)
+            .orElseGet(() -> Flux.from(userRepository.listReactive()));
     }
 
     public static boolean randomBooleanWithProbability(RunningOptions runningOptions) {
