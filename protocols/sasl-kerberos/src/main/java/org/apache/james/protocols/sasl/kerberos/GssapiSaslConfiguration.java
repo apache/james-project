@@ -22,6 +22,8 @@ package org.apache.james.protocols.sasl.kerberos;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
@@ -37,7 +39,8 @@ public record GssapiSaslConfiguration(String serviceName,
                                       Path keyTab,
                                       boolean requireSSL,
                                       RealmMapping realmMapping,
-                                      Optional<String> ldapPrincipalAttribute) {
+                                      Optional<String> ldapPrincipalAttribute,
+                                      Optional<String> ldapNormalizedPrincipalAttribute) {
     private static final String CONFIGURATION_PATH = "auth.gssapi";
     private static final boolean REQUIRE_SSL_DEFAULT = true;
     // RFC 4512 section 1.4: an attribute descr (keystring), without options
@@ -54,30 +57,59 @@ public record GssapiSaslConfiguration(String serviceName,
         String principal = required(configuration, "principal");
         Path keyTab = keyTab(required(configuration, "keyTab"));
         validatePrincipal(serviceName, serverName, principal);
-        Optional<String> ldapPrincipalAttribute = ldapPrincipalAttribute(configuration);
-        if (ldapPrincipalAttribute.isPresent() && !configuration.immutableConfigurationsAt("realmMapping").isEmpty()) {
-            throw new ConfigurationException("auth.gssapi.realmMapping and auth.gssapi.ldapPrincipalAttribute cannot be used together");
-        }
+        Optional<String> ldapPrincipalAttribute = ldapAttribute(configuration, "ldapPrincipalAttribute");
+        Optional<String> ldapNormalizedPrincipalAttribute = ldapAttribute(configuration, "ldapNormalizedPrincipalAttribute");
+        requireAtMostOneResolution(configuration);
 
         return new GssapiSaslConfiguration(serviceName, serverName, principal, keyTab,
             serverConfiguration.getBoolean("auth.requireSSL", REQUIRE_SSL_DEFAULT), RealmMapping.from(configuration),
-            ldapPrincipalAttribute);
+            ldapPrincipalAttribute, ldapNormalizedPrincipalAttribute);
     }
 
     GssapiSaslConfiguration(String serviceName, String serverName, String principal, Path keyTab, boolean requireSSL,
                             RealmMapping realmMapping) {
-        this(serviceName, serverName, principal, keyTab, requireSSL, realmMapping, Optional.empty());
+        this(serviceName, serverName, principal, keyTab, requireSSL, realmMapping, Optional.empty(), Optional.empty());
     }
 
-    private static Optional<String> ldapPrincipalAttribute(HierarchicalConfiguration<ImmutableNode> configuration) throws ConfigurationException {
-        if (!configuration.containsKey("ldapPrincipalAttribute")) {
+    /**
+     * @return the realm of the service principal, the default realm of the Kerberos configuration when the principal
+     * names none
+     */
+    String realm() {
+        return new KerberosPrincipal(principal).getRealm();
+    }
+
+    private static Optional<String> ldapAttribute(HierarchicalConfiguration<ImmutableNode> configuration, String property) throws ConfigurationException {
+        if (!isPresent(configuration, property)) {
             return Optional.empty();
         }
-        String value = required(configuration, "ldapPrincipalAttribute");
+        String value = required(configuration, property);
         if (!LDAP_ATTRIBUTE.matcher(value).matches()) {
-            throw new ConfigurationException("auth.gssapi.ldapPrincipalAttribute must be an LDAP attribute name");
+            throw new ConfigurationException("auth.gssapi." + property + " must be an LDAP attribute name");
         }
         return Optional.of(value);
+    }
+
+    // Each setting resolves principals its own way: combining them would leave unclear which one applies.
+    private static void requireAtMostOneResolution(HierarchicalConfiguration<ImmutableNode> configuration) throws ConfigurationException {
+        List<String> resolutions = new ArrayList<>();
+        if (!configuration.immutableConfigurationsAt("realmMapping").isEmpty()) {
+            resolutions.add("auth.gssapi.realmMapping");
+        }
+        for (String property : List.of("ldapPrincipalAttribute", "ldapNormalizedPrincipalAttribute")) {
+            if (isPresent(configuration, property)) {
+                resolutions.add("auth.gssapi." + property);
+            }
+        }
+        if (resolutions.size() > 1) {
+            throw new ConfigurationException(String.join(" and ", resolutions) + " cannot be used together");
+        }
+    }
+
+    // An element without a value, holding only attributes or children, is present too: it is rejected as unspecified
+    // rather than silently ignored.
+    private static boolean isPresent(HierarchicalConfiguration<ImmutableNode> configuration, String property) {
+        return !configuration.immutableConfigurationsAt(property).isEmpty();
     }
 
     private static String required(HierarchicalConfiguration<ImmutableNode> configuration, String property) throws ConfigurationException {

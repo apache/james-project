@@ -76,9 +76,14 @@ The `auth.gssapi` properties are:
 | `realmMapping`
 | Optional. Maps Kerberos realms onto mail domains, see <<_identity_mapping>>. Absent, the mail domain is the Kerberos realm.
 
+| `ldapNormalizedPrincipalAttribute`
+| Optional. LDAP attribute holding the Kerberos name of each user without its realm, such as `uid`: principals of the
+realm of `principal` are then resolved through the LDAP users repository instead of the realm mapping, see
+<<_directory_lookup>>.
+
 | `ldapPrincipalAttribute`
-| Optional. LDAP attribute holding the full Kerberos principal of each user: principals are then resolved through the
-LDAP users repository instead of the realm mapping, see <<_directory_lookup>>.
+| Optional. LDAP attribute holding the full Kerberos principal of each user, such as `krbPrincipalName`: principals are
+then resolved through the LDAP users repository instead of the realm mapping, see <<_directory_lookup>>.
 
 |===
 
@@ -133,9 +138,34 @@ James then applies its normal authorization rules to the result.
 
 === Directory Lookup
 
-When the users repository is LDAP, the directory can tell which user a principal belongs to, whatever its name and
-realm. This fits deployments where some principals do not match the mail address of their mailbox, for example
-`martin.dupont@KRB.EXAMPLE.COM` whose mailbox is `martin.dupont@other.example.com`.
+When the users repository is LDAP, the directory can tell which user a principal belongs to. This fits deployments
+where some principals do not match the mail address of their mailbox, for example `martin.dupont@KRB.EXAMPLE.COM` whose
+mailbox is `martin.dupont@other.example.com`.
+
+Most directories hold the Kerberos name of their users without its realm, usually as `uid`:
+
+[source,xml]
+....
+<gssapi>
+    <serviceName>imap</serviceName>
+    <serverName>mail.example.com</serverName>
+    <principal>imap/mail.example.com@KRB.EXAMPLE.COM</principal>
+    <keyTab>/run/secrets/james/imap.keytab</keyTab>
+    <ldapNormalizedPrincipalAttribute>uid</ldapNormalizedPrincipalAttribute>
+</gssapi>
+....
+
+James drops the realm and searches the entry whose `uid` equals the name: `martin.dupont@KRB.EXAMPLE.COM` is looked up
+as `uid=martin.dupont`. A name is only unique within its realm, so only principals of the realm of `principal`, here
+`KRB.EXAMPLE.COM`, are accepted: with a cross-realm trust, `martin.dupont@OTHER.REALM` is rejected rather than logged in
+as the `martin.dupont` of `KRB.EXAMPLE.COM`. Principals of several components, such as
+`martin.dupont/admin@KRB.EXAMPLE.COM`, are rejected as well, as they are other principals than `martin.dupont`.
+The entries the search reaches must therefore be accounts of that realm: when the directory also holds users of other
+realms, restrict the `userBase` or the `filter` of `usersrepository.xml` to the users of the service realm, or use
+`ldapPrincipalAttribute` instead.
+
+Directories that hold the full principal of their users, for example as the `krbPrincipalName` of a Kerberos server
+storing its data in LDAP, can match it as a whole instead. This also serves users of several realms:
 
 [source,xml]
 ....
@@ -148,23 +178,28 @@ realm. This fits deployments where some principals do not match the mail address
 </gssapi>
 ....
 
-James searches the entry whose `krbPrincipalName` equals the full canonical principal, e.g. `alice@EXAMPLE.COM`, and
-authenticates as the James username of that entry. The search reuses the LDAP connection and rules of
-`usersrepository.xml`, like a password login:
+James searches the entry whose `krbPrincipalName` equals the full canonical principal, e.g. `alice@EXAMPLE.COM`. As the
+realm is part of the value, a principal of one realm never matches the entry of a user of the same name in another
+realm.
+
+In both cases James authenticates as the James username of the entry found. The search reuses the LDAP connection and
+rules of `usersrepository.xml`, like a password login:
 
 * the entry has the `userObjectClass`, matches the `filter`, sits under the `userBase` (or the per domain base DN of
 its own username's domain, not the `userListBase`) and passes the group `restriction`;
 * the username is read from `usernameAttribute`, else from `userIdAttribute`.
 
-The principal is matched as a whole, realm included, so a principal of one realm never matches the entry of a user of
-the same name in another realm: `realmMapping` plays no role, and James refuses to start when both are configured.
 Configure the attribute by the name the directory returns for it (`krbPrincipalName`, not an alias), and let the LDAP
-bind account read it: the value it returns is compared exactly. No entry, several entries matching the principal (with
-a case-insensitive attribute, entries holding case variants of it match too), or an entry failing the rules above
-reject the authentication. A directory that cannot be searched completely fails it as a server error. Set the LDAP `connectionTimeout` and `readTimeout` of `usersrepository.xml`, as
-the lookup is part of each GSSAPI authentication.
+bind account read it: the value it returns is compared exactly, as Kerberos names are case sensitive. Since client
+principals are lower case (see <<_identity_mapping>>), so must be the values of the attribute: an entry holding
+`uid: Martin.Dupont` does not match. No entry, several entries matching the value (with a case-insensitive attribute
+such as `uid`, entries holding case variants of it match too), or an entry failing the rules above reject the
+authentication. A directory that cannot be searched completely fails it as a server error. Set the LDAP
+`connectionTimeout` and `readTimeout` of `usersrepository.xml`, as the lookup is part of each GSSAPI authentication.
 
-`ldapPrincipalAttribute` requires the LDAP users repository: James refuses to start otherwise.
+`realmMapping`, `ldapNormalizedPrincipalAttribute` and `ldapPrincipalAttribute` each resolve principals their own way:
+James refuses to start when more than one is configured. Both LDAP attributes require the LDAP users repository: James
+refuses to start otherwise.
 
 == Security
 

@@ -215,6 +215,84 @@ class GssapiAuthorizeCallbackHandlerTest {
     }
 
     @Test
+    void shouldAuthorizeTheUserTheDirectoryHoldsThePrincipalNameFor() throws Exception {
+        AtomicReference<SaslIdentity> identity = new AtomicReference<>();
+        List<String> lookups = new ArrayList<>();
+        GssapiAuthorizeCallbackHandler testee = new GssapiAuthorizeCallbackHandler(authorizing(identity),
+            PrincipalResolver.normalizedDirectory("uid", "KRB.EXAMPLE.COM", (attribute, name) -> {
+                lookups.add(attribute + "=" + name);
+                return Optional.of(Username.of("martin.dupont@anfsi.example.com"));
+            }));
+        AuthorizeCallback callback = new AuthorizeCallback("martin.dupont@KRB.EXAMPLE.COM", "martin.dupont@KRB.EXAMPLE.COM");
+
+        testee.handle(new AuthorizeCallback[] {callback});
+
+        Username expected = Username.of("martin.dupont@anfsi.example.com");
+        assertThat(identity.get()).isEqualTo(new SaslIdentity(expected, expected));
+        assertThat(callback.isAuthorized()).isTrue();
+        // the realm is dropped: only the name is looked up
+        assertThat(lookups).containsExactly("uid=martin.dupont");
+    }
+
+    @Test
+    void shouldRejectAPrincipalOfAnotherRealmThanTheServiceOne() throws Exception {
+        // With a cross-realm trust, alice@OTHER.REALM authenticates as well: she must not log in as the alice of
+        // EXAMPLE.COM, the realm of the service
+        AtomicReference<SaslIdentity> identity = new AtomicReference<>();
+        List<String> lookups = new ArrayList<>();
+        GssapiAuthorizeCallbackHandler testee = new GssapiAuthorizeCallbackHandler(authorizing(identity),
+            PrincipalResolver.normalizedDirectory("uid", "EXAMPLE.COM", (attribute, name) -> {
+                lookups.add(attribute + "=" + name);
+                return Optional.of(Username.of("alice@example.com"));
+            }));
+        AuthorizeCallback callback = new AuthorizeCallback("alice@OTHER.REALM", "alice@OTHER.REALM");
+
+        testee.handle(new AuthorizeCallback[] {callback});
+
+        assertThat(identity.get()).isNull();
+        assertThat(callback.isAuthorized()).isFalse();
+        assertThat(lookups).isEmpty();
+        assertThat(testee.result()).hasValueSatisfying(result -> assertThat(result)
+            .isInstanceOfSatisfying(SaslAuthenticationResult.Failure.class,
+                actual -> assertThat(actual.failure().type()).isEqualTo(SaslFailure.Type.AUTHENTICATION_FAILED)));
+    }
+
+    @Test
+    void shouldRejectAPrincipalOfSeveralComponents() throws Exception {
+        // alice/admin is another principal than alice: it must not log in as the user named alice
+        AtomicReference<SaslIdentity> identity = new AtomicReference<>();
+        List<String> lookups = new ArrayList<>();
+        GssapiAuthorizeCallbackHandler testee = new GssapiAuthorizeCallbackHandler(authorizing(identity),
+            PrincipalResolver.normalizedDirectory("uid", "EXAMPLE.COM", (attribute, name) -> {
+                lookups.add(attribute + "=" + name);
+                return Optional.of(Username.of("alice@example.com"));
+            }));
+        AuthorizeCallback callback = new AuthorizeCallback("alice/admin@EXAMPLE.COM", "alice/admin@EXAMPLE.COM");
+
+        testee.handle(new AuthorizeCallback[] {callback});
+
+        assertThat(identity.get()).isNull();
+        assertThat(callback.isAuthorized()).isFalse();
+        assertThat(lookups).isEmpty();
+        assertThat(testee.result()).hasValueSatisfying(result -> assertThat(result)
+            .isInstanceOfSatisfying(SaslAuthenticationResult.Failure.class,
+                actual -> assertThat(actual.failure().type()).isEqualTo(SaslFailure.Type.AUTHENTICATION_FAILED)));
+    }
+
+    @Test
+    void shouldRejectARequestedPrincipalAuthorizationIdentityOfAnotherRealmThanTheServiceOne() throws Exception {
+        AtomicReference<SaslIdentity> identity = new AtomicReference<>();
+        GssapiAuthorizeCallbackHandler testee = new GssapiAuthorizeCallbackHandler(authorizing(identity),
+            PrincipalResolver.normalizedDirectory("uid", "EXAMPLE.COM", (attribute, name) -> Optional.of(Username.of(name + "@example.com"))));
+        AuthorizeCallback callback = new AuthorizeCallback("alice@EXAMPLE.COM", "bob@OTHER.REALM");
+
+        testee.handle(new AuthorizeCallback[] {callback});
+
+        assertThat(identity.get()).isNull();
+        assertThat(callback.isAuthorized()).isFalse();
+    }
+
+    @Test
     void shouldRejectMalformedAuthorizationIdentity() throws Exception {
         AtomicReference<SaslIdentity> identity = new AtomicReference<>();
         GssapiAuthorizeCallbackHandler testee = new GssapiAuthorizeCallbackHandler(authorizing(identity), RealmMapping.REALM_AS_DOMAIN);

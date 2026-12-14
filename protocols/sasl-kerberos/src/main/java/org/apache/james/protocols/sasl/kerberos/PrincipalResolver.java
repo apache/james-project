@@ -57,6 +57,25 @@ interface PrincipalResolver {
     }
 
     /**
+     * Matches the principal's name, without its realm, on a directory attribute such as uid. A name is only unique
+     * within its realm, so principals of any realm but the service's are refused: alice@OTHER.REALM, trusted across
+     * realms, must not log in as the alice of our realm. Names of several components are refused too: alice/admin is
+     * another principal than alice.
+     */
+    static PrincipalResolver normalizedDirectory(String attribute, String realm, KerberosPrincipalLookup lookup) {
+        return principal -> {
+            if (!principal.realm().equals(realm) || principal.components().indexOf('/') >= 0) {
+                return Optional.empty();
+            }
+            try {
+                return lookup.userHolding(attribute, principal.components());
+            } catch (RuntimeException e) {
+                throw new LookupFailure(e);
+            }
+        };
+    }
+
+    /**
      * @return the James user of this principal, empty when it has none
      * @throws IllegalArgumentException when the principal cannot name a James user
      * @throws LookupFailure when the resolution could not complete

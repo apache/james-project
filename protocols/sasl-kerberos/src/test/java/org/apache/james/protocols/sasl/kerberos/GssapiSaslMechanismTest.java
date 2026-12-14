@@ -314,6 +314,77 @@ class GssapiSaslMechanismTest {
         verify(loginContextFactory, never()).login(any());
     }
 
+    @Test
+    void factoryShouldResolveIdentitiesByTheirNameThroughTheLdapNormalizedPrincipalAttribute() throws Exception {
+        try (SaslExchange exchange = normalizedLdapExchange("alice@EXAMPLE.COM")) {
+            assertThat(exchange.firstStep()).isEqualTo(new SaslStep.Success(IDENTITY, Optional.empty()));
+        }
+    }
+
+    @Test
+    void factoryShouldRefusePrincipalsOfAnotherRealmThanTheServicePrincipalOne() throws Exception {
+        // The service principal is imap/mail.example.com@EXAMPLE.COM: a principal of CORP.EXAMPLE.COM is refused, even
+        // though the directory has a user of that name
+        try (SaslExchange exchange = normalizedLdapExchange("alice@CORP.EXAMPLE.COM")) {
+            assertThat(exchange.firstStep()).isInstanceOfSatisfying(SaslStep.Failure.class,
+                failure -> assertThat(failure.failure().type()).isEqualTo(SaslFailure.Type.AUTHENTICATION_FAILED));
+        }
+    }
+
+    @Test
+    void factoryShouldRejectLdapNormalizedPrincipalAttributeWithoutLookup() throws Exception {
+        Path keyTab = Files.createFile(temporaryDirectory.resolve("imap.keytab"));
+        KerberosLoginContextFactory loginContextFactory = mock(KerberosLoginContextFactory.class);
+        GssapiSaslMechanismFactory testee = new GssapiSaslMechanismFactory(mock(KeyTabPrincipalVerifier.class), loginContextFactory,
+            mock(GssapiSaslServerFactory.class));
+        BaseHierarchicalConfiguration configuration = configuration(keyTab);
+        configuration.addProperty("auth.gssapi.ldapNormalizedPrincipalAttribute", "uid");
+
+        assertThatThrownBy(() -> testee.create(configuration))
+            .isInstanceOf(ConfigurationException.class)
+            .hasMessage("auth.gssapi.ldapNormalizedPrincipalAttribute requires an LDAP users repository");
+        verify(loginContextFactory, never()).login(any());
+    }
+
+    @Test
+    void factoryShouldRejectLdapNormalizedPrincipalAttributeWithALowerCaseServiceRealm() throws Exception {
+        // Client principals of a lower case realm are not canonical: no one could ever authenticate
+        Path keyTab = Files.createFile(temporaryDirectory.resolve("imap.keytab"));
+        KerberosLoginContextFactory loginContextFactory = mock(KerberosLoginContextFactory.class);
+        GssapiSaslMechanismFactory testee = new GssapiSaslMechanismFactory(mock(KeyTabPrincipalVerifier.class), loginContextFactory,
+            mock(GssapiSaslServerFactory.class), Optional.of((attribute, name) -> Optional.of(USERNAME)));
+        BaseHierarchicalConfiguration configuration = configuration(keyTab);
+        configuration.setProperty("auth.gssapi.principal", "imap/mail.example.com@example.com");
+        configuration.addProperty("auth.gssapi.ldapNormalizedPrincipalAttribute", "uid");
+
+        assertThatThrownBy(() -> testee.create(configuration))
+            .isInstanceOf(ConfigurationException.class)
+            .hasMessage("auth.gssapi.ldapNormalizedPrincipalAttribute requires the realm of auth.gssapi.principal to be upper case");
+        verify(loginContextFactory, never()).login(any());
+    }
+
+    private SaslExchange normalizedLdapExchange(String clientPrincipal) throws Exception {
+        Path keyTab = Files.createFile(temporaryDirectory.resolve("imap.keytab"));
+        KerberosLoginContextFactory loginContextFactory = mock(KerberosLoginContextFactory.class);
+        loginContext(loginContextFactory);
+        SaslServer saslServer = mock(SaslServer.class);
+        AtomicReference<CallbackHandler> callbackHandler = new AtomicReference<>();
+        when(saslServer.evaluateResponse(any())).thenAnswer(invocation -> {
+            authorize(callbackHandler.get(), clientPrincipal, clientPrincipal);
+            return null;
+        });
+        when(saslServer.isComplete()).thenReturn(true);
+        when(saslServer.getNegotiatedProperty(Sasl.QOP)).thenReturn("auth");
+        KerberosPrincipalLookup lookup = (attribute, name) -> Optional.of(USERNAME)
+            .filter(user -> attribute.equals("uid") && name.equals("alice"));
+        GssapiSaslMechanismFactory testee = new GssapiSaslMechanismFactory(mock(KeyTabPrincipalVerifier.class), loginContextFactory,
+            capturingFactory(saslServer, callbackHandler), Optional.of(lookup));
+        BaseHierarchicalConfiguration configuration = configuration(keyTab);
+        configuration.addProperty("auth.gssapi.ldapNormalizedPrincipalAttribute", "uid");
+
+        return testee.create(configuration).start(request(Optional.of(INITIAL_TOKEN)), authenticating());
+    }
+
     private TestExchange completedExchange(byte[] output, String qop, SaslAuthenticator authenticator) throws Exception {
         KerberosLoginContextFactory loginContextFactory = mock(KerberosLoginContextFactory.class);
         KerberosLoginContext loginContext = loginContext(loginContextFactory);

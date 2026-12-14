@@ -22,6 +22,8 @@ package org.apache.james.protocols.sasl.kerberos;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 
 import org.apache.kerby.kerberos.kerb.server.SimpleKdcServer;
@@ -36,16 +38,15 @@ public class KerberosTestFixture implements AutoCloseable {
 
     private final Path workDirectory;
     private final SimpleKdcServer kdcServer;
-    private final Path userKeyTab;
+    private final Map<String, Path> userKeyTabs;
     private final String previousKrb5Configuration;
 
     public KerberosTestFixture(Path workDirectory) throws Exception {
         this.workDirectory = workDirectory;
         this.previousKrb5Configuration = System.getProperty(KRB5_CONFIGURATION_RESOURCE);
         this.kdcServer = startKdc(workDirectory);
-        this.userKeyTab = workDirectory.resolve("alice.keytab");
-        kdcServer.createPrincipal(USER_PRINCIPAL);
-        kdcServer.exportPrincipal(USER_PRINCIPAL, userKeyTab.toFile());
+        this.userKeyTabs = new HashMap<>();
+        userKeyTab(USER_PRINCIPAL);
     }
 
     public Service provisionService(String serviceName, String serverName) throws Exception {
@@ -61,7 +62,26 @@ public class KerberosTestFixture implements AutoCloseable {
     }
 
     public GssapiTestClient client(Service service, Optional<String> authorizationId) throws Exception {
-        return new GssapiTestClient(USER_PRINCIPAL, userKeyTab, service.serviceName(), service.serverName(), authorizationId);
+        return new GssapiTestClient(USER_PRINCIPAL, userKeyTab(USER_PRINCIPAL), service.serviceName(), service.serverName(), authorizationId);
+    }
+
+    /**
+     * A client authenticating as the principal of this name in the test realm, created on first use.
+     */
+    public GssapiTestClient client(Service service, String userName) throws Exception {
+        String principal = userName + "@" + REALM;
+        return new GssapiTestClient(principal, userKeyTab(principal), service.serviceName(), service.serverName(), Optional.empty());
+    }
+
+    private synchronized Path userKeyTab(String principal) throws Exception {
+        Path keyTab = userKeyTabs.get(principal);
+        if (keyTab == null) {
+            keyTab = workDirectory.resolve("user-" + principal.replace('/', '_') + ".keytab");
+            kdcServer.createPrincipal(principal);
+            kdcServer.exportPrincipal(principal, keyTab.toFile());
+            userKeyTabs.put(principal, keyTab);
+        }
+        return keyTab;
     }
 
     @Override

@@ -108,7 +108,10 @@ class GssapiSaslConfigurationTest {
     void shouldNotResolveThroughLdapByDefault() throws Exception {
         Path keyTab = Files.createFile(temporaryDirectory.resolve("imap.keytab"));
 
-        assertThat(GssapiSaslConfiguration.from(configuration(keyTab.toString())).ldapPrincipalAttribute()).isEmpty();
+        GssapiSaslConfiguration configuration = GssapiSaslConfiguration.from(configuration(keyTab.toString()));
+
+        assertThat(configuration.ldapPrincipalAttribute()).isEmpty();
+        assertThat(configuration.ldapNormalizedPrincipalAttribute()).isEmpty();
     }
 
     @ParameterizedTest
@@ -155,6 +158,72 @@ class GssapiSaslConfigurationTest {
         assertThatThrownBy(() -> GssapiSaslConfiguration.from(serverConfiguration))
             .isInstanceOf(ConfigurationException.class)
             .hasMessage("auth.gssapi.ldapPrincipalAttribute must be specified");
+    }
+
+    @Test
+    void shouldReadLdapNormalizedPrincipalAttribute() throws Exception {
+        Path keyTab = Files.createFile(temporaryDirectory.resolve("imap.keytab"));
+        BaseHierarchicalConfiguration serverConfiguration = configuration(keyTab.toString());
+        serverConfiguration.addProperty("auth.gssapi.ldapNormalizedPrincipalAttribute", " uid ");
+
+        assertThat(GssapiSaslConfiguration.from(serverConfiguration).ldapNormalizedPrincipalAttribute()).isEqualTo(Optional.of("uid"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"uid)(objectClass=*", "uid;binary", "0.9.2342.19200300.100.1.1", " "})
+    void shouldRejectInvalidLdapNormalizedPrincipalAttribute(String attribute) throws Exception {
+        Path keyTab = Files.createFile(temporaryDirectory.resolve("imap.keytab"));
+        BaseHierarchicalConfiguration serverConfiguration = configuration(keyTab.toString());
+        serverConfiguration.addProperty("auth.gssapi.ldapNormalizedPrincipalAttribute", attribute);
+
+        assertThatThrownBy(() -> GssapiSaslConfiguration.from(serverConfiguration))
+            .isInstanceOf(ConfigurationException.class)
+            .hasMessageStartingWith("auth.gssapi.ldapNormalizedPrincipalAttribute must ");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ldapPrincipalAttribute", "ldapNormalizedPrincipalAttribute"})
+    void shouldRejectALdapAttributeElementWithoutValue(String property) throws Exception {
+        Path keyTab = Files.createFile(temporaryDirectory.resolve("imap.keytab"));
+        BaseHierarchicalConfiguration serverConfiguration = configuration(keyTab.toString());
+        // <ldapNormalizedPrincipalAttribute name="uid"/>: no value, it must not be ignored
+        serverConfiguration.addProperty("auth.gssapi." + property + "[@name]", "uid");
+
+        assertThatThrownBy(() -> GssapiSaslConfiguration.from(serverConfiguration))
+            .isInstanceOf(ConfigurationException.class)
+            .hasMessage("auth.gssapi." + property + " must be specified");
+    }
+
+    @Test
+    void shouldRejectRealmMappingWithLdapNormalizedPrincipalAttribute() throws Exception {
+        Path keyTab = Files.createFile(temporaryDirectory.resolve("imap.keytab"));
+        BaseHierarchicalConfiguration serverConfiguration = configuration(keyTab.toString());
+        serverConfiguration.addProperty("auth.gssapi.ldapNormalizedPrincipalAttribute", "uid");
+        serverConfiguration.addProperty("auth.gssapi.realmMapping.realm(-1)[@name]", "CORP.EXAMPLE.COM");
+        serverConfiguration.addProperty("auth.gssapi.realmMapping.realm[@domain]", "example.com");
+
+        assertThatThrownBy(() -> GssapiSaslConfiguration.from(serverConfiguration))
+            .isInstanceOf(ConfigurationException.class)
+            .hasMessage("auth.gssapi.realmMapping and auth.gssapi.ldapNormalizedPrincipalAttribute cannot be used together");
+    }
+
+    @Test
+    void shouldRejectLdapPrincipalAttributeWithLdapNormalizedPrincipalAttribute() throws Exception {
+        Path keyTab = Files.createFile(temporaryDirectory.resolve("imap.keytab"));
+        BaseHierarchicalConfiguration serverConfiguration = configuration(keyTab.toString());
+        serverConfiguration.addProperty("auth.gssapi.ldapPrincipalAttribute", "krbPrincipalName");
+        serverConfiguration.addProperty("auth.gssapi.ldapNormalizedPrincipalAttribute", "uid");
+
+        assertThatThrownBy(() -> GssapiSaslConfiguration.from(serverConfiguration))
+            .isInstanceOf(ConfigurationException.class)
+            .hasMessage("auth.gssapi.ldapPrincipalAttribute and auth.gssapi.ldapNormalizedPrincipalAttribute cannot be used together");
+    }
+
+    @Test
+    void realmShouldBeTheRealmOfTheServicePrincipal() throws Exception {
+        Path keyTab = Files.createFile(temporaryDirectory.resolve("imap.keytab"));
+
+        assertThat(GssapiSaslConfiguration.from(configuration(keyTab.toString())).realm()).isEqualTo("EXAMPLE.COM");
     }
 
     private BaseHierarchicalConfiguration configuration(String keyTab) {

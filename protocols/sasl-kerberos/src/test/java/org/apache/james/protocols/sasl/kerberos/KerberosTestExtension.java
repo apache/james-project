@@ -128,6 +128,10 @@ public class KerberosTestExtension implements BeforeAllCallback, AfterAllCallbac
         return fixture.client(service(serviceName), authorizationId);
     }
 
+    public GssapiTestClient client(String serviceName, String userName) throws Exception {
+        return fixture.client(service(serviceName), userName);
+    }
+
     private void setProperty(String property, String value) {
         if (!previousProperties.containsKey(property)) {
             previousProperties.put(property, System.getProperty(property));
