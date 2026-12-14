@@ -284,4 +284,30 @@ class OpenSearchMailboxConfigurationTest {
         assertThat(OpenSearchMailboxConfiguration.fromProperties(configuration).textFuzzinessSearchEnable())
             .isFalse();
     }
+
+    @Test
+    void accentFoldingShouldReturnConfiguredValueWhenTrue() {
+        PropertiesConfiguration configuration = new PropertiesConfiguration();
+        configuration.addProperty("opensearch.accent.folding", "true");
+
+        assertThat(OpenSearchMailboxConfiguration.fromProperties(configuration).isAccentFolding())
+            .isTrue();
+    }
+
+    @Test
+    void accentFoldingShouldReturnConfiguredValueWhenFalse() {
+        PropertiesConfiguration configuration = new PropertiesConfiguration();
+        configuration.addProperty("opensearch.accent.folding", "false");
+
+        assertThat(OpenSearchMailboxConfiguration.fromProperties(configuration).isAccentFolding())
+            .isFalse();
+    }
+
+    @Test
+    void accentFoldingShouldReturnFalseByDefault() {
+        PropertiesConfiguration configuration = new PropertiesConfiguration();
+
+        assertThat(OpenSearchMailboxConfiguration.fromProperties(configuration).isAccentFolding())
+            .isFalse();
+    }
 }

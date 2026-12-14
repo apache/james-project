@@ -37,6 +37,7 @@ import java.util.stream.Stream;
 import jakarta.inject.Inject;
 import jakarta.mail.Flags;
 
+import org.apache.commons.lang3.StringUtils;
 import org.apache.james.mailbox.model.SearchQuery;
 import org.apache.james.mailbox.opensearch.OpenSearchMailboxConfiguration;
 import org.apache.james.mailbox.opensearch.json.JsonMessageConstants;
@@ -80,6 +81,7 @@ public class DefaultCriterionConverter implements CriterionConverter {
     protected final Map<Class<?>, BiFunction<String, SearchQuery.HeaderOperator, Query>> headerOperatorConverterMap;
     protected final String textFuzzinessSearchValue;
     protected final boolean useQueryStringQuery;
+    protected final boolean accentFolding;
 
     @Inject
     public DefaultCriterionConverter(OpenSearchMailboxConfiguration openSearchMailboxConfiguration) {
@@ -87,6 +89,7 @@ public class DefaultCriterionConverter implements CriterionConverter {
         this.headerOperatorConverterMap = new HashMap<>();
         this.textFuzzinessSearchValue = evaluateFuzzinessValue(openSearchMailboxConfiguration.textFuzzinessSearchEnable());
         this.useQueryStringQuery = openSearchMailboxConfiguration.isUseQueryStringQuery();
+        this.accentFolding = openSearchMailboxConfiguration.isAccentFolding();
 
         registerCriterionConverters();
         registerHeaderOperatorConverters();
@@ -98,6 +101,7 @@ public class DefaultCriterionConverter implements CriterionConverter {
         this.headerOperatorConverterMap = new HashMap<>();
         this.textFuzzinessSearchValue = evaluateFuzzinessValue(DEFAULT_TEXT_FUZZINESS_SEARCH);
         this.useQueryStringQuery = false;
+        this.accentFolding = false;
 
         registerCriterionConverters();
         registerHeaderOperatorConverters();
@@ -204,7 +208,64 @@ public class DefaultCriterionConverter implements CriterionConverter {
 
     @Override
     public Query convertCriterion(SearchQuery.Criterion criterion) {
-        return criterionConverterMap.get(criterion.getClass()).apply(criterion);
+        Query query = criterionConverterMap.get(criterion.getClass()).apply(criterion);
+        if (!accentFolding) {
+            return query;
+        }
+        return withoutAccents(criterion)
+            .map(strippedCriterion -> eitherOf(query, criterionConverterMap.get(strippedCriterion.getClass()).apply(strippedCriterion)))
+            .orElse(query);
+    }
+
+    /**
+     * The index holds the words both as written and with their accents folded, but the search keeps the accents of the
+     * searched value: the value is also searched with its accents stripped, so that "mélina" finds "Melina".
+     */
+    private Optional<SearchQuery.Criterion> withoutAccents(SearchQuery.Criterion criterion) {
+        if (criterion instanceof SearchQuery.SubjectCriterion subjectCriterion) {
+            return stripAccents(subjectCriterion.getSubject())
+                .map(SearchQuery::subject);
+        }
+        if (criterion instanceof SearchQuery.TextCriterion textCriterion) {
+            return stripAccents(textCriterion.getOperator().getValue())
+                .map(value -> textCriterion(textCriterion.getType(), value));
+        }
+        return Optional.empty();
+    }
+
+    private SearchQuery.Criterion textCriterion(SearchQuery.Scope scope, String value) {
+        return switch (scope) {
+            case BODY -> SearchQuery.bodyContains(value);
+            case FULL -> SearchQuery.mailContains(value);
+            case ATTACHMENTS -> SearchQuery.attachmentContains(value);
+            case ATTACHMENT_FILE_NAME -> SearchQuery.attachmentFileName(value);
+        };
+    }
+
+    private Optional<SearchQuery.HeaderOperator> withoutAccents(SearchQuery.HeaderOperator operator) {
+        if (operator instanceof SearchQuery.AddressOperator addressOperator) {
+            return stripAccents(addressOperator.getAddress())
+                .map(SearchQuery.AddressOperator::new);
+        }
+        if (operator instanceof SearchQuery.ContainsOperator containsOperator) {
+            return stripAccents(containsOperator.getValue())
+                .map(SearchQuery.ContainsOperator::new);
+        }
+        return Optional.empty();
+    }
+
+    private static Optional<String> stripAccents(String value) {
+        return Optional.of(StringUtils.stripAccents(value))
+            .filter(stripped -> !stripped.equals(value));
+    }
+
+    private Query eitherOf(Query query, Query strippedQuery) {
+        return new BoolQuery.Builder()
+            .should(query)
+            .should(strippedQuery)
+            .minimumShouldMatch("1")
+            .build()
+            .toQuery();
     }
 
     protected Query convertAttachmentCriterion(SearchQuery.AttachmentCriterion criterion) {
@@ -651,10 +712,19 @@ public class DefaultCriterionConverter implements CriterionConverter {
     }
 
     protected Query convertHeader(SearchQuery.HeaderCriterion headerCriterion) {
-        return headerOperatorConverterMap.get(headerCriterion.getOperator().getClass())
-            .apply(
-                headerCriterion.getHeaderName().toLowerCase(Locale.US),
-                headerCriterion.getOperator());
+        String headerName = headerCriterion.getHeaderName().toLowerCase(Locale.US);
+        Query query = convertHeaderOperator(headerName, headerCriterion.getOperator());
+        if (!accentFolding) {
+            return query;
+        }
+        return withoutAccents(headerCriterion.getOperator())
+            .map(strippedOperator -> eitherOf(query, convertHeaderOperator(headerName, strippedOperator)))
+            .orElse(query);
+    }
+
+    private Query convertHeaderOperator(String headerName, SearchQuery.HeaderOperator operator) {
+        return headerOperatorConverterMap.get(operator.getClass())
+            .apply(headerName, operator);
     }
 
     protected Query convertSubject(SearchQuery.SubjectCriterion headerCriterion) {

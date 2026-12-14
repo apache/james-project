@@ -30,9 +30,12 @@ import jakarta.inject.Inject;
 import org.opensearch.client.opensearch._types.OpenSearchException;
 import org.opensearch.client.opensearch._types.WaitForActiveShards;
 import org.opensearch.client.opensearch._types.analysis.Analyzer;
+import org.opensearch.client.opensearch._types.analysis.AsciiFoldingTokenFilter;
 import org.opensearch.client.opensearch._types.analysis.CustomAnalyzer;
 import org.opensearch.client.opensearch._types.analysis.CustomNormalizer;
 import org.opensearch.client.opensearch._types.analysis.Normalizer;
+import org.opensearch.client.opensearch._types.analysis.TokenFilter;
+import org.opensearch.client.opensearch._types.analysis.TokenFilterDefinition;
 import org.opensearch.client.opensearch._types.analysis.Tokenizer;
 import org.opensearch.client.opensearch._types.mapping.TypeMapping;
 import org.opensearch.client.opensearch.indices.CreateIndexRequest;
@@ -271,6 +274,11 @@ public class IndexCreationFactory {
                         .custom(generateNormalizer())
                         .build())
                     .analyzer(generateAnalyzers())
+                    .filter(ASCII_FOLDING_PRESERVE_ORIGINAL, new TokenFilter.Builder()
+                        .definition(new TokenFilterDefinition(new AsciiFoldingTokenFilter.Builder()
+                            .preserveOriginal(true)
+                            .build()))
+                        .build())
                     .tokenizer(generateTokenizers())
                     .build())
                 .build();
@@ -288,6 +296,19 @@ public class IndexCreationFactory {
                     new CustomAnalyzer.Builder()
                         .tokenizer("uax_url_email")
                         .filter("lowercase", "stop")
+                        .build())
+                    .build(),
+                // Folding comes after stop, otherwise "thé" would be folded into the "the" stop word and dropped
+                KEEP_MAIL_AND_URL_FOLDING, new Analyzer.Builder().custom(
+                    new CustomAnalyzer.Builder()
+                        .tokenizer("uax_url_email")
+                        .filter("lowercase", "stop", ASCII_FOLDING_PRESERVE_ORIGINAL)
+                        .build())
+                    .build(),
+                STANDARD_FOLDING, new Analyzer.Builder().custom(
+                    new CustomAnalyzer.Builder()
+                        .tokenizer("standard")
+                        .filter("lowercase", ASCII_FOLDING_PRESERVE_ORIGINAL)
                         .build())
                     .build()
             );
@@ -321,6 +342,9 @@ public class IndexCreationFactory {
 
     public static final String CASE_INSENSITIVE = "case_insensitive";
     public static final String KEEP_MAIL_AND_URL = "keep_mail_and_url";
+    public static final String KEEP_MAIL_AND_URL_FOLDING = "keep_mail_and_url_folding";
+    public static final String STANDARD_FOLDING = "standard_folding";
+    public static final String ASCII_FOLDING_PRESERVE_ORIGINAL = "asciifolding_preserve_original";
     public static final String BOOLEAN = "boolean";
     public static final String TYPE = "type";
     public static final String LONG = "long";
