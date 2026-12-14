@@ -148,6 +148,7 @@ By default, all messages are reported.
 - `classifiedAsSpam` (optional): Boolean, true to only include messages tagged as Spam by Rspamd, false for only
 messages tagged as ham by Rspamd. If omitted all messages are included.
 - `rspamdTimeout` (optional): duration, Default is 15 seconds. Provide configuration timeout when HTTP request to rspamd for learning. 
+- `user` (optional): only the messages of this user are reported. By default, the messages of all users are reported.
 Will return the task id. E.g:
 ```
 {
@@ -198,6 +199,7 @@ This endpoint has the following param:
 - `classifiedAsSpam` (optional): Boolean, true to only include messages tagged as Spam by Rspamd, false for only
 messages tagged as ham by Rspamd. If omitted all messages are included.
 - `rspamdTimeout` (optional): duration, Default is 15 seconds. Provide configuration timeout when HTTP request to rspamd for learning.
+- `user` (optional): only the messages of this user are reported. By default, the messages of all users are reported.
 Will return the task id. E.g:
 ```
 {

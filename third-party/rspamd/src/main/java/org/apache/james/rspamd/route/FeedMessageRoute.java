@@ -27,6 +27,7 @@ import java.util.function.Predicate;
 
 import jakarta.inject.Inject;
 
+import org.apache.james.core.Username;
 import org.apache.james.mailbox.MailboxManager;
 import org.apache.james.mailbox.MessageIdManager;
 import org.apache.james.mailbox.store.MailboxSessionMapperFactory;
@@ -38,6 +39,7 @@ import org.apache.james.rspamd.task.RunningOptions;
 import org.apache.james.task.Task;
 import org.apache.james.task.TaskManager;
 import org.apache.james.user.api.UsersRepository;
+import org.apache.james.user.api.UsersRepositoryException;
 import org.apache.james.util.DurationParser;
 import org.apache.james.webadmin.Routes;
 import org.apache.james.webadmin.tasks.TaskFromRequest;
@@ -107,7 +109,24 @@ public class FeedMessageRoute implements Routes {
         double samplingProbability = getSamplingProbability(request).orElse(RunningOptions.DEFAULT_SAMPLING_PROBABILITY);
         Optional<Boolean> classifiedAsSpam = getClassifiedAsSpam(request);
         Duration rspamdTimeout = ParametersExtractor.extractDuration(request, "rspamdTimeout").orElse(RunningOptions.DEFAULT_RSPAMD_TIMEOUT);
-        return new RunningOptions(periodInSecond, messagesPerSecond, samplingProbability, classifiedAsSpam, rspamdTimeout);
+        Optional<Username> user = getUser(request);
+        return new RunningOptions(periodInSecond, messagesPerSecond, samplingProbability, classifiedAsSpam, rspamdTimeout, user);
+    }
+
+    private Optional<Username> getUser(Request req) {
+        return Optional.ofNullable(req.queryParams("user"))
+            .filter(Predicate.not(String::isEmpty))
+            .map(Username::of)
+            .map(this::checkUserExists);
+    }
+
+    private Username checkUserExists(Username username) {
+        try {
+            Preconditions.checkArgument(usersRepository.contains(username), "'user' must be an existing user");
+            return username;
+        } catch (UsersRepositoryException e) {
+            throw new RuntimeException(e);
+        }
     }
 
     private Optional<Long> getPeriod(Request req) {

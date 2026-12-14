@@ -29,6 +29,7 @@ import java.time.Instant;
 import java.util.Optional;
 
 import org.apache.james.JsonSerializationVerifier;
+import org.apache.james.core.Username;
 import org.apache.james.json.JsonGenericSerializer;
 import org.apache.james.util.ClassLoaderUtils;
 import org.junit.jupiter.api.Test;
@@ -44,6 +45,25 @@ class FeedSpamToRspamdTaskAdditionalInformationDTOTest {
                 1,
                 RunningOptions.DEFAULT))
             .json(ClassLoaderUtils.getSystemResourceAsString("json/feedSpamEmptyPeriod.additionalInformation.json"))
+            .verify();
+    }
+
+    @Test
+    void shouldMatchJsonSerializationContractWhenUser() throws Exception {
+        JsonSerializationVerifier.dtoModule(FeedSpamToRspamdTaskAdditionalInformationDTO.SERIALIZATION_MODULE)
+            .bean(new FeedSpamToRspamdTask.AdditionalInformation(
+                Instant.parse("2007-12-03T10:15:30.00Z"),
+                4,
+                2,
+                1,
+                new RunningOptions(
+                    Optional.empty(),
+                    RunningOptions.DEFAULT_MESSAGES_PER_SECOND,
+                    RunningOptions.DEFAULT_SAMPLING_PROBABILITY,
+                    RunningOptions.ALL_MESSAGES,
+                    RunningOptions.DEFAULT_RSPAMD_TIMEOUT,
+                    Optional.of(Username.of("bob@domain.tld")))))
+            .json(ClassLoaderUtils.getSystemResourceAsString("json/feedSpamUser.additionalInformation.json"))
             .verify();
     }
 

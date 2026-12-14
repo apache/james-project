@@ -22,6 +22,7 @@ package org.apache.james.rspamd.task;
 import java.time.Clock;
 import java.util.Optional;
 
+import org.apache.james.core.Username;
 import org.apache.james.json.DTOModule;
 import org.apache.james.mailbox.MailboxManager;
 import org.apache.james.mailbox.MessageIdManager;
@@ -52,7 +53,9 @@ public class FeedHamToRspamdTaskDTO implements TaskDTO {
                 new RunningOptions(Optional.ofNullable(dto.getPeriodInSecond()),
                     dto.getMessagesPerSecond(),
                     dto.getSamplingProbability(),
-                    dto.getClassifiedAsSpam()),
+                    dto.getClassifiedAsSpam(),
+                    RunningOptions.DEFAULT_RSPAMD_TIMEOUT,
+                    dto.getUser().map(Username::of)),
                 clock,
                 rspamdConfiguration))
             .toDTOConverter((domain, type) -> new FeedHamToRspamdTaskDTO(type,
@@ -60,7 +63,8 @@ public class FeedHamToRspamdTaskDTO implements TaskDTO {
                 domain.getRunningOptions().getMessagesPerSecond(),
                 (int) domain.getRunningOptions().getRspamdTimeout().toSeconds(),
                 domain.getRunningOptions().getSamplingProbability(),
-                domain.getRunningOptions().getClassifiedAsSpam()))
+                domain.getRunningOptions().getClassifiedAsSpam(),
+                domain.getRunningOptions().getUser()))
             .typeName(FeedHamToRspamdTask.TASK_TYPE.asString())
             .withFactory(TaskDTOModule::new);
     }
@@ -71,6 +75,7 @@ public class FeedHamToRspamdTaskDTO implements TaskDTO {
     private final int messagesPerSecond;
     private final double samplingProbability;
     private final Optional<Boolean> classifiedAsSpam;
+    private final Optional<String> user;
 
     private final int rspamdTimeoutInSeconds;
 
@@ -79,12 +84,14 @@ public class FeedHamToRspamdTaskDTO implements TaskDTO {
                                   @JsonProperty("messagesPerSecond") int messagesPerSecond,
                                   @JsonProperty("rspamdTimeoutInSeconds") int rspamdTimeoutInSeconds,
                                   @JsonProperty("samplingProbability") double samplingProbability,
-                                  @JsonProperty("classifiedAsSpam") Optional<Boolean> classifiedAsSpam) {
+                                  @JsonProperty("classifiedAsSpam") Optional<Boolean> classifiedAsSpam,
+                                  @JsonProperty("user") Optional<String> user) {
         this.type = type;
         this.periodInSecond = periodInSecond;
         this.messagesPerSecond = messagesPerSecond;
         this.samplingProbability = samplingProbability;
         this.classifiedAsSpam = classifiedAsSpam;
+        this.user = Optional.ofNullable(user).flatMap(any -> any);
         this.rspamdTimeoutInSeconds = rspamdTimeoutInSeconds;
     }
 
@@ -111,5 +118,9 @@ public class FeedHamToRspamdTaskDTO implements TaskDTO {
 
     public int getRspamdTimeoutInSeconds() {
         return rspamdTimeoutInSeconds;
+    }
+
+    public Optional<String> getUser() {
+        return user;
     }
 }
