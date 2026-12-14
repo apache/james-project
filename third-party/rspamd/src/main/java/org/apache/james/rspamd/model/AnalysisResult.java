@@ -40,10 +40,12 @@ public class AnalysisResult {
         private float requiredScore;
         private Optional<String> desiredRewriteSubject;
         private Optional<String> virusNote;
+        private Optional<String> spamdResult;
 
         public Builder() {
             desiredRewriteSubject = Optional.empty();
             virusNote = Optional.empty();
+            spamdResult = Optional.empty();
         }
 
         public Builder action(Action action) {
@@ -80,10 +82,15 @@ public class AnalysisResult {
             return this;
         }
 
+        public Builder spamdResult(String value) {
+            this.spamdResult = Optional.of(value);
+            return this;
+        }
+
         public AnalysisResult build() {
             Preconditions.checkNotNull(action);
 
-            return new AnalysisResult(action, score, requiredScore, desiredRewriteSubject, virusNote);
+            return new AnalysisResult(action, score, requiredScore, desiredRewriteSubject, virusNote, spamdResult);
         }
     }
 
@@ -104,6 +111,10 @@ public class AnalysisResult {
         public String getDescription() {
             return description;
         }
+
+        public boolean isSpam() {
+            return this == REJECT || this == ADD_HEADER || this == REWRITE_SUBJECT;
+        }
     }
 
     private final Action action;
@@ -111,13 +122,20 @@ public class AnalysisResult {
     private final float requiredScore;
     private final Optional<String> desiredRewriteSubject;
     private final Optional<String> virusNote;
+    private final Optional<String> spamdResult;
 
     public AnalysisResult(Action action, float score, float requiredScore, Optional<String> desiredRewriteSubject, Optional<String> virusNote) {
+        this(action, score, requiredScore, desiredRewriteSubject, virusNote, Optional.empty());
+    }
+
+    public AnalysisResult(Action action, float score, float requiredScore, Optional<String> desiredRewriteSubject, Optional<String> virusNote,
+                          Optional<String> spamdResult) {
         this.action = action;
         this.score = score;
         this.requiredScore = requiredScore;
         this.desiredRewriteSubject = desiredRewriteSubject;
         this.virusNote = virusNote;
+        this.spamdResult = spamdResult;
     }
 
     public Action getAction() {
@@ -140,6 +158,13 @@ public class AnalysisResult {
         return virusNote;
     }
 
+    /**
+     * The value of the X-Spamd-Result header recommended by Rspamd: its verdict and the symbols that matched.
+     */
+    public Optional<String> getSpamdResult() {
+        return spamdResult;
+    }
+
     @Override
     public final boolean equals(Object o) {
         if (o instanceof AnalysisResult) {
@@ -149,14 +174,15 @@ public class AnalysisResult {
                 && Objects.equals(this.requiredScore, that.requiredScore)
                 && Objects.equals(this.action, that.action)
                 && Objects.equals(this.desiredRewriteSubject, that.desiredRewriteSubject)
-                && Objects.equals(this.virusNote, that.virusNote);
+                && Objects.equals(this.virusNote, that.virusNote)
+                && Objects.equals(this.spamdResult, that.spamdResult);
         }
         return false;
     }
 
     @Override
     public final int hashCode() {
-        return Objects.hash(action, score, requiredScore, desiredRewriteSubject, virusNote);
+        return Objects.hash(action, score, requiredScore, desiredRewriteSubject, virusNote, spamdResult);
     }
 
     @Override
@@ -167,6 +193,7 @@ public class AnalysisResult {
             .add("requiredScore", requiredScore)
             .add("desiredRewriteSubject", desiredRewriteSubject)
             .add("virusNote", virusNote)
+            .add("spamdResult", spamdResult)
             .toString();
     }
 }

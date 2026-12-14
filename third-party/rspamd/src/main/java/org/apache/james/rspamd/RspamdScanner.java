@@ -29,6 +29,7 @@ import java.util.stream.Stream;
 import jakarta.inject.Inject;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
+import jakarta.mail.internet.MimeUtility;
 
 import org.apache.commons.lang3.tuple.Pair;
 import org.apache.james.core.MailAddress;
@@ -36,6 +37,7 @@ import org.apache.james.lifecycle.api.LifecycleUtil;
 import org.apache.james.rspamd.client.RspamdClientConfiguration;
 import org.apache.james.rspamd.client.RspamdHttpClient;
 import org.apache.james.rspamd.model.AnalysisResult;
+import org.apache.james.rspamd.model.AnalysisResultDeserializer;
 import org.apache.james.util.AuditTrail;
 import org.apache.james.util.ReactorUtils;
 import org.apache.mailet.Attribute;
@@ -67,6 +69,7 @@ public class RspamdScanner extends GenericMailet {
     private final RspamdClientConfiguration configuration;
     private RspamdHttpClient rspamdHttpClient;
     private boolean rewriteSubject;
+    private boolean addSpamdResultHeader;
     private boolean perUserBayes;
     private Optional<String> virusProcessor;
     private Optional<String> rejectSpamProcessor;
@@ -81,6 +84,7 @@ public class RspamdScanner extends GenericMailet {
     @Override
     public void init() {
         rewriteSubject = getInitParameter("rewriteSubject", false);
+        addSpamdResultHeader = getInitParameter("addSpamdResultHeader", true);
         virusProcessor = getInitParameterAsOptional("virusProcessor");
         rejectSpamProcessor = getInitParameterAsOptional("rejectSpamProcessor");
 
@@ -96,6 +100,10 @@ public class RspamdScanner extends GenericMailet {
 
     @Override
     public void service(Mail mail) throws MessagingException {
+        if (addSpamdResultHeader) {
+            // Only the verdict of this scan: a sender must not make a forged one read as Rspamd's
+            mail.getMessage().removeHeader(AnalysisResultDeserializer.SPAMD_RESULT_HEADER);
+        }
         if (perUserBayes) {
             scanPerUser(mail);
         } else {
@@ -192,6 +200,13 @@ public class RspamdScanner extends GenericMailet {
                 .name(attribute.getName().asString())
                 .value((String) attribute.getValue().value())
                 .build(), recipient);
+        }
+        if (addSpamdResultHeader) {
+            rspamdResult.getSpamdResult()
+                .ifPresent(spamdResult -> mail.addSpecificHeaderForRecipient(PerRecipientHeaders.Header.builder()
+                    .name(AnalysisResultDeserializer.SPAMD_RESULT_HEADER)
+                    .value(MimeUtility.fold(AnalysisResultDeserializer.SPAMD_RESULT_HEADER.length() + 2, spamdResult))
+                    .build(), recipient));
         }
     }
 
