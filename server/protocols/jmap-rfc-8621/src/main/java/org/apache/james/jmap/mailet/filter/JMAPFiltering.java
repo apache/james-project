@@ -52,6 +52,9 @@ import reactor.core.publisher.Mono;
  * Example:
  *
  *  &lt;mailet match="RecipientIsLocal" class="org.apache.james.jmap.mailet.filter.JMAPFiltering"/&gt;
+ *
+ * The <b>forwardAutoSubmittedEmails</b> option (default to false) can be used to prevent forwarding bounces as such a scenario
+ * can lead to an infinite loop if the forward recipient bounces the email. Such emails are kept locally.
  */
 public class JMAPFiltering extends GenericMailet {
     static final ProcessingState RRT_ERROR = new ProcessingState("rrt-error");
@@ -60,6 +63,7 @@ public class JMAPFiltering extends GenericMailet {
     private final FilteringManagement filteringManagement;
     private final UsersRepository usersRepository;
     private final ActionApplier.Factory actionApplierFactory;
+    private boolean forwardAutoSubmittedEmails = false;
 
     @Inject
     public JMAPFiltering(FilteringManagement filteringManagement,
@@ -68,6 +72,11 @@ public class JMAPFiltering extends GenericMailet {
         this.filteringManagement = filteringManagement;
         this.usersRepository = usersRepository;
         this.actionApplierFactory = actionApplierFactory;
+    }
+
+    @Override
+    public void init() {
+        forwardAutoSubmittedEmails = getBooleanParameter(getInitParameter("forwardAutoSubmittedEmails"), false);
     }
 
     @Override
@@ -85,7 +94,7 @@ public class JMAPFiltering extends GenericMailet {
                 Stream<Rule> matchingRules = ruleMatcher.findApplicableRules(mail);
 
                 actionApplierFactory.forMail(mail)
-                    .forRecipient(getMailetContext(), recipient, username)
+                    .forRecipient(getMailetContext(), recipient, username, forwardAutoSubmittedEmails)
                     .apply(matchingRules.map(Rule::getAction));
             });
     }
