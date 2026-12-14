@@ -21,6 +21,7 @@ package org.apache.james.jmap.mailet.filter;
 
 import static org.apache.james.jmap.mailet.filter.JMAPFiltering.RRT_ERROR;
 
+import java.util.Arrays;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -84,7 +85,13 @@ public class ActionApplier {
             }
 
             public ActionApplier forRecipient(MailetContext mailetContext, MailAddress mailAddress, Username username) {
-                return new ActionApplier(mailboxManager, mailboxIdFactory, mailetContext, mail, mailAddress, username);
+                return forRecipient(mailetContext, mailAddress, username, false);
+            }
+
+            public ActionApplier forRecipient(MailetContext mailetContext, MailAddress mailAddress, Username username,
+                                              boolean forwardAutoSubmittedEmails) {
+                return new ActionApplier(mailboxManager, mailboxIdFactory, mailetContext, mail, mailAddress, username,
+                    forwardAutoSubmittedEmails);
             }
         }
     }
@@ -95,6 +102,7 @@ public class ActionApplier {
     private final Mail mail;
     private final MailAddress mailAddress;
     private final Username username;
+    private final boolean forwardAutoSubmittedEmails;
 
     @VisibleForTesting
     public static Factory factory(MailboxManager mailboxManager, MailboxId.Factory mailboxIdFactory) {
@@ -102,13 +110,14 @@ public class ActionApplier {
     }
 
     private ActionApplier(MailboxManager mailboxManager, MailboxId.Factory mailboxIdFactory, MailetContext mailetContext,
-                          Mail mail, MailAddress mailAddress, Username username) {
+                          Mail mail, MailAddress mailAddress, Username username, boolean forwardAutoSubmittedEmails) {
         this.mailboxManager = mailboxManager;
         this.mailboxIdFactory = mailboxIdFactory;
         this.mailetContext = mailetContext;
         this.mail = mail;
         this.mailAddress = mailAddress;
         this.username = username;
+        this.forwardAutoSubmittedEmails = forwardAutoSubmittedEmails;
     }
 
     public void apply(Stream<Rule.Action> actions) {
@@ -144,6 +153,10 @@ public class ActionApplier {
                     // Forward is already processed. Do not do it again.
                     return;
                 }
+                if (!forwardAutoSubmittedEmails && isAutoSubmitted()) {
+                    // Like RRT forwards: do not forward bounces and auto-replies, keep them locally.
+                    return;
+                }
 
                 Set<MailAddress> newRecipients = getNewRecipients(forward, recordedRecipients);
                 Set<MailAddress> forwardRecipients = Sets.difference(newRecipients, ImmutableSet.of(mailAddress));
@@ -162,6 +175,13 @@ public class ActionApplier {
             }));
     }
 
+
+    private boolean isAutoSubmitted() throws MessagingException {
+        return Optional.ofNullable(mail.getMessage().getHeader("Auto-Submitted"))
+            .stream()
+            .flatMap(Arrays::stream)
+            .anyMatch(value -> value.startsWith("auto-replied"));
+    }
 
     private Set<MailAddress> getNewRecipients(Rule.Action.Forward forward, LoopPrevention.RecordedRecipients recordedRecipients) {
         ImmutableSet.Builder<MailAddress> newRecipientsBuilder = ImmutableSet.<MailAddress>builder()
