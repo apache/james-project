@@ -37,6 +37,10 @@ include::partial$ICALToJsonAttribute.adoc[]
 
 include::partial$ICSSanitizer.adoc[]
 
+ifndef::no-jmap[]
+include::partial$JMAPFiltering.adoc[]
+endif::[]
+
 include::partial$LocalDelivery.adoc[]
 
 include::partial$LogMessage.adoc[]

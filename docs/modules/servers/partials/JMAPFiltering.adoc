@@ -1,0 +1,15 @@
+=== JMAPFiltering
+
+Mailet applying the filtering rules that users define through JMAP (`Filter/set`) to incoming emails.
+
+Configuring this mailet in the 'transport' processor is mandatory when running a JMAP server.
+
+Example:
+
+....
+ <mailet match="RecipientIsLocal" class="org.apache.james.jmap.mailet.filter.JMAPFiltering"/>
+....
+
+The *forwardAutoSubmittedEmails* option (default to false) can be used to prevent forwarding bounces as such a scenario
+can lead to an infinite loop if the forward recipient bounces the email. Emails with an `Auto-Submitted: auto-replied`
+header are then kept locally and not forwarded.
