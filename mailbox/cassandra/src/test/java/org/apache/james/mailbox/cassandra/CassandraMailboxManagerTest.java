@@ -30,7 +30,10 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
 
 import jakarta.mail.Flags;
@@ -46,7 +49,10 @@ import org.apache.james.blob.api.BlobStoreDAO;
 import org.apache.james.blob.api.PlainBlobId;
 import org.apache.james.blob.cassandra.BlobTables;
 import org.apache.james.core.Username;
+import org.apache.james.events.Event;
 import org.apache.james.events.EventBus;
+import org.apache.james.events.EventListener;
+import org.apache.james.events.Group;
 import org.apache.james.eventsourcing.eventstore.JsonEventSerializer;
 import org.apache.james.eventsourcing.eventstore.cassandra.CassandraEventStore;
 import org.apache.james.eventsourcing.eventstore.cassandra.EventStoreDao;
@@ -74,6 +80,8 @@ import org.apache.james.mailbox.cassandra.mail.CassandraUserMailboxRightsDAO;
 import org.apache.james.mailbox.cassandra.mail.MailboxAggregateModule;
 import org.apache.james.mailbox.cassandra.mail.ThreadTablePartitionKey;
 import org.apache.james.mailbox.cassandra.mail.eventsourcing.acl.ACLModule;
+import org.apache.james.mailbox.events.MailboxEvents.Expunged;
+import org.apache.james.mailbox.events.MailboxEvents.MessageContentDeletionEvent;
 import org.apache.james.mailbox.model.AttachmentId;
 import org.apache.james.mailbox.model.FetchGroup;
 import org.apache.james.mailbox.model.MailboxACL;
@@ -81,6 +89,7 @@ import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.mailbox.model.MessageAttachmentMetadata;
 import org.apache.james.mailbox.model.MessageId;
+import org.apache.james.mailbox.model.MessageMetaData;
 import org.apache.james.mailbox.model.MessageRange;
 import org.apache.james.mailbox.model.MessageResult;
 import org.apache.james.mailbox.model.ThreadId;
@@ -88,6 +97,7 @@ import org.apache.james.mailbox.store.BatchSizes;
 import org.apache.james.mailbox.store.MailboxManagerConfiguration;
 import org.apache.james.mailbox.store.PreDeletionHooks;
 import org.apache.james.mailbox.store.StoreSubscriptionManager;
+import org.apache.james.mailbox.store.event.EventFactory;
 import org.apache.james.mailbox.store.mail.MessageMapper;
 import org.apache.james.mailbox.store.mail.model.MimeMessageId;
 import org.apache.james.mailbox.store.mail.model.Subject;
@@ -102,9 +112,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.reactivestreams.Publisher;
 
 import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -129,6 +141,10 @@ public class CassandraMailboxManagerTest extends MailboxManagerTest<CassandraMai
     @Override
     protected EventBus retrieveEventBus(CassandraMailboxManager mailboxManager) {
         return mailboxManager.getEventBus();
+    }
+
+    public static class ContentDeletionRecorderGroup extends Group {
+
     }
 
     @Nested
@@ -204,6 +220,154 @@ public class CassandraMailboxManagerTest extends MailboxManagerTest<CassandraMai
 
             assertThat(cassandraCluster.getConf().execute(selectFrom(BlobTables.DefaultBucketBlobTable.TABLE_NAME).all().build()))
                 .isEmpty();
+        }
+
+        @Test
+        void contentDeletionShouldBeSeenWithoutReferenceWhenTheLastExpungeIsHandledAfterAnEarlierOne(CassandraCluster cassandraCluster) throws Exception {
+            AppendResult appendResult = inboxManager.appendMessage(MessageManager.AppendCommand.builder()
+                .build("Subject: test\r\n\r\nbody".getBytes(StandardCharsets.UTF_8)), session);
+            mailboxManager.copyMessages(MessageRange.all(), inboxId, otherBoxManager.getId(), session);
+            MessageResult otherCopy = onlyMessage(otherBoxManager);
+            CassandraMessageId messageId = (CassandraMessageId) appendResult.getId().getMessageId();
+
+            Queue<Boolean> referencedWhenHandled = recordContentDeletions(cassandraCluster, messageId, otherCopy);
+
+            inboxManager.delete(ImmutableList.of(appendResult.getId().getUid()), session);
+            handleExpungeOfOtherCopy(otherCopy);
+
+            SoftAssertions.assertSoftly(softly -> {
+                softly.assertThat(referencedWhenHandled).contains(false);
+                softly.assertThat(messageDAO(cassandraCluster).retrieveMessage(messageId, MessageMapper.FetchType.METADATA).blockOptional())
+                    .isEmpty();
+            });
+        }
+
+        @Test
+        void contentDeletionShouldBeSeenWithoutReferenceWhenTheLastExpungeIsHandledAfterAMailboxDeletion(CassandraCluster cassandraCluster) throws Exception {
+            AppendResult appendResult = inboxManager.appendMessage(MessageManager.AppendCommand.builder()
+                .build("Subject: test\r\n\r\nbody".getBytes(StandardCharsets.UTF_8)), session);
+            mailboxManager.copyMessages(MessageRange.all(), inboxId, otherBoxManager.getId(), session);
+            MessageResult otherCopy = onlyMessage(otherBoxManager);
+            CassandraMessageId messageId = (CassandraMessageId) appendResult.getId().getMessageId();
+
+            Queue<Boolean> referencedWhenHandled = recordContentDeletions(cassandraCluster, messageId, otherCopy);
+
+            mailboxManager.deleteMailbox(inbox, session);
+            handleExpungeOfOtherCopy(otherCopy);
+
+            SoftAssertions.assertSoftly(softly -> {
+                softly.assertThat(referencedWhenHandled).contains(false);
+                softly.assertThat(messageDAO(cassandraCluster).retrieveMessage(messageId, MessageMapper.FetchType.METADATA).blockOptional())
+                    .isEmpty();
+            });
+        }
+
+        @Test
+        void deleteMailboxShouldDeleteTheMessageWhenItsLastCopyIsExpungedMeanwhile(CassandraCluster cassandraCluster) throws Exception {
+            AppendResult appendResult = inboxManager.appendMessage(MessageManager.AppendCommand.builder()
+                .build("Subject: test\r\n\r\nbody".getBytes(StandardCharsets.UTF_8)), session);
+            mailboxManager.copyMessages(MessageRange.all(), inboxId, otherBoxManager.getId(), session);
+            MessageResult otherCopy = onlyMessage(otherBoxManager);
+            CassandraMessageId messageId = (CassandraMessageId) appendResult.getId().getMessageId();
+
+            // The other copy is expunged, and its expunge handled, while the mailbox deletion is handled
+            CassandraId otherMailboxId = (CassandraId) otherBoxManager.getId();
+            CassandraMessageIdToImapUidDAO imapUidDAO = imapUidDAO(cassandraCluster);
+            CassandraMessageIdDAO messageIdDAO = messageIdDAO(cassandraCluster);
+            AtomicBoolean otherCopyExpunged = new AtomicBoolean(false);
+            mailboxManager.getEventBus().register(new EventListener.ReactiveGroupEventListener() {
+                @Override
+                public Group getDefaultGroup() {
+                    return new ContentDeletionRecorderGroup();
+                }
+
+                @Override
+                public boolean isHandling(Event event) {
+                    return event instanceof MessageContentDeletionEvent;
+                }
+
+                @Override
+                public Publisher<Void> reactiveEvent(Event event) {
+                    return Mono.defer(() -> {
+                        if (otherCopyExpunged.getAndSet(true)) {
+                            return Mono.empty();
+                        }
+                        return imapUidDAO.delete(messageId, otherMailboxId)
+                            .then(messageIdDAO.delete(otherMailboxId, otherCopy.getUid()))
+                            .then(Mono.defer(() -> Mono.from(mailboxManager.getEventBus().dispatch(expungedOf(otherCopy), ImmutableSet.of()))));
+                    });
+                }
+            });
+
+            mailboxManager.deleteMailbox(inbox, session);
+
+            assertThat(messageDAO(cassandraCluster).retrieveMessage(messageId, MessageMapper.FetchType.METADATA).blockOptional())
+                .isEmpty();
+        }
+
+        private MessageResult onlyMessage(MessageManager messageManager) throws Exception {
+            return Iterators.toStream(messageManager.getMessages(MessageRange.all(), FetchGroup.MINIMAL, session))
+                .collect(ImmutableList.toImmutableList())
+                .getFirst();
+        }
+
+        /**
+         * Records, for each content deletion event of the message, whether it was still referenced when the event got handled,
+         * as the deleted message vault checks it.
+         *
+         * While the first event gets handled, the other copy is removed from its mailbox without handling its expunge yet:
+         * {@link #handleExpungeOfOtherCopy(MessageResult)} handles it afterwards, like a deletion handled after an earlier one
+         * by another node.
+         */
+        private Queue<Boolean> recordContentDeletions(CassandraCluster cassandraCluster, CassandraMessageId messageId, MessageResult otherCopy) {
+            Queue<Boolean> referencedWhenHandled = new ConcurrentLinkedQueue<>();
+            AtomicBoolean otherCopyRemoved = new AtomicBoolean(false);
+            CassandraId otherMailboxId = (CassandraId) otherBoxManager.getId();
+            CassandraMessageIdToImapUidDAO imapUidDAO = imapUidDAO(cassandraCluster);
+            CassandraMessageIdDAO messageIdDAO = messageIdDAO(cassandraCluster);
+            Mono<Void> removeOtherCopy = imapUidDAO.delete(messageId, otherMailboxId)
+                .then(messageIdDAO.delete(otherMailboxId, otherCopy.getUid()));
+
+            mailboxManager.getEventBus().register(new EventListener.ReactiveGroupEventListener() {
+                @Override
+                public Group getDefaultGroup() {
+                    return new ContentDeletionRecorderGroup();
+                }
+
+                @Override
+                public boolean isHandling(Event event) {
+                    return event instanceof MessageContentDeletionEvent contentDeletionEvent
+                        && contentDeletionEvent.messageId().equals(messageId);
+                }
+
+                @Override
+                public Publisher<Void> reactiveEvent(Event event) {
+                    return imapUidDAO.retrieve(messageId, Optional.empty()).hasElements()
+                        .doOnNext(referencedWhenHandled::add)
+                        .then(Mono.defer(() -> {
+                            if (otherCopyRemoved.getAndSet(true)) {
+                                return Mono.empty();
+                            }
+                            return removeOtherCopy;
+                        }));
+                }
+            });
+            return referencedWhenHandled;
+        }
+
+        private void handleExpungeOfOtherCopy(MessageResult otherCopy) {
+            mailboxManager.getEventBus().dispatch(expungedOf(otherCopy), ImmutableSet.of()).block();
+        }
+
+        private Expunged expungedOf(MessageResult otherCopy) {
+            return EventFactory.expunged()
+                .randomEventId()
+                .mailboxSession(session)
+                .mailboxId(otherBoxManager.getId())
+                .mailboxPath(newPath)
+                .addMetaData(new MessageMetaData(otherCopy.getUid(), otherCopy.getModSeq(), otherCopy.getFlags(), otherCopy.getSize(),
+                    otherCopy.getInternalDate(), otherCopy.getSaveDate(), otherCopy.getMessageId(), otherCopy.getThreadId()))
+                .build();
         }
 
         @Test

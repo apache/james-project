@@ -27,41 +27,61 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 import org.apache.james.blob.api.BlobId;
 import org.apache.james.blob.api.BlobStore;
 import org.apache.james.blob.api.ObjectNotFoundException;
 import org.apache.james.core.Username;
+import org.apache.james.events.Event;
+import org.apache.james.events.EventListener;
+import org.apache.james.events.Group;
+import org.apache.james.events.Registration;
 import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.MessageManager;
+import org.apache.james.mailbox.events.MailboxEvents.Expunged;
+import org.apache.james.mailbox.events.MailboxEvents.MessageContentDeletionEvent;
 import org.apache.james.mailbox.model.AttachmentId;
+import org.apache.james.mailbox.model.FetchGroup;
 import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.MailboxPath;
+import org.apache.james.mailbox.model.MessageMetaData;
 import org.apache.james.mailbox.model.MessageRange;
+import org.apache.james.mailbox.model.MessageResult;
 import org.apache.james.mailbox.postgres.mail.dao.PostgresAttachmentDAO;
 import org.apache.james.mailbox.postgres.mail.dao.PostgresMailboxMessageDAO;
 import org.apache.james.mailbox.postgres.mail.dao.PostgresMessageDAO;
 import org.apache.james.mailbox.postgres.mail.dao.PostgresThreadDAO;
+import org.apache.james.mailbox.store.event.EventFactory;
 import org.apache.james.mailbox.store.mail.model.MimeMessageId;
 import org.apache.james.mime4j.dom.Message;
 import org.apache.james.mime4j.stream.RawField;
 import org.apache.james.server.blob.deduplication.DeDuplicationBlobStore;
 import org.apache.james.util.ClassLoaderUtils;
+import org.apache.james.util.streams.Iterators;
 import org.assertj.core.api.SoftAssertions;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.reactivestreams.Publisher;
 
 import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import com.google.common.hash.Hashing;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 public abstract class DeleteMessageListenerContract {
+    public static class ContentDeletionRecorderGroup extends Group {
+
+    }
 
     private MailboxSession session;
     private MailboxPath inbox;
@@ -74,6 +94,7 @@ public abstract class DeleteMessageListenerContract {
 
     private PostgresAttachmentDAO attachmentDAO;
     private BlobStore blobStore;
+    private Optional<Registration> contentDeletionRecorder = Optional.empty();
 
     abstract PostgresMailboxManager provideMailboxManager();
 
@@ -104,6 +125,11 @@ public abstract class DeleteMessageListenerContract {
         postgresThreadDAO = threadDAO();
         attachmentDAO = attachmentDAO();
         blobStore = blobStore();
+    }
+
+    @AfterEach
+    void tearDown() {
+        contentDeletionRecorder.ifPresent(registration -> Mono.from(registration.unregister()).block());
     }
 
     protected Username getUsername() {
@@ -317,5 +343,121 @@ public abstract class DeleteMessageListenerContract {
         inReplyTo.ifPresent(mimeMessageIds::add);
         references.ifPresent(mimeMessageIds::addAll);
         return mimeMessageIds;
+    }
+
+    @Test
+    void contentDeletionShouldBeSeenWithoutReferenceWhenTheLastExpungeIsHandledAfterAnEarlierOne() throws Exception {
+        MessageManager.AppendResult appendResult = inboxManager.appendMessage(MessageManager.AppendCommand.builder()
+            .build("Subject: test\r\n\r\nbody".getBytes(StandardCharsets.UTF_8)), session);
+        mailboxManager.copyMessages(MessageRange.all(), inboxManager.getId(), otherBoxManager.getId(), session);
+        MessageResult otherCopy = onlyMessage(otherBoxManager);
+        PostgresMessageId messageId = (PostgresMessageId) appendResult.getId().getMessageId();
+
+        Queue<Boolean> referencedWhenHandled = recordContentDeletions(messageId, otherCopy);
+
+        inboxManager.delete(ImmutableList.of(appendResult.getId().getUid()), session);
+        handleExpungeOfOtherCopy(otherCopy);
+
+        assertSoftly(softly -> {
+            softly.assertThat(referencedWhenHandled).contains(false);
+            softly.assertThat(postgresMessageDAO.getBodyBlobId(messageId).blockOptional())
+                .isEmpty();
+        });
+    }
+
+    @Test
+    void contentDeletionShouldBeSeenWithoutReferenceWhenTheLastExpungeIsHandledAfterAMailboxDeletion() throws Exception {
+        MessageManager.AppendResult appendResult = inboxManager.appendMessage(MessageManager.AppendCommand.builder()
+            .build("Subject: test\r\n\r\nbody".getBytes(StandardCharsets.UTF_8)), session);
+        mailboxManager.copyMessages(MessageRange.all(), inboxManager.getId(), otherBoxManager.getId(), session);
+        MessageResult otherCopy = onlyMessage(otherBoxManager);
+        PostgresMessageId messageId = (PostgresMessageId) appendResult.getId().getMessageId();
+
+        Queue<Boolean> referencedWhenHandled = recordContentDeletions(messageId, otherCopy);
+
+        mailboxManager.deleteMailbox(inbox, session);
+        handleExpungeOfOtherCopy(otherCopy);
+
+        assertSoftly(softly -> {
+            softly.assertThat(referencedWhenHandled).contains(false);
+            softly.assertThat(postgresMessageDAO.getBodyBlobId(messageId).blockOptional())
+                .isEmpty();
+        });
+    }
+
+    @Test
+    void expungeHandledAfterTheDeletionOfItsMailboxShouldDeleteTheUnreferencedMessage() throws Exception {
+        MessageManager.AppendResult appendResult = otherBoxManager.appendMessage(MessageManager.AppendCommand.builder()
+            .build("Subject: test\r\n\r\nbody".getBytes(StandardCharsets.UTF_8)), session);
+        MessageResult copy = onlyMessage(otherBoxManager);
+        PostgresMessageId messageId = (PostgresMessageId) appendResult.getId().getMessageId();
+
+        // The message is expunged, then its mailbox deleted, before the expunge gets handled
+        postgresMailboxMessageDAO.deleteByMailboxIdAndMessageUid((PostgresMailboxId) otherBoxManager.getId(), copy.getUid()).block();
+        mailboxManager.deleteMailbox(otherBoxManager.getMailboxPath(), session);
+        handleExpungeOfOtherCopy(copy);
+
+        assertThat(postgresMessageDAO.getBodyBlobId(messageId).blockOptional())
+            .isEmpty();
+    }
+
+    private MessageResult onlyMessage(MessageManager messageManager) throws Exception {
+        return Iterators.toStream(messageManager.getMessages(MessageRange.all(), FetchGroup.MINIMAL, session))
+            .collect(ImmutableList.toImmutableList())
+            .getFirst();
+    }
+
+    /**
+     * Records, for each content deletion event of the message, whether it was still referenced when the event got handled,
+     * as the deleted message vault checks it.
+     *
+     * While the first event gets handled, the other copy is removed from its mailbox without handling its expunge yet:
+     * {@link #handleExpungeOfOtherCopy(MessageResult)} handles it afterwards, like a deletion handled after an earlier one
+     * by another node.
+     */
+    private Queue<Boolean> recordContentDeletions(PostgresMessageId messageId, MessageResult otherCopy) {
+        Queue<Boolean> referencedWhenHandled = new ConcurrentLinkedQueue<>();
+        AtomicBoolean otherCopyRemoved = new AtomicBoolean(false);
+        Mono<Void> removeOtherCopy = postgresMailboxMessageDAO.deleteByMailboxIdAndMessageUid((PostgresMailboxId) otherBoxManager.getId(), otherCopy.getUid())
+            .then();
+
+        contentDeletionRecorder = Optional.of(mailboxManager.getEventBus().register(new EventListener.ReactiveGroupEventListener() {
+            @Override
+            public Group getDefaultGroup() {
+                return new ContentDeletionRecorderGroup();
+            }
+
+            @Override
+            public boolean isHandling(Event event) {
+                return event instanceof MessageContentDeletionEvent contentDeletionEvent
+                    && contentDeletionEvent.messageId().equals(messageId);
+            }
+
+            @Override
+            public Publisher<Void> reactiveEvent(Event event) {
+                return postgresMailboxMessageDAO.existsByMessageId(messageId)
+                    .doOnNext(referencedWhenHandled::add)
+                    .then(Mono.defer(() -> {
+                        if (otherCopyRemoved.getAndSet(true)) {
+                            return Mono.empty();
+                        }
+                        return removeOtherCopy;
+                    }));
+            }
+        }));
+        return referencedWhenHandled;
+    }
+
+    private void handleExpungeOfOtherCopy(MessageResult otherCopy) throws Exception {
+        Expunged expunged = EventFactory.expunged()
+            .randomEventId()
+            .mailboxSession(session)
+            .mailboxId(otherBoxManager.getId())
+            .mailboxPath(otherBoxManager.getMailboxPath())
+            .addMetaData(new MessageMetaData(otherCopy.getUid(), otherCopy.getModSeq(), otherCopy.getFlags(), otherCopy.getSize(),
+                otherCopy.getInternalDate(), otherCopy.getSaveDate(), otherCopy.getMessageId(), otherCopy.getThreadId()))
+            .build();
+
+        Mono.from(mailboxManager.getEventBus().dispatch(expunged, ImmutableSet.of())).block();
     }
 }

@@ -151,9 +151,8 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
                                              Flags flags,
                                              MailboxPath mailboxPath) {
         return Mono.zip(postgresMessageDAO.retrieveMessage(messageId), mailboxACL(owner, mailboxId))
-            .flatMap(tuple -> dispatchMessageContentDeletionEvent(mailboxId, owner, tuple.getT2(), flags, tuple.getT1(), mailboxPath)
-                .thenReturn(messageId))
-            .filterWhen(msgId -> isUnreferenced(msgId, postgresMailboxMessageDAO))
+            .flatMap(tuple -> dispatchThenKeepIfUnreferenced(Mono.defer(() -> isUnreferenced(messageId, postgresMailboxMessageDAO)),
+                dispatchMessageContentDeletionEvent(mailboxId, owner, tuple.getT2(), flags, tuple.getT1(), mailboxPath), messageId))
             .flatMap(msgId -> deleteBodyBlob(msgId, postgresMessageDAO)
                 .then(deleteAttachmentIfEnabled(msgId, attachmentDAO))
                 .then(threadDAO.deleteSome(owner, msgId))
@@ -171,13 +170,31 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
                                              MailboxPath mailboxPath,
                                              MailboxACL mailboxACL) {
         return postgresMessageDAO.retrieveMessage(messageId)
-            .flatMap(messageRepresentation -> dispatchMessageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, messageRepresentation, mailboxPath)
-                .thenReturn(messageId))
-            .filterWhen(msgId -> isUnreferenced(msgId, postgresMailboxMessageDAO))
+            .flatMap(messageRepresentation -> dispatchThenKeepIfUnreferenced(Mono.defer(() -> isUnreferenced(messageId, postgresMailboxMessageDAO)),
+                dispatchMessageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, messageRepresentation, mailboxPath), messageId))
             .flatMap(msgId -> deleteBodyBlob(msgId, postgresMessageDAO)
                 .then(deleteAttachmentIfEnabled(messageId, attachmentDAO))
                 .then(threadDAO.deleteSome(owner, messageId))
                 .then(postgresMessageDAO.deleteByMessageId(messageId)));
+    }
+
+    /**
+     * Checks the references before dispatching: the event must be emitted after the check that leads to deleting the message.
+     *
+     * Listeners of the content deletion event, like the deleted message vault, look at whether the owner still accesses the message
+     * when they handle it. Checking the references after the dispatch let another deletion of the same message happen in between:
+     * that deletion could not read the message deleted here and emitted nothing, while the event emitted here was handled before
+     * that deletion, when the message was still referenced. No listener then saw the message as lost.
+     *
+     * The references are checked again after the dispatch, right before deleting: a copy made while the event was dispatched
+     * keeps the message.
+     */
+    private Mono<PostgresMessageId> dispatchThenKeepIfUnreferenced(Mono<Boolean> isUnreferenced, Mono<Void> dispatch, PostgresMessageId messageId) {
+        return isUnreferenced
+            .flatMap(unreferenced -> dispatch.thenReturn(unreferenced))
+            .filter(Boolean::booleanValue)
+            .filterWhen(any -> isUnreferenced)
+            .map(any -> messageId);
     }
 
     private Mono<Void> dispatchMessageContentDeletionEvent(MailboxId mailboxId, Username owner, MailboxACL mailboxACL, Flags flags, MessageRepresentation message, MailboxPath mailboxPath) {
@@ -207,7 +224,9 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
     private Mono<MailboxACL> mailboxACL(Username owner, MailboxId mailboxId) {
         return new PostgresMailboxDAO(executorFactory.create(owner.getDomainPart()))
             .getACL(mailboxId)
-            .map(Pair::getLeft);
+            .map(Pair::getLeft)
+            // The mailbox may be deleted before its expunge gets handled: its messages still need to be cleaned up
+            .defaultIfEmpty(MailboxACL.EMPTY);
     }
 
     private Mono<Void> deleteBodyBlob(PostgresMessageId id, PostgresMessageDAO postgresMessageDAO) {

@@ -170,8 +170,7 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
         return Flux.mergeDelayError(prefetch,
                 messageIdDAO.retrieveMessages(mailboxId, MessageRange.all(), Limit.unlimited())
                     .concatMap(metadata -> handleMessageDeletionAsPartOfMailboxDeletion((CassandraMessageId) metadata.getComposedMessageId().getComposedMessageId().getMessageId(),
-                        metadata.getComposedMessageId().getThreadId(), metadata.getComposedMessageId().getFlags(), mailboxId, path.getUser(), path, mailboxACL)
-                        .then(imapUidDAO.delete((CassandraMessageId) metadata.getComposedMessageId().getComposedMessageId().getMessageId(), mailboxId))
+                            metadata.getComposedMessageId().getThreadId(), metadata.getComposedMessageId().getFlags(), mailboxId, path.getUser(), path, mailboxACL)
                         .then(messageIdDAO.delete(mailboxId, metadata.getComposedMessageId().getComposedMessageId().getUid()))),
                 deleteAcl(mailboxId),
                 applicableFlagDAO.delete(mailboxId),
@@ -202,9 +201,8 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
 
     private Mono<Void> handleMessageDeletion(CassandraMessageId messageId, MailboxId mailboxId, ThreadId threadId, Flags flags, Username owner, MailboxPath mailboxPath) {
         return Mono.zip(readMessage(messageId), getMailboxACL((CassandraId) mailboxId))
-            .flatMap(tuple -> dispatchMessageContentDeletionEvent(mailboxId, owner, tuple.getT2(), flags, tuple.getT1(), mailboxPath)
-                .thenReturn(tuple.getT1()))
-            .filterWhen(message -> isUnreferenced(messageId))
+            .flatMap(tuple -> dispatchThenKeepIfUnreferenced(Mono.defer(() -> isUnreferenced(messageId)),
+                dispatchMessageContentDeletionEvent(mailboxId, owner, tuple.getT2(), flags, tuple.getT1(), mailboxPath), tuple.getT1()))
             .flatMap(message -> deleteUnreferencedAttachments(message)
                 .then(deleteMessageBlobs(message))
                 .then(messageDAOV3.delete(messageId))
@@ -212,6 +210,25 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
                     .flatMap(key -> threadDAO.deleteSome(key.getUsername(), key.getMimeMessageIds())
                         .collectList()))
                 .then(threadLookupDAO.deleteOneRow(threadId, messageId)));
+    }
+
+    /**
+     * Checks the references before dispatching: the event must be emitted after the check that leads to deleting the message.
+     *
+     * Listeners of the content deletion event, like the deleted message vault, look at whether the owner still accesses the message
+     * when they handle it. Checking the references after the dispatch let another deletion of the same message happen in between:
+     * that deletion could not read the message deleted here and emitted nothing, while the event emitted here was handled before
+     * that deletion, when the message was still referenced. No listener then saw the message as lost.
+     *
+     * The references are checked again after the dispatch, right before deleting: a copy made while the event was dispatched
+     * keeps the message.
+     */
+    private Mono<MessageRepresentation> dispatchThenKeepIfUnreferenced(Mono<Boolean> isUnreferenced, Mono<Void> dispatch, MessageRepresentation message) {
+        return isUnreferenced
+            .flatMap(unreferenced -> dispatch.thenReturn(unreferenced))
+            .filter(Boolean::booleanValue)
+            .filterWhen(any -> isUnreferenced)
+            .map(any -> message);
     }
 
     private Mono<Void> dispatchMessageContentDeletionEvent(MailboxId mailboxId, Username owner, MailboxACL mailboxACL, Flags flags, MessageRepresentation message, MailboxPath mailboxPath) {
@@ -241,11 +258,21 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
             ImmutableSet.of()));
     }
 
+    /**
+     * Reads the message before unreferencing it from the deleted mailbox: once unreferenced, the expunge of another copy can delete it,
+     * and it could not be read any more to emit its content deletion event.
+     *
+     * Unreferences it before checking the references: an expunge of another copy handled meanwhile then sees it unreferenced.
+     * The messageIdDAO row, deleted last, keeps it listed for retries.
+     */
     private Mono<Void> handleMessageDeletionAsPartOfMailboxDeletion(CassandraMessageId messageId, ThreadId threadId, Flags flags, CassandraId excludedId, Username owner, MailboxPath mailboxPath, MailboxACL mailboxACL) {
+        Mono<Void> unreference = imapUidDAO.delete(messageId, excludedId);
+
         return readMessage(messageId)
-            .flatMap(message -> dispatchMessageContentDeletionEvent(excludedId, owner, mailboxACL, flags, message, mailboxPath)
-                .thenReturn(message))
-            .filterWhen(message -> isUnreferenced(messageId, excludedId))
+            .flatMap(message -> unreference.thenReturn(message))
+            .switchIfEmpty(unreference.then(Mono.<MessageRepresentation>empty()))
+            .flatMap(message -> dispatchThenKeepIfUnreferenced(Mono.defer(() -> isUnreferenced(messageId, excludedId)),
+                dispatchMessageContentDeletionEvent(excludedId, owner, mailboxACL, flags, message, mailboxPath), message))
             .flatMap(message -> deleteUnreferencedAttachments(message)
                 .then(deleteMessageBlobs(message))
                 .then(messageDAOV3.delete(messageId))
