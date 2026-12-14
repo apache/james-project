@@ -47,6 +47,10 @@ ifndef::no-icalendar[]
 include::partial$ICSSanitizer.adoc[]
 endif::[]
 
+ifndef::no-jmap[]
+include::partial$JMAPFiltering.adoc[]
+endif::[]
+
 include::partial$LocalDelivery.adoc[]
 
 include::partial$LogMessage.adoc[]
