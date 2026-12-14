@@ -41,6 +41,7 @@ public class OpenSearchMailboxConfiguration {
         private Optional<Boolean> useQueryStringQuery;
         private Optional<IndexBody> indexBody;
         private Optional<IndexUser> indexUser;
+        private Optional<Boolean> accentFolding;
 
         Builder() {
             indexMailboxName = Optional.empty();
@@ -53,6 +54,7 @@ public class OpenSearchMailboxConfiguration {
             useQueryStringQuery = Optional.empty();
             indexBody = Optional.empty();
             indexUser = Optional.empty();
+            accentFolding = Optional.empty();
         }
 
         public Builder indexMailboxName(Optional<IndexName> indexMailboxName) {
@@ -106,6 +108,11 @@ public class OpenSearchMailboxConfiguration {
             return this;
         }
 
+        public Builder accentFolding(Boolean accentFolding) {
+            this.accentFolding = Optional.ofNullable(accentFolding);
+            return this;
+        }
+
         public OpenSearchMailboxConfiguration build() {
             return new OpenSearchMailboxConfiguration(
                 indexMailboxName.orElse(MailboxOpenSearchConstants.DEFAULT_MAILBOX_INDEX),
@@ -117,7 +124,8 @@ public class OpenSearchMailboxConfiguration {
                 textFuzzinessSearch.orElse(DEFAULT_TEXT_FUZZINESS_SEARCH),
                 useQueryStringQuery.orElse(DEFAULT_USE_SIMPLE_TEXT_QUERY),
                 indexBody.orElse(IndexBody.YES),
-                indexUser.orElse(IndexUser.NO));
+                indexUser.orElse(IndexUser.NO),
+                accentFolding.orElse(DEFAULT_ACCENT_FOLDING));
         }
     }
 
@@ -138,6 +146,7 @@ public class OpenSearchMailboxConfiguration {
     private static final String OPENSEARCH_TEXT_STRING_QUERY = "opensearch.text.string.query";
     private static final String OPENSEARCH_INDEX_BODY = "opensearch.indexBody";
     private static final String OPENSEARCH_INDEX_USER = "opensearch.indexUser";
+    private static final String OPENSEARCH_ACCENT_FOLDING = "opensearch.accent.folding";
     private static final boolean DEFAULT_INDEX_ATTACHMENTS = true;
     private static final boolean DEFAULT_INDEX_HEADERS = true;
     public static final boolean DEFAULT_OPTIMIZE_MOVES = false;
@@ -145,6 +154,7 @@ public class OpenSearchMailboxConfiguration {
     public static final boolean DEFAULT_USE_SIMPLE_TEXT_QUERY = false;
     public static final boolean DEFAULT_INDEX_BODY = true;
     public static final boolean DEFAULT_INDEX_USER = false;
+    public static final boolean DEFAULT_ACCENT_FOLDING = false;
     public static final OpenSearchMailboxConfiguration DEFAULT_CONFIGURATION = builder().build();
 
     public static OpenSearchMailboxConfiguration fromProperties(Configuration configuration) {
@@ -159,6 +169,7 @@ public class OpenSearchMailboxConfiguration {
             .useQueryStringQuery(configuration.getBoolean(OPENSEARCH_TEXT_STRING_QUERY, null))
             .indexBody(provideIndexBody(configuration))
             .indexUser(provideIndexUser(configuration))
+            .accentFolding(configuration.getBoolean(OPENSEARCH_ACCENT_FOLDING, null))
             .build();
     }
 
@@ -221,11 +232,12 @@ public class OpenSearchMailboxConfiguration {
     private final boolean useQueryStringQuery;
     private final IndexBody indexBody;
     private final IndexUser indexUser;
+    private final boolean accentFolding;
 
     private OpenSearchMailboxConfiguration(IndexName indexMailboxName, ReadAliasName readAliasMailboxName,
                                            WriteAliasName writeAliasMailboxName, IndexAttachments indexAttachment,
                                            IndexHeaders indexHeaders, boolean optimiseMoves, boolean textFuzzinessSearch, boolean useSimpleTextQuery,
-                                           IndexBody indexBody, IndexUser indexUser) {
+                                           IndexBody indexBody, IndexUser indexUser, boolean accentFolding) {
         this.indexMailboxName = indexMailboxName;
         this.readAliasMailboxName = readAliasMailboxName;
         this.writeAliasMailboxName = writeAliasMailboxName;
@@ -236,6 +248,7 @@ public class OpenSearchMailboxConfiguration {
         this.useQueryStringQuery = useSimpleTextQuery;
         this.indexBody = indexBody;
         this.indexUser = indexUser;
+        this.accentFolding = accentFolding;
     }
 
     public IndexName getIndexMailboxName() {
@@ -278,6 +291,10 @@ public class OpenSearchMailboxConfiguration {
         return useQueryStringQuery;
     }
 
+    public boolean isAccentFolding() {
+        return accentFolding;
+    }
+
     @Override
     public final boolean equals(Object o) {
         if (o instanceof OpenSearchMailboxConfiguration) {
@@ -292,7 +309,8 @@ public class OpenSearchMailboxConfiguration {
                 && Objects.equals(this.useQueryStringQuery, that.useQueryStringQuery)
                 && Objects.equals(this.writeAliasMailboxName, that.writeAliasMailboxName)
                 && Objects.equals(this.indexBody, that.indexBody)
-                && Objects.equals(this.indexUser, that.indexUser);
+                && Objects.equals(this.indexUser, that.indexUser)
+                && Objects.equals(this.accentFolding, that.accentFolding);
         }
         return false;
     }
@@ -300,6 +318,6 @@ public class OpenSearchMailboxConfiguration {
     @Override
     public final int hashCode() {
         return Objects.hash(indexMailboxName, readAliasMailboxName, writeAliasMailboxName, indexAttachment, indexHeaders,
-            writeAliasMailboxName, optimiseMoves, textFuzzinessSearch, useQueryStringQuery, indexBody, indexUser);
+            writeAliasMailboxName, optimiseMoves, textFuzzinessSearch, useQueryStringQuery, indexBody, indexUser, accentFolding);
     }
 }

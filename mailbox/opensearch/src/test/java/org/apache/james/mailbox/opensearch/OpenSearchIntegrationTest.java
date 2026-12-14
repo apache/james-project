@@ -163,7 +163,7 @@ class OpenSearchIntegrationTest extends AbstractMessageSearchIndexTest {
         MailboxIndexCreationUtil.prepareClient(
             client, readAliasName, writeAliasName, indexName,
             openSearch.getDockerOpenSearch().configuration(),
-            new DefaultMailboxMappingFactory());
+            new DefaultMailboxMappingFactory(openSearchMailboxConfiguration()));
 
         InMemoryIntegrationResources resources = InMemoryIntegrationResources.builder()
             .preProvisionnedFakeAuthenticator()

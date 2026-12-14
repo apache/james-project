@@ -21,11 +21,15 @@ package org.apache.james.mailbox.opensearch;
 
 import static org.apache.james.backends.opensearch.IndexCreationFactory.CASE_INSENSITIVE;
 import static org.apache.james.backends.opensearch.IndexCreationFactory.KEEP_MAIL_AND_URL;
+import static org.apache.james.backends.opensearch.IndexCreationFactory.KEEP_MAIL_AND_URL_FOLDING;
 import static org.apache.james.backends.opensearch.IndexCreationFactory.KEYWORD;
 import static org.apache.james.backends.opensearch.IndexCreationFactory.RAW;
+import static org.apache.james.backends.opensearch.IndexCreationFactory.STANDARD_FOLDING;
 
 import java.util.Map;
 import java.util.Optional;
+
+import jakarta.inject.Inject;
 
 import org.apache.james.mailbox.opensearch.json.JsonMessageConstants;
 import org.opensearch.client.opensearch._types.mapping.BooleanProperty;
@@ -47,6 +51,21 @@ public class DefaultMailboxMappingFactory implements MailboxMappingFactory {
     public static final String STANDARD = "standard";
     private static final String SIMPLE = "simple";
 
+    private static final Map<String, String> FOLDING_ANALYZERS = ImmutableMap.of(
+        KEEP_MAIL_AND_URL, KEEP_MAIL_AND_URL_FOLDING,
+        STANDARD, STANDARD_FOLDING);
+
+    private final boolean accentFolding;
+
+    @Inject
+    public DefaultMailboxMappingFactory(OpenSearchMailboxConfiguration configuration) {
+        this.accentFolding = configuration.isAccentFolding();
+    }
+
+    public DefaultMailboxMappingFactory() {
+        this(OpenSearchMailboxConfiguration.DEFAULT_CONFIGURATION);
+    }
+
     @Override
     public TypeMapping getMappingContent() {
         return new TypeMapping.Builder()
@@ -58,7 +77,7 @@ public class DefaultMailboxMappingFactory implements MailboxMappingFactory {
             .build();
     }
 
-    private static Map<String, Property> generateProperties() {
+    private Map<String, Property> generateProperties() {
         return new ImmutableMap.Builder<String, Property>()
             .put(JsonMessageConstants.MESSAGE_ID, new Property.Builder()
                 .keyword(new KeywordProperty.Builder().store(true).build())
@@ -121,8 +140,7 @@ public class DefaultMailboxMappingFactory implements MailboxMappingFactory {
                 .object(new ObjectProperty.Builder()
                     .properties(ImmutableMap.of(
                         JsonMessageConstants.EMailer.NAME, new Property.Builder()
-                            .text(new TextProperty.Builder()
-                                .analyzer(KEEP_MAIL_AND_URL)
+                            .text(text(KEEP_MAIL_AND_URL)
                                 .fields(RAW, new Property.Builder()
                                     .keyword(new KeywordProperty.Builder().normalizer(CASE_INSENSITIVE).build())
                                     .build())
@@ -135,8 +153,7 @@ public class DefaultMailboxMappingFactory implements MailboxMappingFactory {
                                 .build())
                             .build(),
                         JsonMessageConstants.EMailer.ADDRESS, new Property.Builder()
-                            .text(new TextProperty.Builder()
-                                .analyzer(STANDARD)
+                            .text(text(STANDARD)
                                 .searchAnalyzer(KEEP_MAIL_AND_URL)
                                 .fields(RAW, new Property.Builder()
                                     .keyword(new KeywordProperty.Builder().normalizer(CASE_INSENSITIVE).build())
@@ -153,14 +170,13 @@ public class DefaultMailboxMappingFactory implements MailboxMappingFactory {
                             .keyword(new KeywordProperty.Builder().build())
                             .build(),
                         JsonMessageConstants.HEADER.VALUE, new Property.Builder()
-                            .text(new TextProperty.Builder().analyzer(KEEP_MAIL_AND_URL).build())
+                            .text(text(KEEP_MAIL_AND_URL).build())
                             .build()
                     ))
                     .build())
                 .build())
             .put(JsonMessageConstants.SUBJECT, new Property.Builder()
-                .text(new TextProperty.Builder()
-                    .analyzer(KEEP_MAIL_AND_URL)
+                .text(text(KEEP_MAIL_AND_URL)
                     .fields(RAW, new Property.Builder()
                         .keyword(new KeywordProperty.Builder().normalizer(CASE_INSENSITIVE).build())
                         .build())
@@ -170,8 +186,7 @@ public class DefaultMailboxMappingFactory implements MailboxMappingFactory {
                 .object(new ObjectProperty.Builder()
                     .properties(ImmutableMap.of(
                         JsonMessageConstants.EMailer.NAME, new Property.Builder()
-                            .text(new TextProperty.Builder()
-                                .analyzer(KEEP_MAIL_AND_URL)
+                            .text(text(KEEP_MAIL_AND_URL)
                                 .fields(RAW, new Property.Builder()
                                     .keyword(new KeywordProperty.Builder().normalizer(CASE_INSENSITIVE).build())
                                     .build())
@@ -184,8 +199,7 @@ public class DefaultMailboxMappingFactory implements MailboxMappingFactory {
                                 .build())
                             .build(),
                         JsonMessageConstants.EMailer.ADDRESS, new Property.Builder()
-                            .text(new TextProperty.Builder()
-                                .analyzer(STANDARD)
+                            .text(text(STANDARD)
                                 .searchAnalyzer(KEEP_MAIL_AND_URL)
                                 .fields(RAW, new Property.Builder()
                                     .keyword(new KeywordProperty.Builder().normalizer(CASE_INSENSITIVE).build())
@@ -199,8 +213,7 @@ public class DefaultMailboxMappingFactory implements MailboxMappingFactory {
                 .object(new ObjectProperty.Builder()
                     .properties(ImmutableMap.of(
                         JsonMessageConstants.EMailer.NAME, new Property.Builder()
-                            .text(new TextProperty.Builder()
-                                .analyzer(KEEP_MAIL_AND_URL)
+                            .text(text(KEEP_MAIL_AND_URL)
                                 .fields(RAW, new Property.Builder()
                                     .keyword(new KeywordProperty.Builder().normalizer(CASE_INSENSITIVE).build())
                                     .build())
@@ -213,8 +226,7 @@ public class DefaultMailboxMappingFactory implements MailboxMappingFactory {
                                 .build())
                             .build(),
                         JsonMessageConstants.EMailer.ADDRESS, new Property.Builder()
-                            .text(new TextProperty.Builder()
-                                .analyzer(STANDARD)
+                            .text(text(STANDARD)
                                 .searchAnalyzer(KEEP_MAIL_AND_URL)
                                 .fields(RAW, new Property.Builder()
                                     .keyword(new KeywordProperty.Builder().normalizer(CASE_INSENSITIVE).build())
@@ -228,7 +240,7 @@ public class DefaultMailboxMappingFactory implements MailboxMappingFactory {
                 .object(new ObjectProperty.Builder()
                     .properties(ImmutableMap.of(
                         JsonMessageConstants.EMailer.NAME, new Property.Builder()
-                            .text(new TextProperty.Builder().analyzer(KEEP_MAIL_AND_URL).build())
+                            .text(text(KEEP_MAIL_AND_URL).build())
                             .build(),
                         JsonMessageConstants.EMailer.DOMAIN, new Property.Builder()
                             .text(new TextProperty.Builder()
@@ -237,8 +249,7 @@ public class DefaultMailboxMappingFactory implements MailboxMappingFactory {
                                 .build())
                             .build(),
                         JsonMessageConstants.EMailer.ADDRESS, new Property.Builder()
-                            .text(new TextProperty.Builder()
-                                .analyzer(STANDARD)
+                            .text(text(STANDARD)
                                 .searchAnalyzer(KEEP_MAIL_AND_URL)
                                 .fields(RAW, new Property.Builder()
                                     .keyword(new KeywordProperty.Builder().normalizer(CASE_INSENSITIVE).build())
@@ -258,10 +269,10 @@ public class DefaultMailboxMappingFactory implements MailboxMappingFactory {
                 .keyword(new KeywordProperty.Builder().build())
                 .build())
             .put(JsonMessageConstants.TEXT_BODY, new Property.Builder()
-                .text(new TextProperty.Builder().analyzer(STANDARD).build())
+                .text(text(STANDARD).build())
                 .build())
             .put(JsonMessageConstants.HTML_BODY, new Property.Builder()
-                .text(new TextProperty.Builder().analyzer(STANDARD).build())
+                .text(text(STANDARD).build())
                 .build())
             .put(JsonMessageConstants.HAS_ATTACHMENT, new Property.Builder()
                 .boolean_(new BooleanProperty.Builder().build())
@@ -270,10 +281,10 @@ public class DefaultMailboxMappingFactory implements MailboxMappingFactory {
                 .object(new ObjectProperty.Builder()
                     .properties(ImmutableMap.of(
                         JsonMessageConstants.Attachment.FILENAME, new Property.Builder()
-                            .text(new TextProperty.Builder().analyzer(STANDARD).build())
+                            .text(text(STANDARD).build())
                             .build(),
                         JsonMessageConstants.Attachment.TEXT_CONTENT, new Property.Builder()
-                            .text(new TextProperty.Builder().analyzer(STANDARD).build())
+                            .text(text(STANDARD).build())
                             .build(),
                         JsonMessageConstants.Attachment.MEDIA_TYPE, new Property.Builder()
                             .keyword(new KeywordProperty.Builder().build())
@@ -291,6 +302,21 @@ public class DefaultMailboxMappingFactory implements MailboxMappingFactory {
                     .build())
                 .build())
             .build();
+    }
+
+    /**
+     * With accent folding, the indexed text holds each word both as written and with its accents folded, while the
+     * search keeps the accents of the searched value: "melina" finds "Mélina". {@link org.apache.james.mailbox.opensearch.query.DefaultCriterionConverter}
+     * also searches the value with its accents stripped, so that "mélina" finds "Melina".
+     */
+    private TextProperty.Builder text(String analyzer) {
+        if (accentFolding) {
+            return new TextProperty.Builder()
+                .analyzer(FOLDING_ANALYZERS.get(analyzer))
+                .searchAnalyzer(analyzer);
+        }
+        return new TextProperty.Builder()
+            .analyzer(analyzer);
     }
 
     @Override

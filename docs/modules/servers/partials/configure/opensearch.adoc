@@ -132,6 +132,16 @@ Default to false.
 
 Default to false.
 
+| opensearch.accent.folding
+| Makes text searches insensitive to accents: `melina` finds `Mélina`, `mélina` finds `Melina`. This applies to the
+addresses, the subject, the headers, the body and the attachments.
+
+The indexed text keeps each word both as written and with its accents folded, which slightly grows the index. Only indexes
+created while this option is enabled fold accents: to apply it to existing emails, create a new index and reindex the
+emails into it. On an index created before, a search with accents still finds the emails written without them.
+
+Default to false.
+
 | opensearch.indexBody
 | Indicates if you wish to index body or not (default: true). This can be used to decrease the performance cost associated with indexing.
 
