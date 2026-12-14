@@ -273,6 +273,31 @@ class RecipientRewriteTableProcessorTest {
     }
 
     @Test
+    void processShouldOnlyRejectTheRecipientRewrittenIntoAnInvalidMailAddress() throws Exception {
+        virtualTableStore.addMapping(MappingSource.fromMailAddress(MailAddressFixture.OTHER_AT_LOCAL), Mapping.regex("(.*)@(.*):e[x@broken.tld"));
+        virtualTableStore.addMapping(MappingSource.fromDomain(Domain.of("broken.tld")), Mapping.regex("(.*)@(.*):any@broken.tld"));
+
+        mail = FakeMail.builder()
+            .name("mail")
+            .sender(MailAddressFixture.ANY_AT_JAMES)
+            .mimeMessage(message)
+            .recipients(MailAddressFixture.OTHER_AT_LOCAL, MailAddressFixture.ANY_AT_LOCAL)
+            .build();
+
+        processor.processMail(mail);
+
+        assertThat(mailetContext.getSentMails())
+            .containsOnly(FakeMailContext.sentMailBuilder()
+                .sender(MailAddressFixture.ANY_AT_JAMES)
+                .recipient(MailAddressFixture.OTHER_AT_LOCAL)
+                .message(message)
+                .fromMailet()
+                .state(Mail.ERROR)
+                .build());
+        assertThat(mail.getRecipients()).containsOnly(MailAddressFixture.ANY_AT_LOCAL);
+    }
+
+    @Test
     void processShouldNotDuplicateRewrittenMailAddresses() throws Exception {
         virtualTableStore.addMapping(
             MappingSource.fromMailAddress(MailAddressFixture.OTHER_AT_LOCAL),

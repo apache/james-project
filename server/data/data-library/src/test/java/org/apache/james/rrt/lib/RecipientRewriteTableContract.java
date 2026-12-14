@@ -234,6 +234,23 @@ public interface RecipientRewriteTableContract {
     }
 
     @Test
+    default void getResolvedMappingsShouldThrowErrorMappingWhenRegexRewritesIntoAnInvalidMailAddress() throws Exception {
+        // valid username, yet the regex can not be applied again as this is not a valid mail address
+        virtualUserTable().addMapping(MappingSource.fromDomain(Domain.LOCALHOST), Mapping.regex("(.*)@localhost:e[x@localhost"));
+
+        assertThatThrownBy(() -> virtualUserTable().getResolvedMappings(USER, Domain.LOCALHOST))
+            .isInstanceOf(ErrorMappingException.class);
+    }
+
+    @Test
+    default void getResolvedMappingsShouldThrowErrorMappingWhenRegexRewritesIntoAnInvalidUsername() throws Exception {
+        virtualUserTable().addMapping(MappingSource.fromDomain(Domain.LOCALHOST), Mapping.regex("(.*)@localhost:a@b@localhost"));
+
+        assertThatThrownBy(() -> virtualUserTable().getResolvedMappings(USER, Domain.LOCALHOST))
+            .isInstanceOf(ErrorMappingException.class);
+    }
+
+    @Test
     default void testStoreAndRetrieveWildCardAddressMapping() throws Exception {
         String user2 = "test2";
 
