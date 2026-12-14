@@ -29,9 +29,15 @@ import static org.mockito.Mockito.when;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URL;
+import java.net.UnknownHostException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.Executor;
 
 import org.apache.james.metrics.tests.RecordingMetricFactory;
 import org.apache.james.server.core.configuration.FileConfigurationProvider;
@@ -42,9 +48,17 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xbill.DNS.Cache;
 import org.xbill.DNS.DClass;
+import org.xbill.DNS.DNSSEC;
+import org.xbill.DNS.Flags;
 import org.xbill.DNS.Lookup;
+import org.xbill.DNS.Message;
 import org.xbill.DNS.Name;
+import org.xbill.DNS.RRSIGRecord;
+import org.xbill.DNS.Record;
 import org.xbill.DNS.Resolver;
+import org.xbill.DNS.Section;
+import org.xbill.DNS.SimpleResolver;
+import org.xbill.DNS.Type;
 import org.xbill.DNS.Zone;
 
 import com.google.common.io.Resources;
@@ -239,6 +253,43 @@ class DNSJavaServiceTest {
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> dnsServer.findMXRecords("dnstest.com."))
                 .isInstanceOf(org.apache.james.dnsservice.api.TemporaryResolutionException.class);
+    }
+
+    @Test
+    void findMXRecordsShouldThrowTemporaryResolutionExceptionUponCnameSignatureWithoutCname() throws Exception {
+        Name name = Name.fromString("dnstest.com.");
+        dnsServer.setCache(new Cache());
+        dnsServer.setResolver(answeringResolver(signatureOnly(name, Type.CNAME)));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> dnsServer.findMXRecords("dnstest.com."))
+                .isInstanceOf(org.apache.james.dnsservice.api.TemporaryResolutionException.class);
+    }
+
+    @Test
+    void findMXRecordsShouldThrowTemporaryResolutionExceptionUponDnameSignatureWithoutDname() throws Exception {
+        dnsServer.setCache(new Cache());
+        dnsServer.setResolver(answeringResolver(signatureOnly(Name.fromString("com."), Type.DNAME)));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> dnsServer.findMXRecords("dnstest.com."))
+                .isInstanceOf(org.apache.james.dnsservice.api.TemporaryResolutionException.class);
+    }
+
+    private static Record signatureOnly(Name owner, int coveredType) {
+        return new RRSIGRecord(owner, DClass.IN, 300, coveredType, DNSSEC.Algorithm.RSASHA256, 300,
+            Instant.now().plus(Duration.ofHours(1)), Instant.now(), 1, Name.root, new byte[] {1, 2, 3});
+    }
+
+    private static Resolver answeringResolver(Record answer) throws UnknownHostException {
+        return new SimpleResolver() {
+            @Override
+            public CompletionStage<Message> sendAsync(Message query, Executor executor) {
+                Message response = new Message(query.getHeader().getID());
+                response.getHeader().setFlag(Flags.QR);
+                response.addRecord(query.getQuestion(), Section.QUESTION);
+                response.addRecord(answer, Section.ANSWER);
+                return CompletableFuture.completedFuture(response);
+            }
+        };
     }
 
     @Test

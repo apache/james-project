@@ -367,10 +367,11 @@ public class DNSJavaService implements DNSService, DNSServiceMBean, Configurable
             // TODO: Figure out how to handle this correctly.
             LOGGER.error("Couldn't parse name {}", namestr, tpe);
             return null;
-        } catch (IllegalStateException ise) {
-            // This is okay, because it mimics the original behaviour
-            // TODO find out if it's a bug in DNSJava
-            throw new TemporaryResolutionException("DNSService is temporary not reachable", ise);
+        } catch (RuntimeException e) {
+            // dnsjava throws unchecked exceptions upon some malformed answers (eg: a CNAME or DNAME RRSIG without the
+            // record it covers): handled as TRY_AGAIN
+            LOGGER.warn("DNS lookup of {} records for {} failed", Type.string(type), namestr, e);
+            throw new TemporaryResolutionException("DNSService is temporary not reachable", e);
         }
     }
 
