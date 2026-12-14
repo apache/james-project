@@ -19,6 +19,7 @@
 
 package org.apache.james.protocols.sasl.kerberos;
 
+import java.util.Locale;
 import java.util.Optional;
 
 import javax.security.auth.callback.UnsupportedCallbackException;
@@ -45,7 +46,7 @@ public class GssapiSaslMechanismFactory implements SaslMechanismFactory {
 
     /**
      * Without a {@link KerberosPrincipalLookup}: principals are resolved with the realm mapping only, and
-     * {@code auth.gssapi.ldapPrincipalAttribute} is rejected.
+     * {@code auth.gssapi.ldapPrincipalAttribute} and {@code auth.gssapi.ldapNormalizedPrincipalAttribute} are rejected.
      */
     public GssapiSaslMechanismFactory() {
         this(Optional.empty());
@@ -82,14 +83,29 @@ public class GssapiSaslMechanismFactory implements SaslMechanismFactory {
     }
 
     private PrincipalResolver principalResolver(GssapiSaslConfiguration configuration) throws ConfigurationException {
-        if (configuration.ldapPrincipalAttribute().isEmpty()) {
-            return PrincipalResolver.realmMapping(configuration.realmMapping());
+        if (configuration.ldapPrincipalAttribute().isPresent()) {
+            String attribute = configuration.ldapPrincipalAttribute().get();
+            KerberosPrincipalLookup lookup = principalLookup("ldapPrincipalAttribute");
+            LOGGER.info("GSSAPI principals are resolved through the LDAP attribute {}", attribute);
+            return PrincipalResolver.directory(attribute, lookup);
         }
-        String attribute = configuration.ldapPrincipalAttribute().get();
-        KerberosPrincipalLookup lookup = principalLookup.orElseThrow(() -> new ConfigurationException(
-            "auth.gssapi.ldapPrincipalAttribute requires an LDAP users repository"));
-        LOGGER.info("GSSAPI principals are resolved through the LDAP attribute {}", attribute);
-        return PrincipalResolver.directory(attribute, lookup);
+        if (configuration.ldapNormalizedPrincipalAttribute().isPresent()) {
+            String attribute = configuration.ldapNormalizedPrincipalAttribute().get();
+            KerberosPrincipalLookup lookup = principalLookup("ldapNormalizedPrincipalAttribute");
+            String realm = configuration.realm();
+            if (!realm.equals(realm.toUpperCase(Locale.ROOT))) {
+                // Client principals are canonical, their realm upper case: none could ever match
+                throw new ConfigurationException("auth.gssapi.ldapNormalizedPrincipalAttribute requires the realm of auth.gssapi.principal to be upper case");
+            }
+            LOGGER.info("GSSAPI principals of the realm {} are resolved by their name through the LDAP attribute {}", realm, attribute);
+            return PrincipalResolver.normalizedDirectory(attribute, realm, lookup);
+        }
+        return PrincipalResolver.realmMapping(configuration.realmMapping());
+    }
+
+    private KerberosPrincipalLookup principalLookup(String property) throws ConfigurationException {
+        return principalLookup.orElseThrow(() -> new ConfigurationException(
+            "auth.gssapi." + property + " requires an LDAP users repository"));
     }
 
     private void probeAcceptorCredentials(GssapiSaslConfiguration configuration) throws ConfigurationException {
