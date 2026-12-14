@@ -33,6 +33,10 @@ import reactor.core.scheduler.Schedulers
 
 import scala.jdk.CollectionConverters._
 
+object RedisClientFactory {
+  val TOPOLOGY_REFRESH_PERIOD: Duration = Duration.ofSeconds(30)
+}
+
 class RedisClientFactory @Singleton() @Inject()
 (fileSystem: FileSystem, redisConfiguration: RedisConfiguration) {
   private val threadFactoryProvider: ThreadFactoryProvider = poolName => NamedThreadFactory.withName(s"redis-driver-$poolName")
@@ -53,7 +57,7 @@ class RedisClientFactory @Singleton() @Inject()
     redisClient.setOptions(ClusterClientOptions.builder(
         createClientOptions(clusterRedisConfiguration.useSSL, clusterRedisConfiguration.mayBeSSLConfiguration))
       .topologyRefreshOptions(ClusterTopologyRefreshOptions.builder()
-        .enablePeriodicRefresh(Duration.ofSeconds(30))
+        .enablePeriodicRefresh(RedisClientFactory.TOPOLOGY_REFRESH_PERIOD)
         .enableAllAdaptiveRefreshTriggers()
         .build())
       .build())
