@@ -19,7 +19,9 @@
 
 package org.apache.james.backends.redis
 
-import io.lettuce.core.cluster.{ClusterClientOptions, RedisClusterClient}
+import java.time.Duration
+
+import io.lettuce.core.cluster.{ClusterClientOptions, ClusterTopologyRefreshOptions, RedisClusterClient}
 import io.lettuce.core.resource.{ClientResources, ThreadFactoryProvider}
 import io.lettuce.core.{AbstractRedisClient, ClientOptions, RedisClient, RedisURI, SslOptions, TimeoutOptions}
 import jakarta.annotation.PreDestroy
@@ -50,6 +52,10 @@ class RedisClientFactory @Singleton() @Inject()
       clusterRedisConfiguration.redisURI.value.asJava)
     redisClient.setOptions(ClusterClientOptions.builder(
         createClientOptions(clusterRedisConfiguration.useSSL, clusterRedisConfiguration.mayBeSSLConfiguration))
+      .topologyRefreshOptions(ClusterTopologyRefreshOptions.builder()
+        .enablePeriodicRefresh(Duration.ofSeconds(30))
+        .enableAllAdaptiveRefreshTriggers()
+        .build())
       .build())
     redisClient
   }
