@@ -40,6 +40,11 @@ might not even be desirable.
 
   The `rewriteSubject` option allows to rewritte subjects when asked by Rspamd.  
 
+  The `addSpamdResultHeader` option adds the `X-Spamd-Result` header recommended by Rspamd, holding its verdict and the
+symbols that matched, e.g. `default: False [1.50 / 14.00]; DMARC_POLICY_SOFTFAIL(1.00)[none]; R_SPF_NA(0.50)[]`. The value
+Rspamd asks for through its `milter_headers` module is used when present, otherwise it is built from the symbols of
+the scan. An `X-Spamd-Result` header already in the scanned mail is removed. Default to true.
+
   This mailet can scan mails against per-user Bayes by configure `perUserBayes` in `rspamd.properties`. This is achieved 
 through the use of Rspamd `Deliver-To` HTTP header. If true, Rspamd will be called for each recipient of the mail, which comes at a performance cost. If true, subjects are not rewritten.
 If true `virusProcessor` and `rejectSpamProcessor` are honnered per user, at the cost of email copies. Default to false.

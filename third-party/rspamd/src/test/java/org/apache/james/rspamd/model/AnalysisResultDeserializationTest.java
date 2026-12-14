@@ -59,6 +59,7 @@ public class AnalysisResultDeserializationTest {
             .score(5.2F)
             .requiredScore(7.0F)
             .hasVirus(false)
+            .spamdResult("default: True [5.20 / 7.00]; DATE_IN_PAST(0.10)[]")
             .build());
     }
 
@@ -95,6 +96,7 @@ public class AnalysisResultDeserializationTest {
             .requiredScore(7.0F)
             .desiredRewriteSubject("A rewritten ham subject")
             .hasVirus(false)
+            .spamdResult("default: True [5.20 / 7.00]; DATE_IN_PAST(0.10)[]")
             .build());
     }
 
@@ -228,6 +230,81 @@ public class AnalysisResultDeserializationTest {
             .score(3.5F)
             .requiredScore(14.0F)
             .virusNote("{\"name\":\"CLAM_VIRUS\",\"score\":0.0,\"metric_score\":0.0,\"options\":[\"Eicar-Signature\"]}")
+            .spamdResult("default: False [3.50 / 14.00]; ARC_NA(0.00)[]; CLAM_VIRUS(0.00)[Eicar-Signature]; DATE_IN_PAST(1.00)[51163]; "
+                + "DMARC_POLICY_SOFTFAIL(0.10)[linagora.com : No valid SPF, No valid DKIM,none]; FROM_HAS_DN(0.00)[]; "
+                + "HFILTER_HOSTNAME_UNKNOWN(2.50)[]; MIME_GOOD(-0.10)[multipart/mixed,text/plain]; MIME_TRACE(0.00)[0:+,1:+,2:+]; "
+                + "RCPT_COUNT_ONE(0.00)[1]; RCVD_COUNT_ZERO(0.00)[0]; R_DKIM_NA(0.00)[]; TO_DN_NONE(0.00)[]; TO_EQ_FROM(0.00)[]")
             .build());
+    }
+
+    @Test
+    void spamdResultShouldBeTheHeaderAskedByTheMilterHeadersModule() throws JsonProcessingException {
+        String json = "{\n" +
+            "  \"score\": 5.2,\n" +
+            "  \"required_score\": 7,\n" +
+            "  \"action\": \"add header\",\n" +
+            "  \"symbols\": {\n" +
+            "    \"DATE_IN_PAST\": {\"name\": \"DATE_IN_PAST\", \"score\": 0.1}\n" +
+            "  },\n" +
+            "  \"milter\": {\n" +
+            "    \"add_headers\": {\n" +
+            "      \"X-Spamd-Result\": {\"value\": \"default: True [5.20 / 7.00];\\r\\n\\tDATE_IN_PAST(0.10)[]\", \"order\": 0}\n" +
+            "    }\n" +
+            "  }\n" +
+            "}";
+
+        AnalysisResult analysisResult = new ObjectMapper().registerModule(new Jdk8Module()).readValue(json, AnalysisResult.class);
+
+        assertThat(analysisResult.getSpamdResult()).contains("default: True [5.20 / 7.00]; DATE_IN_PAST(0.10)[]");
+    }
+
+    @Test
+    void spamdResultShouldAcceptAMilterHeaderGivenAsAString() throws JsonProcessingException {
+        String json = "{\n" +
+            "  \"score\": 5.2,\n" +
+            "  \"required_score\": 7,\n" +
+            "  \"action\": \"add header\",\n" +
+            "  \"symbols\": {},\n" +
+            "  \"milter\": {\"add_headers\": {\"X-Spamd-Result\": \"default: True [5.20 / 7.00]\"}}\n" +
+            "}";
+
+        AnalysisResult analysisResult = new ObjectMapper().registerModule(new Jdk8Module()).readValue(json, AnalysisResult.class);
+
+        assertThat(analysisResult.getSpamdResult()).contains("default: True [5.20 / 7.00]");
+    }
+
+    @Test
+    void spamdResultShouldListTheSymbolsByNameWithTheirScoreAndOptions() throws JsonProcessingException {
+        String json = "{\n" +
+            "  \"score\": 1.5,\n" +
+            "  \"required_score\": 14,\n" +
+            "  \"action\": \"no action\",\n" +
+            "  \"symbols\": {\n" +
+            "    \"R_SPF_NA\": {\"name\": \"R_SPF_NA\", \"score\": 0.5},\n" +
+            "    \"DMARC_POLICY_SOFTFAIL\": {\"name\": \"DMARC_POLICY_SOFTFAIL\", \"score\": 1.0, \"options\": [\"linagora.com : No valid SPF\", \"none\"]}\n" +
+            "  }\n" +
+            "}";
+
+        AnalysisResult analysisResult = new ObjectMapper().registerModule(new Jdk8Module()).readValue(json, AnalysisResult.class);
+
+        assertThat(analysisResult.getSpamdResult())
+            .contains("default: False [1.50 / 14.00]; DMARC_POLICY_SOFTFAIL(1.00)[linagora.com : No valid SPF,none]; R_SPF_NA(0.50)[]");
+    }
+
+    @Test
+    void spamdResultShouldKeepOnlyPrintableAsciiFromTheSymbolOptions() throws JsonProcessingException {
+        String json = "{\n" +
+            "  \"score\": 1.0,\n" +
+            "  \"required_score\": 14,\n" +
+            "  \"action\": \"no action\",\n" +
+            "  \"symbols\": {\n" +
+            "    \"FROM_NAME\": {\"name\": \"FROM_NAME\", \"score\": 1.0, \"options\": [\"René\\u0000\\u000bX\\r\\nInjected: yes\"]}\n" +
+            "  }\n" +
+            "}";
+
+        AnalysisResult analysisResult = new ObjectMapper().registerModule(new Jdk8Module()).readValue(json, AnalysisResult.class);
+
+        assertThat(analysisResult.getSpamdResult())
+            .contains("default: False [1.00 / 14.00]; FROM_NAME(1.00)[Ren?  X Injected: yes]");
     }
 }

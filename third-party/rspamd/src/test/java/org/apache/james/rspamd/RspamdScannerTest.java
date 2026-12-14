@@ -30,6 +30,7 @@ import java.util.Collection;
 
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
+import jakarta.mail.internet.MimeUtility;
 
 import org.apache.james.core.MailAddress;
 import org.apache.james.core.Username;
@@ -141,6 +142,137 @@ class RspamdScannerTest {
                 .map(PerRecipientHeaders.Header::getName)
                 .collect(ImmutableList.toImmutableList()))
             .contains(RspamdScanner.FLAG_MAIL.asString(), RspamdScanner.STATUS_MAIL.asString());
+    }
+
+    @Test
+    void serviceShouldAddTheSpamdResultHeaderByDefault() throws Exception {
+        when(rspamdHttpClient.checkV2(any(Mail.class)))
+            .thenReturn(Mono.just(AnalysisResult.builder()
+                .action(AnalysisResult.Action.NO_ACTION)
+                .score(1.5F)
+                .requiredScore(14F)
+                .spamdResult("default: False [1.50 / 14.00]; R_SPF_NA(0.50)[]")
+                .build()));
+        Mail mail = FakeMail.builder()
+            .name("name")
+            .recipient("user1@exemple.com")
+            .mimeMessage(MimeMessageBuilder.mimeMessageBuilder()
+                .addToRecipient("user1@exemple.com")
+                .addFrom("sender@exemple.com")
+                .setSubject("testing")
+                .setText("Please!")
+                .build())
+            .build();
+
+        mailet.init(FakeMailetConfig.builder().build());
+        mailet.service(mail);
+
+        assertThat(mail.getPerRecipientSpecificHeaders()
+            .getHeadersForRecipient(new MailAddress("user1@exemple.com")))
+            .contains(PerRecipientHeaders.Header.builder()
+                .name("X-Spamd-Result")
+                .value("default: False [1.50 / 14.00]; R_SPF_NA(0.50)[]")
+                .build());
+    }
+
+    @Test
+    void serviceShouldRemoveASpamdResultHeaderWrittenBySender() throws Exception {
+        when(rspamdHttpClient.checkV2(any(Mail.class)))
+            .thenReturn(Mono.just(AnalysisResult.builder()
+                .action(AnalysisResult.Action.REJECT)
+                .score(20F)
+                .requiredScore(14F)
+                .spamdResult("default: True [20.00 / 14.00]")
+                .build()));
+        Mail mail = FakeMail.builder()
+            .name("name")
+            .recipient("user1@exemple.com")
+            .mimeMessage(MimeMessageBuilder.mimeMessageBuilder()
+                .addHeader("X-Spamd-Result", "default: False [0.00 / 14.00]")
+                .addToRecipient("user1@exemple.com")
+                .addFrom("sender@exemple.com")
+                .setSubject("testing")
+                .setText("Please!")
+                .build())
+            .build();
+
+        mailet.init(FakeMailetConfig.builder().build());
+        mailet.service(mail);
+
+        assertThat(mail.getMessage().getHeader("X-Spamd-Result")).isNull();
+        assertThat(mail.getPerRecipientSpecificHeaders()
+            .getHeadersForRecipient(new MailAddress("user1@exemple.com"))
+            .stream()
+            .filter(header -> header.getName().equals("X-Spamd-Result"))
+            .map(PerRecipientHeaders.Header::getValue))
+            .containsOnly("default: True [20.00 / 14.00]");
+    }
+
+    @Test
+    void serviceShouldFoldALongSpamdResultHeader() throws Exception {
+        String longResult = "default: False [1.50 / 14.00]" + "; R_SPF_NA(0.50)[]".repeat(100);
+        when(rspamdHttpClient.checkV2(any(Mail.class)))
+            .thenReturn(Mono.just(AnalysisResult.builder()
+                .action(AnalysisResult.Action.NO_ACTION)
+                .score(1.5F)
+                .requiredScore(14F)
+                .spamdResult(longResult)
+                .build()));
+        Mail mail = FakeMail.builder()
+            .name("name")
+            .recipient("user1@exemple.com")
+            .mimeMessage(MimeMessageBuilder.mimeMessageBuilder()
+                .addToRecipient("user1@exemple.com")
+                .addFrom("sender@exemple.com")
+                .setSubject("testing")
+                .setText("Please!")
+                .build())
+            .build();
+
+        mailet.init(FakeMailetConfig.builder().build());
+        mailet.service(mail);
+
+        String value = mail.getPerRecipientSpecificHeaders()
+            .getHeadersForRecipient(new MailAddress("user1@exemple.com"))
+            .stream()
+            .filter(header -> header.getName().equals("X-Spamd-Result"))
+            .map(PerRecipientHeaders.Header::getValue)
+            .findFirst()
+            .orElseThrow();
+        assertThat(value.split("\r\n")).allSatisfy(line -> assertThat(line.length()).isLessThanOrEqualTo(78));
+        assertThat(MimeUtility.unfold(value)).isEqualTo(longResult);
+    }
+
+    @Test
+    void serviceShouldNotAddTheSpamdResultHeaderWhenDisabled() throws Exception {
+        when(rspamdHttpClient.checkV2(any(Mail.class)))
+            .thenReturn(Mono.just(AnalysisResult.builder()
+                .action(AnalysisResult.Action.NO_ACTION)
+                .score(1.5F)
+                .requiredScore(14F)
+                .spamdResult("default: False [1.50 / 14.00]; R_SPF_NA(0.50)[]")
+                .build()));
+        Mail mail = FakeMail.builder()
+            .name("name")
+            .recipient("user1@exemple.com")
+            .mimeMessage(MimeMessageBuilder.mimeMessageBuilder()
+                .addToRecipient("user1@exemple.com")
+                .addFrom("sender@exemple.com")
+                .setSubject("testing")
+                .setText("Please!")
+                .build())
+            .build();
+
+        mailet.init(FakeMailetConfig.builder()
+            .setProperty("addSpamdResultHeader", "false")
+            .build());
+        mailet.service(mail);
+
+        assertThat(mail.getPerRecipientSpecificHeaders()
+            .getHeadersForRecipient(new MailAddress("user1@exemple.com"))
+            .stream()
+            .map(PerRecipientHeaders.Header::getName))
+            .doesNotContain("X-Spamd-Result");
     }
 
     @Test
