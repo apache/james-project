@@ -49,6 +49,25 @@ public class MessageContentExtractor {
     public static final String TEXT_PLAIN = "text/plain";
     private static final int MAX_MULTIPART_DEPTH = 16;
 
+    /**
+     * Whether {@link #extract(org.apache.james.mime4j.dom.Message)} may read this text part: the root text body of the
+     * message whatever its subtype, or a <code>text/plain</code> or <code>text/html</code> part of a multipart that is not
+     * an attachment. The others can be parsed with an empty body ({@link SelectiveTextBodyParser}) without changing
+     * the extracted content.
+     */
+    public static final SelectiveTextBodyParser.TextPartSelector READ_TEXT_PARTS = textPart -> {
+        if (textPart.isRoot()) {
+            return true;
+        }
+        if (textPart.inEmbeddedMessage()) {
+            // Embedded messages are never descended into
+            return false;
+        }
+        Entity part = textPart.part();
+        return (TEXT_PLAIN.equals(part.getMimeType()) || TEXT_HTML.equals(part.getMimeType()))
+            && (isNotAttachment(part) || isInlinedWithoutCid(part));
+    };
+
     public MessageContent extract(org.apache.james.mime4j.dom.Message message) throws IOException {
         Body body = message.getBody();
         if (body instanceof TextBody) {
@@ -121,8 +140,8 @@ public class MessageContentExtractor {
     }
 
     private MessageContent retrieveFirstReadablePart(Multipart multipart, Map<Entity, MessageContent> parsed, int depth) {
-        return retrieveFirstReadablePartMatching(multipart, this::isNotAttachment, parsed, depth)
-            .orElseGet(() -> retrieveFirstReadablePartMatching(multipart, this::isInlinedWithoutCid, parsed, depth)
+        return retrieveFirstReadablePartMatching(multipart, MessageContentExtractor::isNotAttachment, parsed, depth)
+            .orElseGet(() -> retrieveFirstReadablePartMatching(multipart, MessageContentExtractor::isInlinedWithoutCid, parsed, depth)
                 .orElse(MessageContent.empty()));
     }
 
@@ -154,11 +173,11 @@ public class MessageContentExtractor {
     }
 
     private Optional<String> getFirstMatchingTextBody(Multipart multipart, String mimeType) throws IOException {
-        Optional<String> firstMatchingTextBody = getFirstMatchingTextBody(multipart, mimeType, this::isNotAttachment);
+        Optional<String> firstMatchingTextBody = getFirstMatchingTextBody(multipart, mimeType, MessageContentExtractor::isNotAttachment);
         if (firstMatchingTextBody.isPresent()) {
             return firstMatchingTextBody;
         }
-        Optional<String> fallBackInlinedBodyWithoutCid = getFirstMatchingTextBody(multipart, mimeType, this::isInlinedWithoutCid);
+        Optional<String> fallBackInlinedBodyWithoutCid = getFirstMatchingTextBody(multipart, mimeType, MessageContentExtractor::isInlinedWithoutCid);
         return fallBackInlinedBodyWithoutCid;
     }
 
@@ -177,11 +196,11 @@ public class MessageContentExtractor {
             .flatMap(textBodyOptionalFunction);
     }
 
-    private boolean isNotAttachment(Entity part) {
+    private static boolean isNotAttachment(Entity part) {
         return part.getDispositionType() == null;
     }
 
-    private boolean isInlinedWithoutCid(Entity part) {
+    private static boolean isInlinedWithoutCid(Entity part) {
         return Objects.equals(part.getDispositionType(), MimeMessage.INLINE)
             && part.getHeader().getField(CONTENT_ID) == null;
     }

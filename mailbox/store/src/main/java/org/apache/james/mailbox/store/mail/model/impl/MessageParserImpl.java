@@ -43,11 +43,11 @@ import org.apache.james.mime4j.dom.field.ContentDispositionField;
 import org.apache.james.mime4j.dom.field.ContentIdField;
 import org.apache.james.mime4j.dom.field.ContentTypeField;
 import org.apache.james.mime4j.dom.field.ParsedField;
-import org.apache.james.mime4j.message.DefaultMessageBuilder;
 import org.apache.james.mime4j.message.DefaultMessageWriter;
 import org.apache.james.mime4j.stream.Field;
 import org.apache.james.mime4j.stream.MimeConfig;
 import org.apache.james.mime4j.util.MimeUtil;
+import org.apache.james.util.mime.SelectiveTextBodyParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -85,13 +85,12 @@ public class MessageParserImpl implements MessageParser {
 
     public ParsingResult retrieveAttachments(InputStream fullContent) throws IOException {
         Disposable.LeakAware.track();
-        DefaultMessageBuilder defaultMessageBuilder = new DefaultMessageBuilder();
-        defaultMessageBuilder.setMimeEntityConfig(MimeConfig.PERMISSIVE);
-        defaultMessageBuilder.setDecodeMonitor(DecodeMonitor.SILENT);
         FileBufferedBodyFactory bodyFactory = new FileBufferedBodyFactory();
-        defaultMessageBuilder.setBodyFactory(bodyFactory);
+        // Text parts that cannot be attachments (the body of the mail) are not decoded
+        SelectiveTextBodyParser parser = new SelectiveTextBodyParser(MimeConfig.PERMISSIVE, DecodeMonitor.SILENT, bodyFactory,
+            this::mayBeAttachment);
         try {
-            Message message = defaultMessageBuilder.parseMessage(fullContent);
+            Message message = parser.parseMessage(fullContent);
             return new ParsingResult(retrieveAttachments(message), bodyFactory::dispose);
         } catch (Exception e) {
             // Release associated temporary files
@@ -208,6 +207,22 @@ public class MessageParserImpl implements MessageParser {
     private boolean isInline(Optional<ContentDispositionField> contentDispositionField) {
         return contentDispositionField.map(ContentDispositionField::isInline)
             .orElse(false);
+    }
+
+    /**
+     * Whether {@link #retrieveAttachments(Message)} may keep this text part, or a message embedded in it, as an
+     * attachment: the others are parsed with an empty body.
+     */
+    private boolean mayBeAttachment(SelectiveTextBodyParser.TextPart textPart) {
+        if (textPart.inEmbeddedMessage()) {
+            // An embedded message attachment is written back whole
+            return true;
+        }
+        // Same contexts as retrieveAttachments(Message): a single part message and the parts of an alternative are the body
+        if (textPart.isRoot() || textPart.parentIs(Context.MULTIPART_ALTERNATIVE)) {
+            return isAttachment(textPart.part(), Context.BODY);
+        }
+        return isAttachment(textPart.part(), Context.OTHER);
     }
 
     private boolean isAttachment(Entity part, Context context) {
