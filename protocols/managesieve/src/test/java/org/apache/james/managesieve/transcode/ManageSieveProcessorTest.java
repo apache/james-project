@@ -32,6 +32,8 @@ import org.apache.james.managesieve.api.commands.CoreCommands;
 import org.apache.james.managesieve.util.SettableSession;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.google.common.collect.ImmutableList;
 
@@ -160,6 +162,14 @@ class ManageSieveProcessorTest {
     void haveSpaceShouldRejectAnEmptyScriptNameAsPutScriptDoes() throws Exception {
         assertThat(processor.handleRequest(session, "HAVESPACE \"\" 10\r\n"))
             .isEqualTo("NO \"Missing argument: script name\"\r\n");
+        assertThat(calls).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-1", "-99999", "+10"})
+    void haveSpaceShouldRejectASignedScriptSize(String size) throws Exception {
+        assertThat(processor.handleRequest(session, "HAVESPACE \"script\" " + size + "\r\n"))
+            .isEqualTo("NO \"Invalid argument: script size\"\r\n");
         assertThat(calls).isEmpty();
     }
 }

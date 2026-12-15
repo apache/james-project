@@ -68,6 +68,10 @@
                 <matcher match="SentByMailet"/>
             </matcher>
 
+            <!-- RFC 6409 section 8.3: add the Message-ID (and a missing Date) a submitting client left out -->
+            <mailet match="SMTPAuthSuccessful" class="SanitizeMimeMessageId">
+                <onMailetException>ignore</onMailetException>
+            </mailet>
             <mailet match="All" class="RemoveMimeHeader">
                 <name>bcc</name>
                 <onMailetException>ignore</onMailetException>
