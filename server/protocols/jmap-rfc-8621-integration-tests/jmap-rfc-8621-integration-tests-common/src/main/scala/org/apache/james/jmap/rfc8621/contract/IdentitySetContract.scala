@@ -2853,4 +2853,138 @@ trait IdentitySetContract {
            |}""".stripMargin)
   }
 
+  private def postIdentityRequest(request: String): io.restassured.response.ExtractableResponse[io.restassured.response.Response] =
+    `given`
+      .body(request)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+
+  /** Creates an identity in a first request; the next request supplies its id through `createdIds`. */
+  private def createIdentityInAPreviousRequest(name: String): String =
+    postIdentityRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:submission"],
+      |  "methodCalls": [["Identity/set", {
+      |    "accountId": "$bobAccountId",
+      |    "create": {"x": {"name": "$name", "email": "${bobUsername.asString}"}}
+      |  }, "createPrevious"]]
+      |}""".stripMargin)
+      .path[String]("methodResponses[0][1].created.x.id")
+
+  @Test
+  def updateShouldTargetTheIdentityCreatedByTheSameCall(): Unit = {
+    val previousId = createIdentityInAPreviousRequest("previous")
+
+    val response = postIdentityRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:submission"],
+      |  "createdIds": {"x": "$previousId"},
+      |  "methodCalls": [
+      |    ["Identity/set", {
+      |      "accountId": "$bobAccountId",
+      |      "create": {"x": {"name": "created", "email": "${bobUsername.asString}"}},
+      |      "update": {"#x": {"name": "renamed"}}
+      |    }, "c1"],
+      |    ["Identity/get", {"accountId": "$bobAccountId", "ids": ["$previousId", "#x"], "properties": ["name"]}, "c2"]
+      |  ]
+      |}""".stripMargin)
+    val createdId = response.path[String]("methodResponses[0][1].created.x.id")
+
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1].updated")
+      .isEqualTo(s"""{"$createdId": {}}""")
+    assertThatJson(response.body.asString)
+      .withOptions(IGNORING_ARRAY_ORDER)
+      .inPath("methodResponses[1][1].list")
+      .isEqualTo(s"""[
+        |  {"id": "$previousId", "name": "previous"},
+        |  {"id": "$createdId", "name": "renamed"}
+        |]""".stripMargin)
+  }
+
+  @Test
+  def destroyShouldTargetTheIdentityCreatedByTheSameCall(): Unit = {
+    val previousId = createIdentityInAPreviousRequest("previous")
+
+    val response = postIdentityRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:submission"],
+      |  "createdIds": {"x": "$previousId"},
+      |  "methodCalls": [
+      |    ["Identity/set", {
+      |      "accountId": "$bobAccountId",
+      |      "create": {"x": {"name": "created", "email": "${bobUsername.asString}"}},
+      |      "destroy": ["#x"]
+      |    }, "c1"],
+      |    ["Identity/get", {"accountId": "$bobAccountId", "ids": ["$previousId", "#x"], "properties": ["name"]}, "c2"]
+      |  ]
+      |}""".stripMargin)
+    val createdId = response.path[String]("methodResponses[0][1].created.x.id")
+
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1].destroyed")
+      .isEqualTo(s"""["$createdId"]""")
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[1][1]")
+      .isEqualTo(s"""{
+        |  "accountId": "$bobAccountId",
+        |  "state": "$${json-unit.ignore}",
+        |  "list": [{"id": "$previousId", "name": "previous"}],
+        |  "notFound": ["$createdId"]
+        |}""".stripMargin)
+  }
+
+  @Test
+  def destroyShouldTargetThePreviousMappingWhenTheSameCallCreationFails(): Unit = {
+    val previousId = createIdentityInAPreviousRequest("previous")
+
+    val response = postIdentityRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:submission"],
+      |  "createdIds": {"x": "$previousId"},
+      |  "methodCalls": [
+      |    ["Identity/set", {
+      |      "accountId": "$bobAccountId",
+      |      "create": {"x": {"name": "forbidden", "email": "$bobAliasAddress"}},
+      |      "destroy": ["#x"]
+      |    }, "c1"]
+      |  ]
+      |}""".stripMargin)
+
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{
+        |  "accountId": "$bobAccountId",
+        |  "newState": "$${json-unit.ignore}",
+        |  "notCreated": {"x": {"type": "forbiddenFrom", "description": "Can not send from $bobAliasAddress"}},
+        |  "destroyed": ["$previousId"]
+        |}""".stripMargin)
+    assertThatJson(response.body.asString)
+      .inPath("createdIds")
+      .isEqualTo(s"""{"x": "$previousId"}""")
+  }
+
+  @Test
+  def destroyShouldNotFollowACreationReferenceTwice(): Unit = {
+    val previousId = createIdentityInAPreviousRequest("previous")
+
+    val response = postIdentityRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:submission"],
+      |  "createdIds": {"x": "#y", "y": "$previousId"},
+      |  "methodCalls": [
+      |    ["Identity/set", {"accountId": "$bobAccountId", "destroy": ["#x"]}, "c1"],
+      |    ["Identity/get", {"accountId": "$bobAccountId", "ids": ["$previousId"], "properties": ["name"]}, "c2"]
+      |  ]
+      |}""".stripMargin)
+
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1].destroyed")
+      .isAbsent()
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1].notDestroyed")
+      .isEqualTo(s"""{"#y": {"type": "invalidArguments", "description": "$${json-unit.ignore}"}}""")
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[1][1].list")
+      .isEqualTo(s"""[{"id": "$previousId", "name": "previous"}]""")
+  }
 }

@@ -26,6 +26,8 @@ import org.apache.james.jmap.core.SetError
 import org.apache.james.jmap.core.SetError.SetErrorDescription
 import org.apache.james.jmap.mail.{IdentitySetRequest, UnparsedIdentityId}
 import org.apache.james.jmap.method.IdentitySetDeletePerformer.{IdentityDeletionFailure, IdentityDeletionResult, IdentityDeletionResults, IdentityDeletionSuccess}
+import org.apache.james.jmap.method.SetTargetResolver.UnresolvedReferenceException
+import org.apache.james.jmap.routes.ProcessingContext
 import org.apache.james.mailbox.MailboxSession
 import org.slf4j.LoggerFactory
 import reactor.core.scala.publisher.{SFlux, SMono}
@@ -36,6 +38,9 @@ object IdentitySetDeletePerformer {
   case class IdentityDeletionSuccess(identityId: IdentityId) extends IdentityDeletionResult
   case class IdentityDeletionFailure(identityId: UnparsedIdentityId, exception: Throwable) extends IdentityDeletionResult {
     def asIdentitySetError: SetError = exception match {
+      case e: UnresolvedReferenceException =>
+        LOGGER.info("Identity/set destroy failed: {}", e.getMessage)
+        SetError.invalidArguments(SetErrorDescription(e.getMessage))
       case e: IdentityForbiddenDeleteException =>
         LOGGER.info("Forbidden to delete server set identity")
         SetError.forbidden(SetErrorDescription(e.getMessage))
@@ -64,10 +69,10 @@ object IdentitySetDeletePerformer {
 }
 
 class IdentitySetDeletePerformer @Inject()(identityRepository: IdentityRepository) {
-  def destroy(identitySetRequest: IdentitySetRequest, mailboxSession: MailboxSession): SMono[IdentityDeletionResults] =
-    SFlux.fromIterable(identitySetRequest.destroy.getOrElse(Seq()))
-      .flatMap(unparsedId => delete(unparsedId, mailboxSession)
-        .onErrorRecover(e => IdentityDeletionFailure(unparsedId, e)),
+  def destroy(identitySetRequest: IdentitySetRequest, mailboxSession: MailboxSession, processingContext: ProcessingContext): SMono[IdentityDeletionResults] =
+    SFlux.fromIterable(SetTargetResolver.destroys(identitySetRequest.destroy.getOrElse(Seq()), IdentityTargets.keys, processingContext))
+      .flatMap(target => target.resolution.fold(SMono.error[IdentityDeletionResult], _ => delete(target.errorKey, mailboxSession))
+        .onErrorRecover(e => IdentityDeletionFailure(target.errorKey, e)),
         maxConcurrency = 5)
       .collectSeq()
       .map(IdentityDeletionResults)
