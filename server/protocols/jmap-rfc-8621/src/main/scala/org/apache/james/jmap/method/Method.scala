@@ -80,6 +80,14 @@ object DeferredCreationReferences {
     }
   }
 
+  /** Every `update` key and `destroy` entry, so that the method resolves each target exactly once. */
+  def allTargetPaths(arguments: Arguments): Set[JsPath] =
+    keyPaths(arguments, "update", _ => true) ++ allDestroyPaths(arguments)
+
+  /** Every `destroy` entry. */
+  def allDestroyPaths(arguments: Arguments): Set[JsPath] =
+    elementPaths(arguments, "destroy", _ => true)
+
   private def keyPaths(arguments: Arguments, property: String, selected: String => Boolean): Set[JsPath] =
     (arguments.value \ property).asOpt[JsObject]
       .map(_.keys.filter(selected).map(key => JsPath \ property \ key).toSet)
@@ -101,6 +109,19 @@ object DeferredCreationReferences {
 trait SameCallCreationTargets extends DeferredCreationReferences {
   override def deferredCreationReferencePaths(arguments: Arguments, processingContext: ProcessingContext): Set[JsPath] =
     DeferredCreationReferences.sameCallTargetPaths(arguments, processingContext)
+}
+
+/**
+ * A `/set` method resolving its update and destroy targets with the context recorded after its creates.
+ *
+ * Every target is left as sent: RFC 8620 §5.3 processes creates before updates and destroys. The method resolves it with
+ * [[SetTargetResolver]] once its creates are recorded, so that `#creationId` reaches the object created by this call,
+ * or the previous mapping when that creation failed. Each target is resolved once: a server id that looks like a
+ * creation reference is not followed again.
+ */
+trait PostCreateTargets extends DeferredCreationReferences {
+  override def deferredCreationReferencePaths(arguments: Arguments, processingContext: ProcessingContext): Set[JsPath] =
+    DeferredCreationReferences.allTargetPaths(arguments)
 }
 
 trait WithAccountId {
