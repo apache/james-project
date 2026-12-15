@@ -637,7 +637,7 @@
         <jakarta.servlet-api.version>6.0.0</jakarta.servlet-api.version>
         <jakarta.activation-api.version>2.1.4</jakarta.activation-api.version>
 
-        <jsieve.version>0.8</jsieve.version>
+        <jsieve.version>0.9</jsieve.version>
         <spring.version>6.2.19</spring.version>
         <activmq-artemis.version>2.57.0</activmq-artemis.version>
         <apache-jspf-resolver.version>1.0.6</apache-jspf-resolver.version>
