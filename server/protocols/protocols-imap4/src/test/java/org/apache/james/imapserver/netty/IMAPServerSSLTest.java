@@ -28,6 +28,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocket;
 import javax.net.ssl.TrustManager;
 
 import org.apache.james.mailbox.MailboxSession;
@@ -37,6 +38,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+
 
 @SuppressWarnings("checkstyle:membername")
 class IMAPServerSSLTest extends AbstractIMAPServerTest {
@@ -45,10 +50,12 @@ class IMAPServerSSLTest extends AbstractIMAPServerTest {
     private MessageManager inbox;
     private Socket clientConnection;
 
+    private int port;
+
     @BeforeEach
     void beforeEach() throws Exception {
         imapServer = createImapServer("imapServerSSL.xml");
-        int port = imapServer.getListenAddresses().get(0).getPort();
+        port = imapServer.getListenAddresses().get(0).getPort();
         mailboxSession = memoryIntegrationResources.getMailboxManager().createSystemSession(USER);
         memoryIntegrationResources.getMailboxManager()
             .createMailbox(MailboxPath.inbox(USER), mailboxSession);
@@ -87,6 +94,31 @@ class IMAPServerSSLTest extends AbstractIMAPServerTest {
     void startTlsCapabilityShouldNotBeAdvertisedWhenSSLSocket() throws Exception {
         clientConnection.getOutputStream().write("a0 CAPABILITY\r\n".getBytes(StandardCharsets.UTF_8));
         assertThat(readString(clientConnection)).doesNotContain("STARTTLS");
+    }
+
+    @Test
+    void invalidTlsRecordShouldNotBeLoggedAsAnError() throws Exception {
+        ListAppender<ILoggingEvent> listAppender = getListAppenderForClass(ImapChannelUpstreamHandler.class);
+
+        try (Socket plainConnection = new Socket()) {
+            plainConnection.connect(new InetSocketAddress(LOCALHOST_IP, port));
+            SSLContext ctx = SSLContext.getInstance("TLS");
+            ctx.init(null, new TrustManager[]{new BlindTrustManager()}, null);
+            SSLSocket tlsConnection = (SSLSocket) ctx.getSocketFactory().createSocket(plainConnection, LOCALHOST_IP, port, false);
+            tlsConnection.startHandshake();
+            readString(tlsConnection);
+
+            // Once the TLS session is established, a record announcing an unknown protocol version
+            plainConnection.getOutputStream().write(new byte[] {0x17, 0x03, 0x09, 0x00, 0x05, 0x01, 0x02, 0x03, 0x04, 0x05});
+            plainConnection.getOutputStream().flush();
+            // The server answers a TLS alert then closes the connection
+            plainConnection.getInputStream().readAllBytes();
+        }
+        Thread.sleep(100);
+
+        assertThat(listAppender.list)
+            .filteredOn(event -> event.getLevel().equals(Level.ERROR))
+            .isEmpty();
     }
 
     private String readString(Socket channel) throws IOException {
