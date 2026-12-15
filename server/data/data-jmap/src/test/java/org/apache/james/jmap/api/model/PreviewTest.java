@@ -104,6 +104,27 @@ class PreviewTest {
             .satisfies(html -> assertThat(html).hasSize(Preview.Factory.MAX_HTML_LENGTH));
     }
 
+    @Test
+    void factoryShouldUseTheBodyWhenATextAttachmentComesFirst() throws Exception {
+        Preview.Factory factory = new Preview.Factory(new MessageContentExtractor(), html -> html);
+        String message = "Content-Type: multipart/mixed; boundary=\"b\"\r\n" +
+            "\r\n" +
+            "--b\r\n" +
+            "Content-Type: text/csv\r\n" +
+            "Content-Disposition: attachment; filename=\"data.csv\"\r\n" +
+            "Content-Transfer-Encoding: base64\r\n" +
+            "\r\n" +
+            Base64.getMimeEncoder().encodeToString("a,b\r\n1,2\r\n".getBytes(StandardCharsets.UTF_8)) + "\r\n" +
+            "--b\r\n" +
+            "Content-Type: text/plain; charset=UTF-8\r\n" +
+            "Content-Transfer-Encoding: quoted-printable\r\n" +
+            "\r\n" +
+            "Hello James=3D\r\n" +
+            "--b--\r\n";
+
+        assertThat(factory.fromMessageAsString(message)).isEqualTo(Preview.from("Hello James="));
+    }
+
     @Nested
     class ComputeTest {
         

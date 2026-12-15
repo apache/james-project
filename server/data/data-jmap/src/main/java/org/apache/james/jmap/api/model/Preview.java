@@ -31,11 +31,12 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.james.jmap.mime4j.AvoidBinaryBodyReadingBodyFactory;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.model.MessageResult;
+import org.apache.james.mime4j.codec.DecodeMonitor;
 import org.apache.james.mime4j.dom.Message;
-import org.apache.james.mime4j.message.DefaultMessageBuilder;
 import org.apache.james.mime4j.stream.MimeConfig;
 import org.apache.james.util.html.HtmlTextExtractor;
 import org.apache.james.util.mime.MessageContentExtractor;
+import org.apache.james.util.mime.SelectiveTextBodyParser;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.MoreObjects;
@@ -90,10 +91,10 @@ public class Preview {
         }
 
         private Message parse(InputStream inputStream) throws IOException {
-            DefaultMessageBuilder defaultMessageBuilder = new DefaultMessageBuilder();
-            defaultMessageBuilder.setMimeEntityConfig(MimeConfig.PERMISSIVE);
-            defaultMessageBuilder.setBodyFactory(new AvoidBinaryBodyReadingBodyFactory());
-            return defaultMessageBuilder.parseMessage(inputStream);
+            // Text parts the extractor never reads (text attachments, text/csv, text/calendar...) are not decoded
+            return new SelectiveTextBodyParser(MimeConfig.PERMISSIVE, DecodeMonitor.SILENT, new AvoidBinaryBodyReadingBodyFactory(),
+                MessageContentExtractor.READ_TEXT_PARTS)
+                .parseMessage(inputStream);
         }
     }
 

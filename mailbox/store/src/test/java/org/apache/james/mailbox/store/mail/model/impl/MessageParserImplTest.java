@@ -23,8 +23,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import org.apache.james.mailbox.model.Cid;
 import org.apache.james.mailbox.model.ContentType;
@@ -36,12 +41,19 @@ import org.apache.james.mdn.fields.Disposition;
 import org.apache.james.mdn.fields.ReportingUserAgent;
 import org.apache.james.mdn.sending.mode.DispositionSendingMode;
 import org.apache.james.mdn.type.DispositionType;
+import org.apache.james.mime4j.codec.DecodeMonitor;
 import org.apache.james.mime4j.dom.Message;
+import org.apache.james.mime4j.message.DefaultMessageBuilder;
 import org.apache.james.mime4j.message.DefaultMessageWriter;
+import org.apache.james.mime4j.stream.MimeConfig;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+
+import com.google.common.collect.ImmutableList;
+import com.google.common.hash.Hashing;
 
 class MessageParserImplTest {
     MessageParserImpl testee;
@@ -377,5 +389,66 @@ class MessageParserImplTest {
             new ByteArrayInputStream(message.getBytes(StandardCharsets.UTF_8)));
 
         assertThat(result.getAttachments().get(0).getName()).contains("a b");
+    }
+
+    static Stream<String> emlResources() throws Exception {
+        try (Stream<Path> files = Files.list(Paths.get(ClassLoader.getSystemResource("eml").toURI()))) {
+            return files.map(path -> path.getFileName().toString())
+                .filter(name -> name.endsWith(".eml"))
+                .sorted()
+                .toList()
+                .stream();
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("emlResources")
+    void retrieveAttachmentsShouldNotChangeWhenSkippingTheTextBodies(String eml) throws Exception {
+        // Reference: the whole message decoded, as before text bodies were skipped
+        DefaultMessageBuilder builder = new DefaultMessageBuilder();
+        builder.setMimeEntityConfig(MimeConfig.PERMISSIVE);
+        builder.setDecodeMonitor(DecodeMonitor.SILENT);
+        Message fullyDecoded = builder.parseMessage(ClassLoader.getSystemResourceAsStream("eml/" + eml));
+
+        MessageParser.ParsingResult result = testee.retrieveAttachments(ClassLoader.getSystemResourceAsStream("eml/" + eml));
+
+        assertThat(describe(result.getAttachments()))
+            .isEqualTo(describe(testee.retrieveAttachments(fullyDecoded)));
+    }
+
+    private List<String> describe(List<ParsedAttachment> attachments) throws Exception {
+        ImmutableList.Builder<String> descriptions = ImmutableList.builder();
+        for (ParsedAttachment attachment : attachments) {
+            descriptions.add(attachment.getContentType().asString() + " " + attachment.getName() + " " + attachment.getCid()
+                + " " + attachment.isInline() + " " + Hashing.sha256().hashBytes(attachment.getContent().read()));
+        }
+        return descriptions.build();
+    }
+
+    @Test
+    void retrieveAttachmentsShouldKeepATextAttachmentPlacedBeforeTheBody() throws Exception {
+        String message = "Content-Type: multipart/mixed; boundary=\"b\"\r\n" +
+            "\r\n" +
+            "--b\r\n" +
+            "Content-Type: text/csv\r\n" +
+            "Content-Disposition: attachment; filename=\"data.csv\"\r\n" +
+            "Content-Transfer-Encoding: base64\r\n" +
+            "\r\n" +
+            Base64.getMimeEncoder().encodeToString("a,b\r\n1,2\r\n".getBytes(StandardCharsets.UTF_8)) + "\r\n" +
+            "--b\r\n" +
+            "Content-Type: text/plain; charset=UTF-8\r\n" +
+            "Content-Transfer-Encoding: quoted-printable\r\n" +
+            "\r\n" +
+            "the body=3D\r\n" +
+            "--b--\r\n";
+
+        List<ParsedAttachment> attachments = testee.retrieveAttachments(new ByteArrayInputStream(message.getBytes(StandardCharsets.UTF_8)))
+            .getAttachments();
+
+        assertThat(attachments).singleElement()
+            .satisfies(attachment -> {
+                assertThat(attachment.getName()).contains("data.csv");
+                assertThat(attachment.getContent().asCharSource(StandardCharsets.UTF_8).read()).isEqualTo("a,b\r\n1,2\r\n");
+            });
     }
 }
