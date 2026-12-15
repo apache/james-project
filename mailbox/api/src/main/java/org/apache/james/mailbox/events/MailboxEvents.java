@@ -571,7 +571,14 @@ public interface MailboxEvents {
 
     record MessageContentDeletionEvent(EventId eventId, Username username, MailboxId mailboxId, MailboxACL mailboxACL, MessageId messageId, long size,
                                        Instant internalDate, Flags flags, boolean hasAttachments, Optional<String> headerBlobId, Optional<String> headerContent,
-                                       String bodyBlobId, Optional<String> mailboxPath) implements Event {
+                                       String bodyBlobId, Optional<String> mailboxPath, boolean deferredBlobDeletion) implements Event {
+
+        public MessageContentDeletionEvent(EventId eventId, Username username, MailboxId mailboxId, MailboxACL mailboxACL, MessageId messageId, long size,
+                                           Instant internalDate, Flags flags, boolean hasAttachments, Optional<String> headerBlobId, Optional<String> headerContent,
+                                           String bodyBlobId, Optional<String> mailboxPath) {
+            this(eventId, username, mailboxId, mailboxACL, messageId, size, internalDate, flags, hasAttachments, headerBlobId, headerContent,
+                bodyBlobId, mailboxPath, false);
+        }
 
         @Override
         public EventId getEventId() {

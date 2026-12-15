@@ -147,8 +147,9 @@ private object DTO {
                                          headerBlobId: Option[String],
                                          headerContent: Option[String],
                                          bodyBlobId: String,
-                                         mailboxPath: Option[String] = None) extends Event {
-    override def toJava: JavaEvent = new JavaMessageContentDeletionEvent(eventId, username, mailboxId, mailboxACL.map(_.toJava).getOrElse(new JavaMailboxACL()), messageId, size, internalDate, DTOs.Flags.toJavaFlags(flags.getOrElse(DTOs.Flags.empty)), hasAttachments, headerBlobId.toJava, headerContent.toJava, bodyBlobId, mailboxPath.toJava)
+                                         mailboxPath: Option[String] = None,
+                                         deferredBlobDeletion: Option[Boolean] = None) extends Event {
+    override def toJava: JavaEvent = new JavaMessageContentDeletionEvent(eventId, username, mailboxId, mailboxACL.map(_.toJava).getOrElse(new JavaMailboxACL()), messageId, size, internalDate, DTOs.Flags.toJavaFlags(flags.getOrElse(DTOs.Flags.empty)), hasAttachments, headerBlobId.toJava, headerContent.toJava, bodyBlobId, mailboxPath.toJava, deferredBlobDeletion.getOrElse(false))
   }
 }
 
@@ -257,7 +258,8 @@ private object ScalaConverter {
       headerBlobId = event.headerBlobId().toScala,
       bodyBlobId = event.bodyBlobId(),
       headerContent = event.headerContent().toScala,
-      mailboxPath = event.mailboxPath().toScala)
+      mailboxPath = event.mailboxPath().toScala,
+      deferredBlobDeletion = Some(event.deferredBlobDeletion()).filter(identity))
 
   def toScala(javaEvent: JavaEvent): Event = javaEvent match {
     case e: JavaAdded => toScala(e)
