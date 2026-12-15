@@ -226,7 +226,7 @@
       <code>
   &lt;dependency&gt;
     &lt;groupId&gt;org.apache.james.jdkim&lt;/groupId&gt;
-    &lt;artifactId&gt;apache-jdkim&lt;/artifactId&gt;
+    &lt;artifactId&gt;apache-jdkim-library&lt;/artifactId&gt;
     &lt;version&gt;0.6&lt;/version&gt;
   &lt;/dependency&gt;
       </code>
