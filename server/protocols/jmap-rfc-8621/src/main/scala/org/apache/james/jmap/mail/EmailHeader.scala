@@ -28,7 +28,7 @@ import org.apache.james.jmap.api.model.EmailAddress
 import org.apache.james.jmap.core.UTCDate
 import org.apache.james.mime4j.codec.{DecodeMonitor, DecoderUtil}
 import org.apache.james.mime4j.dom.address.{AddressList, Group, Address => Mime4jAddress, Mailbox => Mime4jMailbox}
-import org.apache.james.mime4j.field.{AddressListFieldImpl, ContentLocationFieldImpl, DateTimeFieldImpl, Fields}
+import org.apache.james.mime4j.field.{AddressListFieldImpl, ContentLocationFieldLenientImpl, DateTimeFieldImpl, Fields}
 import org.apache.james.mime4j.stream.{Field, RawField}
 import org.apache.james.mime4j.util.MimeUtil
 
@@ -125,7 +125,9 @@ object DateHeaderValue {
 
 object URLsHeaderValue {
   def from(field: Field): URLsHeaderValue = {
-    val url: Option[List[HeaderURL]] = Option(ContentLocationFieldImpl.PARSER.parse(field, DecodeMonitor.SILENT).getLocation)
+    // The lenient Content-Location parser (hand written) unfolds, drops comments and whitespace as the strict one does,
+    // without its JavaCC parser that allocates about 40 KB per call
+    val url: Option[List[HeaderURL]] = Option(ContentLocationFieldLenientImpl.PARSER.parse(field, DecodeMonitor.SILENT).getLocation)
       .map(urls => urls.split(',')
         .toList
         .flatMap(url => {
