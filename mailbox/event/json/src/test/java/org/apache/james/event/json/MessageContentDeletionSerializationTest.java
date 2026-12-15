@@ -109,6 +109,49 @@ class MessageContentDeletionSerializationTest {
         }
         """;
 
+    private static final MessageContentDeletionEvent EVENT_WITH_DEFERRED_BLOB_DELETION = new MessageContentDeletionEvent(
+        EVENT_ID,
+        USERNAME,
+        MAILBOX_ID,
+        MAILBOX_ACL,
+        MESSAGE_ID,
+        SIZE,
+        INTERNAL_DATE,
+        FLAGS,
+        HAS_ATTACHMENTS,
+        HEADER_BLOB_ID,
+        HEADER_CONTENT,
+        BODY_BLOB_ID,
+        Optional.empty(),
+        true);
+
+    private static final String JSON_WITH_DEFERRED_BLOB_DELETION = """
+        {
+            "MessageContentDeletionEvent": {
+                "eventId": "6e0dd59d-660e-4d9b-b22f-0354479f47b4",
+                "username": "user@domain.tld",
+                "size": 12345,
+                "hasAttachments": true,
+                "internalDate": "2024-12-15T08:23:45Z",
+                "flags": {
+                    "systemFlags": ["Flagged"],
+                    "userFlags": ["$Forwarded"]
+                },
+                "mailboxId": "18",
+                "mailboxACL": {
+                    "entries": {
+                        "bob@domain.tld": "r"
+                    }
+                },
+                "headerBlobId": "header-blob-id",
+                "messageId": "42",
+                "bodyBlobId": "body-blob-id",
+                "headerContent": "Header: value",
+                "deferredBlobDeletion": true
+            }
+        }
+        """;
+
     private static final MessageContentDeletionEvent EVENT = new MessageContentDeletionEvent(
         EVENT_ID,
         USERNAME,
@@ -252,6 +295,23 @@ class MessageContentDeletionSerializationTest {
     @Test
     void messageContentDeletionEventWithMailboxPathShouldBeWellDeserialized() {
         assertThat(EVENT_SERIALIZER.fromJson(JSON_WITH_MAILBOX_PATH).get()).isEqualTo(EVENT_WITH_MAILBOX_PATH);
+    }
+
+    @Test
+    void messageContentDeletionEventWithDeferredBlobDeletionShouldBeWellSerialized() {
+        assertThatJson(EVENT_SERIALIZER.toJson(EVENT_WITH_DEFERRED_BLOB_DELETION).json()).isEqualTo(JSON_WITH_DEFERRED_BLOB_DELETION);
+    }
+
+    @Test
+    void messageContentDeletionEventWithDeferredBlobDeletionShouldBeWellDeserialized() {
+        assertThat(EVENT_SERIALIZER.fromJson(JSON_WITH_DEFERRED_BLOB_DELETION).get()).isEqualTo(EVENT_WITH_DEFERRED_BLOB_DELETION);
+    }
+
+    @Test
+    void messageContentDeletionEventWithoutDeferredBlobDeletionShouldNotDeferBlobDeletion() {
+        MessageContentDeletionEvent event = (MessageContentDeletionEvent) EVENT_SERIALIZER.fromJson(JSON).get();
+
+        assertThat(event.deferredBlobDeletion()).isFalse();
     }
 
     @Test
