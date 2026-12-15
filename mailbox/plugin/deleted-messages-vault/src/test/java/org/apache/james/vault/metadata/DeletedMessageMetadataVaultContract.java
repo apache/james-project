@@ -56,6 +56,16 @@ public interface DeletedMessageMetadataVaultContract {
     }
 
     @Test
+    default void storeShouldBeIdempotent() {
+        Mono.from(metadataVault().store(DELETED_MESSAGE)).block();
+
+        assertThatCode(() -> Mono.from(metadataVault().store(DELETED_MESSAGE)).block())
+            .doesNotThrowAnyException();
+        assertThat(Flux.from(metadataVault().listMessages(BUCKET_NAME, USERNAME)).toStream())
+            .containsOnly(DELETED_MESSAGE);
+    }
+
+    @Test
     default void listMessagesShouldContainAllPreviouslyInsertedMessages() {
         Mono.from(metadataVault().store(DELETED_MESSAGE)).block();
         Mono.from(metadataVault().store(DELETED_MESSAGE_2)).block();
