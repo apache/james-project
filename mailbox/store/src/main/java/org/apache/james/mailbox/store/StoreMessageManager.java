@@ -848,6 +848,8 @@ public class StoreMessageManager implements MessageManager {
 
         return Flux.fromIterable(sets)
             .concatMap(set -> retrieveOriginalRows(set, session))
+            // Overlapping ranges would copy a message twice
+            .distinct(MailboxMessage::getUid)
             .window(batchSizes.getCopyBatchSize().orElse(Integer.MAX_VALUE))
             .concatMap(window -> window.collectList()
                 .flatMap(originalRows -> to.copy(originalRows, session).collectList()
@@ -935,6 +937,8 @@ public class StoreMessageManager implements MessageManager {
 
         return Flux.fromIterable(sets)
             .concatMap(set -> retrieveOriginalRows(set, session))
+            // Overlapping ranges would move a message twice
+            .distinct(MailboxMessage::getUid)
             .window(batchSizes.getCopyBatchSize().orElse(Integer.MAX_VALUE))
             .concatMap(window -> window
                 .collectList()

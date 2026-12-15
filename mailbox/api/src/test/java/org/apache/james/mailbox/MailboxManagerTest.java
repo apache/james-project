@@ -3274,6 +3274,53 @@ public abstract class MailboxManagerTest<T extends MailboxManager> {
         }
 
         @Test
+        void moveMessagesShouldSupportOverlappingRanges() throws Exception {
+            assumeTrue(mailboxManager.hasCapability(MailboxCapabilities.ACL));
+            assumeTrue(mailboxManager.hasCapability(MailboxCapabilities.Move));
+
+            session = mailboxManager.createSystemSession(USER_1);
+
+            MailboxPath inbox = MailboxPath.inbox(session);
+            MailboxId inboxId = mailboxManager.createMailbox(inbox, session).get();
+
+            MailboxPath otherMailbox = MailboxPath.forUser(USER_1, "otherMailbox");
+            MailboxId otherMailboxId = mailboxManager.createMailbox(otherMailbox, session).get();
+
+            MessageManager inboxMessageManager = mailboxManager.getMailbox(inbox, session);
+
+            ComposedMessageId composedMessageId1 = inboxMessageManager
+                .appendMessage(AppendCommand.from(message), session)
+                .getId();
+            MessageId messageId2 = inboxMessageManager
+                .appendMessage(AppendCommand.from(message), session)
+                .getId()
+                .getMessageId();
+
+            Flux.from(mailboxManager.moveMessagesReactive(
+                    ImmutableList.of(MessageRange.one(composedMessageId1.getUid()), MessageRange.one(composedMessageId1.getUid())),
+                    inboxId, otherMailboxId, session))
+                .collectList()
+                .block();
+
+            MultimailboxesSearchQuery inboxQuery = MultimailboxesSearchQuery
+                .from(SearchQuery.matchAll())
+                .inMailboxes(inboxId)
+                .build();
+
+            MultimailboxesSearchQuery otherMailboxQuery = MultimailboxesSearchQuery
+                .from(SearchQuery.matchAll())
+                .inMailboxes(otherMailboxId)
+                .build();
+
+            assertThat(Flux.from(mailboxManager.search(inboxQuery, session, DEFAULT_MAXIMUM_LIMIT))
+                .collectList().block())
+                .containsExactly(messageId2);
+            assertThat(Flux.from(mailboxManager.search(otherMailboxQuery, session, DEFAULT_MAXIMUM_LIMIT))
+                .collectList().block())
+                .containsExactly(composedMessageId1.getMessageId());
+        }
+
+        @Test
         void moveMessagesShouldThrowWhenMovingMessageFromMailboxNotBelongingToSameUser() throws Exception {
             MailboxSession sessionUser1 = mailboxManager.createSystemSession(USER_1);
             MailboxSession sessionUser2 = mailboxManager.createSystemSession(USER_2);
@@ -3409,6 +3456,32 @@ public abstract class MailboxManagerTest<T extends MailboxManager> {
             assertThat(Flux.from(mailboxManager.search(otherMailboxQuery, session, DEFAULT_MAXIMUM_LIMIT))
                 .collectList().block())
                 .containsExactly(messageId1);
+        }
+
+        @Test
+        void copyMessagesShouldCopyOnceWhenOverlappingRanges() throws Exception {
+            assumeTrue(mailboxManager.hasCapability(MailboxCapabilities.ACL));
+
+            session = mailboxManager.createSystemSession(USER_1);
+
+            MailboxPath inbox = MailboxPath.inbox(session);
+            MailboxId inboxId = mailboxManager.createMailbox(inbox, session).get();
+
+            MailboxPath otherMailbox = MailboxPath.forUser(USER_1, "otherMailbox");
+            MailboxId otherMailboxId = mailboxManager.createMailbox(otherMailbox, session).get();
+
+            ComposedMessageId composedMessageId1 = mailboxManager.getMailbox(inbox, session)
+                .appendMessage(AppendCommand.from(message), session)
+                .getId();
+
+            Flux.from(mailboxManager.copyMessagesReactive(
+                    ImmutableList.of(MessageRange.one(composedMessageId1.getUid()), MessageRange.one(composedMessageId1.getUid())),
+                    inboxId, otherMailboxId, session))
+                .collectList()
+                .block();
+
+            assertThat(mailboxManager.getMailbox(otherMailbox, session).getMessageCount(session))
+                .isEqualTo(1);
         }
 
         @Test
