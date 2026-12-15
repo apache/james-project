@@ -3011,6 +3011,92 @@ trait IdentitySetContract {
   }
 
   @Test
+  def updateShouldTargetThePreviousMappingWhenTheSameCallCreationFails(): Unit = {
+    val previousId = createIdentityInAPreviousRequest("previous")
+
+    val response = postIdentityRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:submission"],
+      |  "createdIds": {"x": "$previousId"},
+      |  "methodCalls": [
+      |    ["Identity/set", {
+      |      "accountId": "$bobAccountId",
+      |      "create": {"x": {"name": "forbidden", "email": "$bobAliasAddress"}},
+      |      "update": {"#x": {"name": "renamed"}}
+      |    }, "c1"],
+      |    ["Identity/get", {"accountId": "$bobAccountId", "ids": ["$previousId"], "properties": ["name"]}, "c2"]
+      |  ]
+      |}""".stripMargin)
+
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{
+        |  "accountId": "$bobAccountId",
+        |  "newState": "$${json-unit.ignore}",
+        |  "notCreated": {"x": {"type": "forbiddenFrom", "description": "Can not send from $bobAliasAddress"}},
+        |  "updated": {"$previousId": {}}
+        |}""".stripMargin)
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[1][1].list")
+      .isEqualTo(s"""[{"id": "$previousId", "name": "renamed"}]""")
+  }
+
+  @Test
+  def updateShouldIsolateAConflictBetweenAReferenceAndItsResolvedId(): Unit = {
+    val previousId = createIdentityInAPreviousRequest("previous")
+    val otherId = createIdentityInAPreviousRequest("other")
+
+    val response = postIdentityRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:submission"],
+      |  "createdIds": {"x": "$previousId"},
+      |  "methodCalls": [
+      |    ["Identity/set", {
+      |      "accountId": "$bobAccountId",
+      |      "update": {
+      |        "#x": {"name": "fromReference"},
+      |        "$previousId": {"name": "fromId"},
+      |        "$otherId": {"name": "renamed"}
+      |      }
+      |    }, "c1"],
+      |    ["Identity/get", {"accountId": "$bobAccountId", "ids": ["$previousId", "$otherId"], "properties": ["name"]}, "c2"]
+      |  ]
+      |}""".stripMargin)
+
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{
+        |  "accountId": "$bobAccountId",
+        |  "newState": "$${json-unit.ignore}",
+        |  "updated": {"$otherId": {}},
+        |  "notUpdated": {"$previousId": {"type": "invalidArguments", "description": "$${json-unit.any-string}"}}
+        |}""".stripMargin)
+    assertThatJson(response.body.asString)
+      .withOptions(IGNORING_ARRAY_ORDER)
+      .inPath("methodResponses[1][1].list")
+      .isEqualTo(s"""[
+        |  {"id": "$previousId", "name": "previous"},
+        |  {"id": "$otherId", "name": "renamed"}
+        |]""".stripMargin)
+  }
+
+  @Test
+  def destroyShouldReportAnUnresolvedReferenceAsInvalidArguments(): Unit = {
+    val response = postIdentityRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:submission"],
+      |  "methodCalls": [
+      |    ["Identity/set", {
+      |      "accountId": "$bobAccountId",
+      |      "create": {"x": {"name": "forbidden", "email": "$bobAliasAddress"}},
+      |      "destroy": ["#x"]
+      |    }, "c1"]
+      |  ]
+      |}""".stripMargin)
+
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1].notDestroyed")
+      .isEqualTo(s"""{"#x": {"type": "invalidArguments", "description": "Unable to resolve identity reference '#x': no successful creation is recorded for creation ID 'x'"}}""")
+  }
+
+  @Test
   def updateShouldResolveACreationReferenceOfMaximalLength(): Unit = {
     val previousId = createIdentityInAPreviousRequest("previous")
     val creationId = "x" * 255

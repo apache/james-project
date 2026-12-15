@@ -3081,6 +3081,26 @@ trait PushSubscriptionSetMethodContract {
   }
 
   @Test
+  def updateShouldTargetThePreviousMappingWhenTheSameCallCreationFails(server: GuiceJamesServer): Unit = {
+    val previous = createPushSubscriptionInAPreviousRequest(server)
+
+    val response = postWithCreatedIds(s"""{"x": "${previous.id.serialise}"}""",
+      s"""["PushSubscription/set", {
+         |  "create": {"x": {"deviceClientId": "created-device", "url": "invalid"}},
+         |  "update": {"#x": {"types": ["Mailbox"]}}
+         |}, "c1"]""".stripMargin)
+
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{
+        |  "notCreated": {"x": {"type": "invalidArguments", "description": "'/url' property is not valid"}},
+        |  "updated": {"${previous.id.serialise}": {}}
+        |}""".stripMargin)
+    assertThat(server.getProbe(classOf[PushSubscriptionProbe]).retrievePushSubscription(bobUsername, previous.id).types.asJava)
+      .containsExactly(MailboxTypeName)
+  }
+
+  @Test
   def destroyShouldResolveACreationReferenceOfMaximalLength(server: GuiceJamesServer): Unit = {
     val previous = createPushSubscriptionInAPreviousRequest(server)
     val creationId = "x" * 255
