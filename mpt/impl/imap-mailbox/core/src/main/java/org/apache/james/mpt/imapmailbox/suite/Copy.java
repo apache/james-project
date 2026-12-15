@@ -50,4 +50,9 @@ public abstract class Copy implements ImapTestConstants {
     public void copyCommandShouldRespectTheRFC() throws Exception {
         simpleScriptedTestProtocol.run("Copy");
     }
+
+    @Test
+    public void copyShouldSupportOverlappingRanges() throws Exception {
+        simpleScriptedTestProtocol.run("CopyOverlappingRanges");
+    }
 }
