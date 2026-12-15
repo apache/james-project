@@ -225,7 +225,7 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
             .bodyBlobId(message.getBodyBlobId().asString())
             .headerContent(headerContent)
             .mailboxPath(mailboxPath.asString())
-            .deferredBlobDeletion(unreferenced && blobDeletionMode == MailboxBlobDeletionMode.ASYNCHRONOUS)
+            .deferredBlobDeletion(unreferenced && blobDeletionMode.defersBlobDeletion())
             .build();
     }
 
@@ -238,7 +238,7 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
     }
 
     private Mono<Void> deleteBodyBlob(PostgresMessageId id, PostgresMessageDAO postgresMessageDAO) {
-        if (blobDeletionMode == MailboxBlobDeletionMode.ASYNCHRONOUS) {
+        if (blobDeletionMode.defersBlobDeletion()) {
             return Mono.empty();
         }
         return postgresMessageDAO.getBodyBlobId(id)

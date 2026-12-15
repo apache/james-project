@@ -31,5 +31,9 @@ public enum MailboxBlobDeletionMode {
      * The mailbox leaves them, and sets {@code deferredBlobDeletion} on the MessageContentDeletionEvent: the listener
      * of the content deletion event bus that reads them (the deleted message vault) deletes them once done.
      */
-    ASYNCHRONOUS
+    ASYNCHRONOUS;
+
+    public boolean defersBlobDeletion() {
+        return this == ASYNCHRONOUS;
+    }
 }
