@@ -51,6 +51,7 @@ import org.apache.james.mailbox.cassandra.mail.CassandraUserMailboxRightsDAO;
 import org.apache.james.mailbox.cassandra.mail.task.RecomputeMailboxCountersService;
 import org.apache.james.mailbox.cassandra.user.CassandraSubscriptionMapper;
 import org.apache.james.mailbox.store.BatchSizes;
+import org.apache.james.mailbox.store.MailboxBlobDeletionMode;
 import org.apache.james.mailbox.store.MailboxSessionMapperFactory;
 import org.apache.james.mailbox.store.mail.AnnotationMapper;
 import org.apache.james.mailbox.store.mail.AttachmentIdAssignationStrategy;
@@ -232,9 +233,14 @@ public class CassandraMailboxSessionMapperFactory extends MailboxSessionMapperFa
 
     @VisibleForTesting
     public DeleteMessageListener deleteMessageListener(EventBus contentDeletionEventBus) {
+        return deleteMessageListener(contentDeletionEventBus, MailboxBlobDeletionMode.SYNCHRONOUS);
+    }
+
+    @VisibleForTesting
+    public DeleteMessageListener deleteMessageListener(EventBus contentDeletionEventBus, MailboxBlobDeletionMode blobDeletionMode) {
         return new DeleteMessageListener(threadDAO, threadLookupDAO, imapUidDAO, messageIdDAO, messageDAOV3, attachmentDAOV2,
             aclMapper, userMailboxRightsDAO, applicableFlagDAO, firstUnseenDAO, deletedMessageDAO,
             mailboxCounterDAO, mailboxRecentsDAO, blobStore, cassandraConfiguration,
-            contentDeletionEventBus);
+            contentDeletionEventBus, blobDeletionMode);
     }
 }

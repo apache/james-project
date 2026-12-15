@@ -48,6 +48,7 @@ import org.apache.james.mailbox.postgres.mail.dao.PostgresMessageDAO;
 import org.apache.james.mailbox.postgres.mail.dao.PostgresThreadDAO;
 import org.apache.james.mailbox.quota.QuotaRootResolver;
 import org.apache.james.mailbox.store.AbstractMailboxManagerAttachmentTest;
+import org.apache.james.mailbox.store.MailboxBlobDeletionMode;
 import org.apache.james.mailbox.store.MailboxSessionMapperFactory;
 import org.apache.james.mailbox.store.PreDeletionHooks;
 import org.apache.james.mailbox.store.SessionProviderImpl;
@@ -110,7 +111,7 @@ public class PostgresMailboxManagerAttachmentTest extends AbstractMailboxManager
         PostgresThreadDAO.Factory threadDAOFactory = new PostgresThreadDAO.Factory(postgresExtension.getExecutorFactory());
 
         eventBus.register(new DeleteMessageListener(blobStore, postgresMailboxMessageDAOFactory, postgresMessageDAOFactory,
-            attachmentDAOFactory, threadDAOFactory, postgresExtension.getExecutorFactory(), eventBus, postgresConfiguration));
+            attachmentDAOFactory, threadDAOFactory, postgresExtension.getExecutorFactory(), eventBus, postgresConfiguration, MailboxBlobDeletionMode.SYNCHRONOUS));
 
         mailboxManager = new PostgresMailboxManager(mapperFactory, sessionProvider,
             messageParser, new PostgresMessageId.Factory(),

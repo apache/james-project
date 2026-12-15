@@ -21,11 +21,13 @@ package org.apache.james.mailbox.cassandra;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Optional;
 
 import org.apache.james.backends.cassandra.CassandraCluster;
 import org.apache.james.backends.cassandra.components.CassandraQuotaCurrentValueDao;
 import org.apache.james.backends.cassandra.components.CassandraQuotaLimitDao;
 import org.apache.james.backends.cassandra.init.configuration.CassandraConfiguration;
+import org.apache.james.events.EventBus;
 import org.apache.james.events.EventBusTestFixture;
 import org.apache.james.events.InVMEventBus;
 import org.apache.james.events.MemoryEventDeadLetters;
@@ -42,6 +44,7 @@ import org.apache.james.mailbox.model.MessageId;
 import org.apache.james.mailbox.quota.MaxQuotaManager;
 import org.apache.james.mailbox.quota.QuotaChangeNotifier;
 import org.apache.james.mailbox.quota.QuotaRootResolver;
+import org.apache.james.mailbox.store.MailboxBlobDeletionMode;
 import org.apache.james.mailbox.store.MailboxManagerConfiguration;
 import org.apache.james.mailbox.store.NoMailboxPathLocker;
 import org.apache.james.mailbox.store.PreDeletionHooks;
@@ -95,7 +98,22 @@ public class CassandraMailboxManagerProvider {
             mailboxManagerConfiguration.getBatchSizes());
 
         return provideMailboxManager(cassandra.getConf(), preDeletionHooks, mapperFactory,
-            mailboxManagerConfiguration, messageIdFactory, threadIdGuessingAlgorithm, clock);
+            mailboxManagerConfiguration, messageIdFactory, threadIdGuessingAlgorithm, clock, Optional.empty(), MailboxBlobDeletionMode.SYNCHRONOUS);
+    }
+
+    public static CassandraMailboxManager provideMailboxManager(CassandraCluster cassandra,
+                                                                EventBus contentDeletionEventBus,
+                                                                MailboxBlobDeletionMode blobDeletionMode) {
+        CassandraMessageId.Factory messageIdFactory = new CassandraMessageId.Factory();
+        CassandraMailboxSessionMapperFactory mapperFactory = TestCassandraMailboxSessionMapperFactory.forTests(
+            cassandra,
+            messageIdFactory,
+            CassandraConfiguration.DEFAULT_CONFIGURATION,
+            MailboxManagerConfiguration.DEFAULT.getBatchSizes());
+
+        return provideMailboxManager(cassandra.getConf(), PreDeletionHooks.NO_PRE_DELETION_HOOK, mapperFactory,
+            MailboxManagerConfiguration.DEFAULT, messageIdFactory, new NaiveThreadIdGuessingAlgorithm(), new UpdatableTickingClock(Instant.now()),
+            Optional.of(contentDeletionEventBus), blobDeletionMode);
     }
 
     private static CassandraMailboxManager provideMailboxManager(CqlSession session,
@@ -104,7 +122,9 @@ public class CassandraMailboxManagerProvider {
                                                                  MailboxManagerConfiguration mailboxManagerConfiguration,
                                                                  MessageId.Factory messageIdFactory,
                                                                  ThreadIdGuessingAlgorithm threadIdGuessingAlgorithm,
-                                                                 Clock clock) {
+                                                                 Clock clock,
+                                                                 Optional<EventBus> contentDeletionEventBus,
+                                                                 MailboxBlobDeletionMode blobDeletionMode) {
         MailboxACLResolver aclResolver = new UnionMailboxACLResolver();
         MessageParserImpl messageParser = new MessageParserImpl();
         InVMEventBus eventBus = new InVMEventBus(new InVmEventDelivery(new RecordingMetricFactory()), EventBusTestFixture.RETRY_BACKOFF_CONFIGURATION, new MemoryEventDeadLetters());
@@ -132,7 +152,7 @@ public class CassandraMailboxManagerProvider {
 
         eventBus.register(quotaUpdater);
         eventBus.register(new MailboxAnnotationListener(mapperFactory, sessionProvider));
-        eventBus.register(mapperFactory.deleteMessageListener(eventBus));
+        eventBus.register(mapperFactory.deleteMessageListener(contentDeletionEventBus.orElse(eventBus), blobDeletionMode));
 
         return manager;
     }

@@ -112,6 +112,7 @@ import org.apache.james.mailbox.indexer.ReIndexer;
 import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.MessageId;
 import org.apache.james.mailbox.store.DelegatedSendAsImpl;
+import org.apache.james.mailbox.store.MailboxBlobDeletionMode;
 import org.apache.james.mailbox.store.MailboxSessionMapperFactory;
 import org.apache.james.mailbox.store.NoMailboxPathLocker;
 import org.apache.james.mailbox.store.SessionProviderImpl;
@@ -260,6 +261,9 @@ public class CassandraMailboxModule extends AbstractModule {
             .addBinding().to(MailboxSubscriptionListener.class);
         Multibinder.newSetBinder(binder(), EventListener.ReactiveGroupEventListener.class)
             .addBinding().to(DeleteMessageListener.class);
+        // Overridden by the deleted message vault, which then deletes the header and body blobs.
+        OptionalBinder.newOptionalBinder(binder(), MailboxBlobDeletionMode.class)
+            .setDefault().toInstance(MailboxBlobDeletionMode.SYNCHRONOUS);
 
         bind(MailboxManager.class).annotatedWith(Names.named(MAILBOXMANAGER_NAME)).to(MailboxManager.class);
 
