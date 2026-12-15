@@ -26,6 +26,8 @@ import org.apache.james.jmap.core.SetError
 import org.apache.james.jmap.core.SetError.SetErrorDescription
 import org.apache.james.jmap.delegation.{DelegateSetRequest, DelegationId, UnparsedDelegateId}
 import org.apache.james.jmap.method.DelegateSetDeletePerformer.{DelegateDeletionFailure, DelegateDeletionResult, DelegateDeletionResults, DelegateDeletionSuccess}
+import org.apache.james.jmap.method.SetTargetResolver.UnresolvedReferenceException
+import org.apache.james.jmap.routes.ProcessingContext
 import org.apache.james.mailbox.{DelegatedSendAs, MailboxSession}
 import org.apache.james.user.api.DelegationStore
 import org.apache.james.util.{AuditTrail, ReactorUtils}
@@ -34,12 +36,17 @@ import reactor.core.scala.publisher.{SFlux, SMono}
 
 object DelegateSetDeletePerformer {
   private val LOGGER = LoggerFactory.getLogger(classOf[DelegateSetDeletePerformer])
+  private val targetKeys: SetTargetResolver.TargetKeys[UnparsedDelegateId] =
+    SetTargetResolver.TargetKeys("delegate", _.id.value, serverId => UnparsedDelegateId(serverId.value))
   sealed trait DelegateDeletionResult
 
   case class DelegateDeletionSuccess(delegationId: DelegationId) extends DelegateDeletionResult
 
   case class DelegateDeletionFailure(unparsedDelegateId: UnparsedDelegateId, exception: Throwable) extends DelegateDeletionResult {
     def asSetError: SetError = exception match {
+      case e: UnresolvedReferenceException =>
+        LOGGER.info("Delegate/set destroy failed: {}", e.getMessage)
+        SetError.invalidArguments(SetErrorDescription(e.getMessage))
       case e: IllegalArgumentException =>
         LOGGER.info("Illegal arguments while deleting a delegation", exception)
         SetError.invalidArguments(SetErrorDescription(s"${unparsedDelegateId.id} is not a DelegationId: ${e.getMessage}"))
@@ -65,10 +72,10 @@ object DelegateSetDeletePerformer {
 }
 
 class DelegateSetDeletePerformer @Inject()(delegationStore: DelegationStore, delegatedSendAs: DelegatedSendAs) {
-  def delete(request: DelegateSetRequest, mailboxSession: MailboxSession): SMono[DelegateDeletionResults] =
-    SFlux.fromIterable(request.destroy.getOrElse(Seq()).toSet)
-      .flatMap(unparsedId => delete(unparsedId, mailboxSession.getUser)
-        .onErrorRecover(e => DelegateDeletionFailure(unparsedId, e)),
+  def delete(request: DelegateSetRequest, mailboxSession: MailboxSession, processingContext: ProcessingContext): SMono[DelegateDeletionResults] =
+    SFlux.fromIterable(SetTargetResolver.destroys(request.destroy.getOrElse(Seq()), DelegateSetDeletePerformer.targetKeys, processingContext))
+      .flatMap(target => target.resolution.fold(SMono.error[DelegateDeletionResult], _ => delete(target.errorKey, mailboxSession.getUser))
+        .onErrorRecover(e => DelegateDeletionFailure(target.errorKey, e)),
         maxConcurrency = ReactorUtils.DEFAULT_CONCURRENCY)
       .collectSeq()
       .map(DelegateDeletionResults)
