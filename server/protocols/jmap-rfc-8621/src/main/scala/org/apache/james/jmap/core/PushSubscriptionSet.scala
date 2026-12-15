@@ -35,7 +35,7 @@ import org.apache.james.jmap.core.Properties.toProperties
 import org.apache.james.jmap.core.SetError.SetErrorDescription
 import org.apache.james.jmap.mail.{InvalidPropertyException, InvalidUpdateException, PatchUpdateValidationException, UnsupportedPropertyUpdatedException}
 import org.apache.james.jmap.method.{SetRequest, WithoutAccountId}
-import play.api.libs.json.{JsArray, JsNull, JsObject, JsString, JsValue}
+import play.api.libs.json.{Format, JsArray, JsError, JsNull, JsObject, JsString, JsSuccess, JsValue}
 
 import scala.util.{Failure, Success, Try}
 
@@ -49,9 +49,24 @@ case class PushSubscriptionCreationId(id: Id) {
   def serialise: String = id.value
 }
 object UnparsedPushSubscriptionId {
+  def apply(id: Id): UnparsedPushSubscriptionId = new UnparsedPushSubscriptionId(IdOrCreationReference.fromId(id))
+
+  /** Accepts a creation reference of a maximal length id, and keeps accepting any legacy Id, such as a bare '#'. */
+  def validate(value: String): Either[IllegalArgumentException, UnparsedPushSubscriptionId] =
+    IdOrCreationReference.validate(value)
+      .orElse(Id.validate(value).map(IdOrCreationReference.fromId))
+      .map(new UnparsedPushSubscriptionId(_))
+
+  implicit val format: Format[UnparsedPushSubscriptionId] = Format(
+    {
+      case JsString(value) => validate(value).fold(e => JsError(e.getMessage), JsSuccess(_))
+      case _ => JsError("UnparsedPushSubscriptionId needs to be represented by a JsString")
+    },
+    id => JsString(id.id.value))
+
   def of(id: PushSubscriptionId): UnparsedPushSubscriptionId = UnparsedPushSubscriptionId(Id.validate(id.serialise).toOption.get)
 }
-case class UnparsedPushSubscriptionId(id: Id) {
+case class UnparsedPushSubscriptionId(id: IdOrCreationReference) {
   def serialise: String = id.value
   def parse: Either[IllegalArgumentException, PushSubscriptionId] = Try(UUID.fromString(id.value))
     .toEither

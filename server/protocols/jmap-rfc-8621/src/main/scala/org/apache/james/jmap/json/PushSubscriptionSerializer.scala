@@ -43,10 +43,10 @@ class PushSubscriptionSerializer @Inject()(typeStateFactory: TypeStateFactory) {
 
   private implicit val unparsedPushSubscriptionIdReads: Reads[UnparsedPushSubscriptionId] = {
     case JsString(string) =>
-      refined.refineV[IdConstraint](string)
+      UnparsedPushSubscriptionId.validate(string)
         .fold(
-          e => JsError(s"pushSubscriptionId does not match Id constraints: $e"),
-          id => JsSuccess(UnparsedPushSubscriptionId(id)))
+          e => JsError(s"pushSubscriptionId does not match Id constraints: ${e.getMessage}"),
+          id => JsSuccess(id))
     case _ => JsError("pushSubscriptionId needs to be represented by a JsString")
   }
 
@@ -71,12 +71,12 @@ class PushSubscriptionSerializer @Inject()(typeStateFactory: TypeStateFactory) {
     }
 
   private implicit val mapUpdateRequestByPushSubscriptionCreationId: Reads[Map[UnparsedPushSubscriptionId, PushSubscriptionPatchObject]] =
-    accumulatingMapReads[UnparsedPushSubscriptionId, PushSubscriptionPatchObject] {string => refineV[IdConstraint](string)
-      .fold(e => JsError(s"PushSubscription Id needs to match id constraints: $e"),
-        id => JsSuccess(UnparsedPushSubscriptionId(id)))
+    accumulatingMapReads[UnparsedPushSubscriptionId, PushSubscriptionPatchObject] {string => UnparsedPushSubscriptionId.validate(string)
+      .fold(e => JsError(s"PushSubscription Id needs to match id constraints: ${e.getMessage}"),
+        id => JsSuccess(id))
     }
 
-  private implicit val idFormat: Format[UnparsedPushSubscriptionId] = valueFormat[UnparsedPushSubscriptionId]
+  private implicit val idFormat: Format[UnparsedPushSubscriptionId] = Format(unparsedPushSubscriptionIdReads, UnparsedPushSubscriptionId.format)
   private implicit val idsFormat: Format[Ids] = valueFormat[Ids]
   private implicit val pushSubscriptionSetRequestReads: Reads[PushSubscriptionSetRequest] = Json.reads[PushSubscriptionSetRequest]
   private implicit val pushSubscriptionGetRequestReads: Reads[PushSubscriptionGetRequest] = Json.reads[PushSubscriptionGetRequest]

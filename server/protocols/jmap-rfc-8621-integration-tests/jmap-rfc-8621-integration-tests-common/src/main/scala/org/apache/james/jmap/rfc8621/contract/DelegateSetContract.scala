@@ -1360,4 +1360,23 @@ trait DelegateSetContract {
     assertThat(server.getProbe(classOf[DelegationProbe]).getAuthorizedUsers(bobUsername).asJava)
       .containsExactly(andreUsername)
   }
+
+  @Test
+  def destroyShouldResolveACreationReferenceOfMaximalLength(server: GuiceJamesServer): Unit = {
+    val previousId = server.getProbe(classOf[DelegationProbe]).addAuthorizedUser(bobUsername, andreUsername).serialize
+    val creationId = "x" * 255
+
+    val response = bobRequestWithCreatedIds(s"""{"$creationId": "$previousId"}""",
+      s"""["Delegate/set", {"accountId": "$bobAccountId", "destroy": ["#$creationId"]}, "c1"]""")
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{
+        |  "accountId": "$bobAccountId",
+        |  "newState": "$${json-unit.ignore}",
+        |  "destroyed": ["$previousId"]
+        |}""".stripMargin)
+    assertThat(server.getProbe(classOf[DelegationProbe]).getAuthorizedUsers(bobUsername).asJava)
+      .isEmpty()
+  }
 }

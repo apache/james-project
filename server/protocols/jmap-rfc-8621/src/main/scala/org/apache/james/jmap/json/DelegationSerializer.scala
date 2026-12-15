@@ -54,15 +54,15 @@ object DelegationSerializer {
     }
   private implicit val delegateCreationRequest: Reads[DelegateCreationRequest] = Json.reads[DelegateCreationRequest]
   private implicit val unparsedDelegateIdReads: Reads[UnparsedDelegateId] = {
-    case JsString(string) => refined.refineV[IdConstraint](string)
-      .fold(e => JsError(s"delegate id does not match Id constraints: $e"),
-        id => JsSuccess(UnparsedDelegateId(id)))
+    case JsString(string) => UnparsedDelegateId.validate(string)
+      .fold(e => JsError(s"delegate id does not match Id constraints: ${e.getMessage}"),
+        id => JsSuccess(id))
     case _ => JsError("delegate id needs to be represented by a JsString")
   }
   private implicit val mapUpdateRequestByDelegateId: Reads[Map[UnparsedDelegateId, JsObject]] =
-    Reads.mapReads[UnparsedDelegateId, JsObject] {string => refineV[IdConstraint](string)
-      .fold(e => JsError(s"delegate id needs to match id constraints: $e"),
-        id => JsSuccess(UnparsedDelegateId(id)))
+    Reads.mapReads[UnparsedDelegateId, JsObject] {string => UnparsedDelegateId.validate(string)
+      .fold(e => JsError(s"delegate id needs to match id constraints: ${e.getMessage}"),
+        id => JsSuccess(id))
     }
   private implicit val delegateUpdateRequestReads: Reads[DelegateUpdateRequest] = Json.reads[DelegateUpdateRequest]
   private implicit val delegateSetRequestReads: Reads[DelegateSetRequest] = Json.reads[DelegateSetRequest]

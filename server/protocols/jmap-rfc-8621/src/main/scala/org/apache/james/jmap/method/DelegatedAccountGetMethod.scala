@@ -78,7 +78,7 @@ class DelegatedAccountGetMethod @Inject()(val metricFactory: MetricFactory,
       .concatMap(delegatedUser => SMono(delegatedSendAs.canSendAs(delegatedUser, baseUser))
         .map(sendAs => Delegate(DelegationId.from(delegatedUser, baseUser), delegatedUser, Boolean.unbox(sendAs))))
       .collectSeq()
-      .map(delegates => DelegatedAccountGetResult.from(delegates, request.ids.map(_.value.map(_.id).toSet)))
+      .map(delegates => DelegatedAccountGetResult.from(delegates, request.ids.map(_.value.toSet)))
 
   private def isDelegatedRequest(mailboxSession: MailboxSession): Boolean =
     mailboxSession.getLoggedInUser.toScala match {
