@@ -68,8 +68,10 @@ When the deleted message vault is enabled, the mailbox no longer deletes the hea
 message. The vault listener copies the message to the vault first, then deletes them. Without deduplication, deleted
 messages used to be lost before the vault could copy them.
 
-During a rolling upgrade, a node still running the previous version ignores this, so blobs of the messages it handles
-are never deleted. Upgrade all nodes together to avoid it. The same applies when rolling back.
+During a rolling upgrade, nodes on both versions handle these events. A node still running the previous version keeps
+deleting the blobs before the vault copies them, so the messages it deletes are still lost. It also ignores the new
+flag, so blobs of the messages it copies to the vault are never deleted. Upgrade all nodes together to avoid both. The
+same applies when rolling back.
 
 Before disabling the vault, let its content deletion queue drain: blobs of the events still queued are never deleted.
 
