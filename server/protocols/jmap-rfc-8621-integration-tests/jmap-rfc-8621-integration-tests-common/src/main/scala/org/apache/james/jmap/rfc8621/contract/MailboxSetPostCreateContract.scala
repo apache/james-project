@@ -109,6 +109,39 @@ trait MailboxSetPostCreateContract {
   }
 
   @Test
+  def postCreateShouldResolveTargetsWhenCreateComesFromAResultReference(server: GuiceJamesServer): Unit = {
+    val originals = createInAPreviousRequest("renamedAlias" -> "original", "destroyedAlias" -> "kept")
+    val request = s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+      |  "createdIds": {"renamedAlias": ${Json.toJson(originals("renamedAlias"))}, "destroyedAlias": ${Json.toJson(originals("destroyedAlias"))}},
+      |  "methodCalls": [
+      |    ["Core/echo", {"create": {"renamedAlias": {"name": "created"}, "destroyedAlias": {"name": "destroyed"}}}, "prepareCreate"],
+      |    ["Mailbox/set", {
+      |      "accountId": ${Json.toJson(bobAccountId)},
+      |      "#create": {"resultOf": "prepareCreate", "name": "Core/echo", "path": "/create"},
+      |      "update": {"#renamedAlias": {"name": "renamed"}},
+      |      "destroy": ["#destroyedAlias"]
+      |    }, "createFromResult"]
+      |  ]
+      |}""".stripMargin
+
+    val response = execute(request).extract()
+
+    val renamedId = response.path[String](s"${responseArgumentsPath("createFromResult")}.created.renamedAlias.id")
+    val destroyedId = response.path[String](s"${responseArgumentsPath("createFromResult")}.created.destroyedAlias.id")
+    assertThatJson(setResult(response, "createFromResult"))
+      .isEqualTo(s"""{
+        |  "created": {"renamedAlias": "$${json-unit.ignore}", "destroyedAlias": "$${json-unit.ignore}"},
+        |  "updated": {${Json.toJson(renamedId)}: "$${json-unit.ignore}"},
+        |  "destroyed": [${Json.toJson(destroyedId)}]
+        |}""".stripMargin)
+    assertThat(mailboxId(server, "renamed")).isEqualTo(renamedId)
+    assertThat(mailboxId(server, "original")).isEqualTo(originals("renamedAlias"))
+    assertThat(mailboxId(server, "kept")).isEqualTo(originals("destroyedAlias"))
+    assertThat(server.getProbe(classOf[MailboxProbeImpl]).listUserMailboxes(bobUsername.asString())).doesNotContain("destroyed")
+  }
+
+  @Test
   def postCreateShouldRejectKnownUpdateConflictsInResultReferences(server: GuiceJamesServer): Unit = {
     val probe = server.getProbe(classOf[MailboxProbeImpl])
     val mailboxToKeepId = probe.createMailbox(MailboxPath.forUser(bobUsername, "keep")).serialize()
