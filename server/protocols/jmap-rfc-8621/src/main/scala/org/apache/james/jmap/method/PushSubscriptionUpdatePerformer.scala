@@ -26,9 +26,10 @@ import org.apache.james.jmap.api.change.TypeStateFactory
 import org.apache.james.jmap.api.model.{ExpireTimeInvalidException, PushSubscription, PushSubscriptionExpiredTime, PushSubscriptionId, PushSubscriptionNotFoundException, TypeName, VerificationCode}
 import org.apache.james.jmap.api.pushsubscription.PushSubscriptionRepository
 import org.apache.james.jmap.core.SetError.SetErrorDescription
-import org.apache.james.jmap.core.{Properties, PushSubscriptionPatchObject, PushSubscriptionSetRequest, PushSubscriptionUpdateResponse, SetError, UTCDate, UnparsedPushSubscriptionId, ValidatedPushSubscriptionPatchObject}
+import org.apache.james.jmap.core.{Properties, PushSubscriptionSetRequest, PushSubscriptionUpdateResponse, SetError, UTCDate, UnparsedPushSubscriptionId, ValidatedPushSubscriptionPatchObject}
 import org.apache.james.jmap.mail.{InvalidPropertyException, InvalidUpdateException, UnsupportedPropertyUpdatedException}
 import org.apache.james.jmap.method.PushSubscriptionSetUpdatePerformer.{PushSubscriptionUpdateFailure, PushSubscriptionUpdateResult, PushSubscriptionUpdateResults, PushSubscriptionUpdateSuccess, WrongVerificationCodeException}
+import org.apache.james.jmap.routes.ProcessingContext
 import org.apache.james.mailbox.MailboxSession
 import org.slf4j.LoggerFactory
 import reactor.core.scala.publisher.{SFlux, SMono}
@@ -84,19 +85,21 @@ object PushSubscriptionSetUpdatePerformer {
 class PushSubscriptionUpdatePerformer @Inject()(pushSubscriptionRepository: PushSubscriptionRepository,
                                                typeStateFactory: TypeStateFactory) {
   def update(pushSubscriptionSetRequest: PushSubscriptionSetRequest,
-             mailboxSession: MailboxSession): SMono[PushSubscriptionUpdateResults] =
-    SFlux.fromIterable(pushSubscriptionSetRequest.update.getOrElse(Map()))
-      .flatMap({
-        case (unparsedId: UnparsedPushSubscriptionId, patch: PushSubscriptionPatchObject) =>
-          val either = for {
-            id <- unparsedId.parse
-            validatedPatch <- patch.validate(typeStateFactory)
-          } yield {
-            updatePushSubscription(id, validatedPatch, mailboxSession)
-          }
-          either.fold(e => SMono.just(PushSubscriptionUpdateFailure(unparsedId, e)),
-            smono => smono
-              .onErrorResume(e => SMono.just(PushSubscriptionUpdateFailure(unparsedId, e))))
+             mailboxSession: MailboxSession,
+             processingContext: ProcessingContext): SMono[PushSubscriptionUpdateResults] =
+    SFlux.fromIterable(SetTargetResolver.updates(pushSubscriptionSetRequest.update.getOrElse(Map()).toSeq, PushSubscriptionTargets.keys, processingContext))
+      .flatMap(target => {
+        val unparsedId: UnparsedPushSubscriptionId = target.errorKey
+        val either = for {
+          patch <- target.resolution.map(_._2)
+          id <- unparsedId.parse
+          validatedPatch <- patch.validate(typeStateFactory)
+        } yield {
+          updatePushSubscription(id, validatedPatch, mailboxSession)
+        }
+        either.fold(e => SMono.just(PushSubscriptionUpdateFailure(unparsedId, e)),
+          smono => smono
+            .onErrorResume(e => SMono.just(PushSubscriptionUpdateFailure(unparsedId, e))))
       }, maxConcurrency = 5)
       .collectSeq()
       .map(PushSubscriptionUpdateResults)
@@ -146,4 +149,9 @@ class PushSubscriptionUpdatePerformer @Inject()(pushSubscriptionRepository: Push
       .filter(updatedExpires => !updatedExpires.equals(inputExpires))
       .map(_.value)
       .map(UTCDate(_)))
+}
+
+private[method] object PushSubscriptionTargets {
+  val keys: SetTargetResolver.TargetKeys[UnparsedPushSubscriptionId] =
+    SetTargetResolver.TargetKeys("push subscription", _.id.value, serverId => UnparsedPushSubscriptionId(serverId.value))
 }
