@@ -1,0 +1,17 @@
+S: 220 mydomain.tld smtp
+
+C: ehlo yopmail.com
+S: 250.*
+S: 250-AUTH LOGIN PLAIN
+S: 250-PIPELINING
+S: 250-ENHANCEDSTATUSCODES
+S: 250-8BITMIME
+S: 250-SMTPUTF8
+S: 250 STARTTLS
+
+# RFC 5321 section 4.1.1.5: RSET takes no parameter, a known command with bad parameters gets 501
+C: RSET extra
+S: 501 5.5.4 Unexpected argument provided with RSET command
+
+C: RSET
+S: 250 2.0.0 OK

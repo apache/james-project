@@ -122,6 +122,14 @@ S: A16 OK DELETE completed.
 C: A31 LIST (REMOTE) "" "*"
 S: A31 OK LIST completed.
 
+# RECURSIVEMATCH MUST NOT be the only selection option, or only with REMOTE (RFC 5258 section 3)
+C: A32 LIST (RECURSIVEMATCH) "" "*"
+S: A32 BAD LIST failed. Illegal arguments.
+C: A33 LIST (RECURSIVEMATCH REMOTE) "" "*"
+S: A33 BAD LIST failed. Illegal arguments.
+C: A34 LIST (REMOTE RECURSIVEMATCH) "" "*"
+S: A34 BAD LIST failed. Illegal arguments.
+
 # Response should has `NonExistent` attribute when the subscribed mailbox is not exist
 C: a03 SUBSCRIBE subscribeNonExistent
 S: a03 OK SUBSCRIBE completed.
