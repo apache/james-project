@@ -34,7 +34,7 @@ import org.apache.james.vault.DeletedMessageVaultDeletionListener;
  * vault listener. Without that listener on the content deletion event bus, nothing would ever delete them.
  */
 public class DeferredBlobDeletionStartUpCheck implements StartUpCheck {
-    public static final String CONTENT_DELETION = "contentDeletion";
+    private static final String CONTENT_DELETION = "contentDeletion";
     private static final String CHECK_NAME = "deferred-blob-deletion";
 
     private final MailboxBlobDeletionMode blobDeletionMode;
@@ -49,7 +49,7 @@ public class DeferredBlobDeletionStartUpCheck implements StartUpCheck {
 
     @Override
     public CheckResult check() {
-        if (blobDeletionMode == MailboxBlobDeletionMode.ASYNCHRONOUS && !hasVaultListener()) {
+        if (blobDeletionMode.defersBlobDeletion() && !hasVaultListener()) {
             return CheckResult.builder()
                 .checkName(CHECK_NAME)
                 .resultType(ResultType.BAD)

@@ -260,7 +260,7 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
             .bodyBlobId(message.getBodyId().asString())
             .headerBlobId(message.getHeaderId().asString())
             .mailboxPath(mailboxPath.asString())
-            .deferredBlobDeletion(unreferenced && blobDeletionMode == MailboxBlobDeletionMode.ASYNCHRONOUS)
+            .deferredBlobDeletion(unreferenced && blobDeletionMode.defersBlobDeletion())
             .build(),
             ImmutableSet.of()));
     }
@@ -290,7 +290,7 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
     }
 
     private Mono<Void> deleteMessageBlobs(MessageRepresentation message) {
-        if (blobDeletionMode == MailboxBlobDeletionMode.ASYNCHRONOUS) {
+        if (blobDeletionMode.defersBlobDeletion()) {
             return Mono.empty();
         }
         return Flux.merge(
