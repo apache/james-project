@@ -22,6 +22,7 @@ package org.apache.james.modules.mailbox;
 import org.apache.james.backends.cassandra.components.CassandraDataDefinition;
 import org.apache.james.events.EventListener;
 import org.apache.james.mailbox.cassandra.DeleteMessageListener;
+import org.apache.james.mailbox.store.MailboxBlobDeletionMode;
 import org.apache.james.modules.vault.DeletedMessageVaultModule;
 import org.apache.james.vault.DeletedMessageVault;
 import org.apache.james.vault.DeletedMessageVaultDeletionListener;
@@ -38,6 +39,7 @@ import org.apache.james.vault.metadata.UserPerBucketDAO;
 import com.google.inject.AbstractModule;
 import com.google.inject.Scopes;
 import com.google.inject.multibindings.Multibinder;
+import com.google.inject.multibindings.OptionalBinder;
 import com.google.inject.name.Names;
 
 public class DistributedDeletedMessageVaultModule extends AbstractModule {
@@ -67,5 +69,7 @@ public class DistributedDeletedMessageVaultModule extends AbstractModule {
         Multibinder.newSetBinder(binder(), EventListener.ReactiveGroupEventListener.class, Names.named(DeleteMessageListener.CONTENT_DELETION))
             .addBinding()
             .to(DeletedMessageVaultDeletionListener.class);
+        OptionalBinder.newOptionalBinder(binder(), MailboxBlobDeletionMode.class)
+            .setBinding().toInstance(MailboxBlobDeletionMode.ASYNCHRONOUS);
     }
 }

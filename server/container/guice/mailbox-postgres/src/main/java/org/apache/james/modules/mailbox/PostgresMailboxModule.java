@@ -36,6 +36,7 @@ import org.apache.james.events.EventListener;
 import org.apache.james.eventsourcing.Event;
 import org.apache.james.eventsourcing.eventstore.dto.EventDTO;
 import org.apache.james.eventsourcing.eventstore.dto.EventDTOModule;
+import org.apache.james.lifecycle.api.StartUpCheck;
 import org.apache.james.mailbox.AttachmentContentLoader;
 import org.apache.james.mailbox.AttachmentIdFactory;
 import org.apache.james.mailbox.AttachmentManager;
@@ -90,6 +91,7 @@ import org.apache.james.mailbox.store.mail.model.impl.MessageParserImpl;
 import org.apache.james.mailbox.store.user.SubscriptionMapperFactory;
 import org.apache.james.modules.data.PostgresCommonModule;
 import org.apache.james.modules.data.PostgresQuotaGuiceModule;
+import org.apache.james.modules.vault.DeferredBlobDeletionStartUpCheck;
 import org.apache.james.user.api.DeleteUserDataTaskStep;
 import org.apache.james.user.api.UsernameChangeTaskStep;
 import org.apache.james.utils.MailboxManagerDefinition;
@@ -177,6 +179,9 @@ public class PostgresMailboxModule extends AbstractModule {
         // Overridden by the deleted message vault, which then deletes the body blobs.
         OptionalBinder.newOptionalBinder(binder(), MailboxBlobDeletionMode.class)
             .setDefault().toInstance(MailboxBlobDeletionMode.SYNCHRONOUS);
+        Multibinder.newSetBinder(binder(), EventListener.ReactiveGroupEventListener.class, Names.named(DeleteMessageListener.CONTENT_DELETION));
+        Multibinder.newSetBinder(binder(), StartUpCheck.class)
+            .addBinding().to(DeferredBlobDeletionStartUpCheck.class);
 
         bind(MailboxManager.class).annotatedWith(Names.named(MAILBOXMANAGER_NAME)).to(MailboxManager.class);
         bind(MailboxManagerConfiguration.class).toInstance(MailboxManagerConfiguration.DEFAULT);

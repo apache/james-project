@@ -15,6 +15,7 @@ Note: this section is in progress. It will be updated during all the development
 Changes to apply between 3.9.x and 3.10.0 will be reported here.
 
 Change list:
+ - [The deleted message vault deletes header and body blobs](#the-deleted-message-vault-deletes-header-and-body-blobs)
  - [TLS client authentication requires a truststore](#tls-client-authentication-requires-a-truststore)
  - [Missing environment variables referenced by the configuration prevent startup](#missing-environment-variables-referenced-by-the-configuration-prevent-startup)
  - [Docker images read their secrets from the environment](#docker-images-read-their-secrets-from-the-environment)
@@ -56,6 +57,21 @@ Change list:
  - [IMAP literals are limited to 100 MiB by default](#imap-literals-are-limited-to-100-mib-by-default)
  - [The james.protocols.mdc.hostname option is removed](#the-jamesprotocolsmdchostname-option-is-removed)
  - [Shipped SMTP and LMTP configurations limit the message size to 50M](#shipped-smtp-and-lmtp-configurations-limit-the-message-size-to-50m)
+
+### The deleted message vault deletes header and body blobs
+
+Date: 15/12/2026
+
+Concerned products: Distributed James and Postgres James with the deleted message vault enabled
+
+When the deleted message vault is enabled, the mailbox no longer deletes the header and body blobs of a deleted
+message. The vault listener copies the message to the vault first, then deletes them. Without deduplication, deleted
+messages used to be lost before the vault could copy them.
+
+During a rolling upgrade, a node still running the previous version ignores this, so blobs of the messages it handles
+are never deleted. Upgrade all nodes together to avoid it. The same applies when rolling back.
+
+Before disabling the vault, let its content deletion queue drain: blobs of the events still queued are never deleted.
 
 ### TLS client authentication requires a truststore
 
