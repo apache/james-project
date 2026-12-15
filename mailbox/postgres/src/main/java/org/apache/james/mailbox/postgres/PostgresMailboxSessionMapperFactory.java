@@ -46,6 +46,7 @@ import org.apache.james.mailbox.postgres.mail.dao.PostgresMessageDAO;
 import org.apache.james.mailbox.postgres.mail.dao.PostgresThreadDAO;
 import org.apache.james.mailbox.postgres.user.PostgresSubscriptionDAO;
 import org.apache.james.mailbox.postgres.user.PostgresSubscriptionMapper;
+import org.apache.james.mailbox.store.MailboxBlobDeletionMode;
 import org.apache.james.mailbox.store.MailboxSessionMapperFactory;
 import org.apache.james.mailbox.store.mail.AnnotationMapper;
 import org.apache.james.mailbox.store.mail.AttachmentIdAssignationStrategy;
@@ -156,11 +157,16 @@ public class PostgresMailboxSessionMapperFactory extends MailboxSessionMapperFac
 
     @VisibleForTesting
     protected DeleteMessageListener deleteMessageListener(EventBus contentDeletionEventBus) {
+        return deleteMessageListener(contentDeletionEventBus, MailboxBlobDeletionMode.SYNCHRONOUS);
+    }
+
+    @VisibleForTesting
+    protected DeleteMessageListener deleteMessageListener(EventBus contentDeletionEventBus, MailboxBlobDeletionMode blobDeletionMode) {
         PostgresMessageDAO.Factory postgresMessageDAOFactory = new PostgresMessageDAO.Factory(blobIdFactory, executorFactory);
         PostgresMailboxMessageDAO.Factory postgresMailboxMessageDAOFactory = new PostgresMailboxMessageDAO.Factory(executorFactory);
         PostgresAttachmentDAO.Factory attachmentDAOFactory = new PostgresAttachmentDAO.Factory(executorFactory, blobIdFactory);
         PostgresThreadDAO.Factory threadDAOFactory = new PostgresThreadDAO.Factory(executorFactory);
         return new DeleteMessageListener(blobStore, postgresMailboxMessageDAOFactory, postgresMessageDAOFactory,
-            attachmentDAOFactory, threadDAOFactory, executorFactory, contentDeletionEventBus, postgresConfiguration);
+            attachmentDAOFactory, threadDAOFactory, executorFactory, contentDeletionEventBus, postgresConfiguration, blobDeletionMode);
     }
 }

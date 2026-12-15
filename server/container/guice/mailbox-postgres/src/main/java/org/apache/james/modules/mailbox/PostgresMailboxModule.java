@@ -68,6 +68,7 @@ import org.apache.james.mailbox.postgres.mail.PostgresMessageBlobReferenceSource
 import org.apache.james.mailbox.postgres.mail.dao.PostgresMessageDAO;
 import org.apache.james.mailbox.postgres.mail.eventsourcing.acl.ACLModule;
 import org.apache.james.mailbox.store.DelegatedSendAsImpl;
+import org.apache.james.mailbox.store.MailboxBlobDeletionMode;
 import org.apache.james.mailbox.store.MailboxManagerConfiguration;
 import org.apache.james.mailbox.store.MailboxSessionMapperFactory;
 import org.apache.james.mailbox.store.NoMailboxPathLocker;
@@ -100,6 +101,7 @@ import com.google.inject.Inject;
 import com.google.inject.Scopes;
 import com.google.inject.TypeLiteral;
 import com.google.inject.multibindings.Multibinder;
+import com.google.inject.multibindings.OptionalBinder;
 import com.google.inject.name.Names;
 
 public class PostgresMailboxModule extends AbstractModule {
@@ -172,6 +174,9 @@ public class PostgresMailboxModule extends AbstractModule {
 
         Multibinder.newSetBinder(binder(), EventListener.ReactiveGroupEventListener.class)
             .addBinding().to(DeleteMessageListener.class);
+        // Overridden by the deleted message vault, which then deletes the body blobs.
+        OptionalBinder.newOptionalBinder(binder(), MailboxBlobDeletionMode.class)
+            .setDefault().toInstance(MailboxBlobDeletionMode.SYNCHRONOUS);
 
         bind(MailboxManager.class).annotatedWith(Names.named(MAILBOXMANAGER_NAME)).to(MailboxManager.class);
         bind(MailboxManagerConfiguration.class).toInstance(MailboxManagerConfiguration.DEFAULT);
