@@ -24,6 +24,7 @@ import eu.timepit.refined.auto._
 import jakarta.annotation.PreDestroy
 import jakarta.inject.Inject
 import jakarta.mail.internet.MimeMessage
+import org.apache.james.core.MailAddress
 import org.apache.james.jmap.api.model.Identity
 import org.apache.james.jmap.core.CapabilityIdentifier.{CapabilityIdentifier, JMAP_CORE, JMAP_MAIL, JMAP_MDN}
 import org.apache.james.jmap.core.Invocation._
@@ -223,6 +224,7 @@ class MDNSendMethod @Inject()(serializer: MDNSerializer,
       .map(addressList => addressList.flatten())
       .flatMap(mailboxList => mailboxList.stream().findAny().toScala)
       .map(mailbox => mailbox.getAddress)
+      .filter(address => Try(new MailAddress(address)).isSuccess)
       .toRight(MDNSendNotFoundException("Invalid \"Disposition-Notification-To\" header field."))
 
   private def getMDNFinalRecipient(requestEntry: MDNSendCreateRequest, identity: Identity): Either[Throwable, FinalRecipient] =

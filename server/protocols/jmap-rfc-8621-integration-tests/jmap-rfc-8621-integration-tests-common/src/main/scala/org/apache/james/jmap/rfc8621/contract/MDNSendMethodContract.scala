@@ -1316,6 +1316,77 @@ trait MDNSendMethodContract {
   }
 
   @Test
+  def mdnSendShouldReturnNotFoundWhenDispositionNotificationToIsNotAValidMailAddress(server: GuiceJamesServer): Unit = {
+    val mailboxProbe: MailboxProbeImpl = server.getProbe(classOf[MailboxProbeImpl])
+
+    val andreMailBoxPath: MailboxPath = MailboxPath.inbox(ANDRE)
+    mailboxProbe.createMailbox(andreMailBoxPath)
+
+    val relatedEmailId: MessageId = mailboxProbe
+      .appendMessage(ANDRE.asString(), andreMailBoxPath, AppendCommand.builder()
+        .build(Message.Builder
+          .of
+          .setSubject("test")
+          .setSender(BOB.asString)
+          .setFrom(BOB.asString)
+          .setTo(ANDRE.asString)
+          .addField(new RawField("Disposition-Notification-To", s"\"Bob - Linagora\t<${BOB.asString()}>\""))
+          .setBody("Body of mail, that mdn related", StandardCharsets.UTF_8)
+          .build))
+      .getMessageId
+
+    val request: String =
+      s"""{
+         |  "using": [
+         |    "urn:ietf:params:jmap:core",
+         |    "urn:ietf:params:jmap:mail",
+         |    "urn:ietf:params:jmap:mdn"
+         |  ],
+         |  "methodCalls": [
+         |    [
+         |      "MDN/send",
+         |      {
+         |        "accountId": "$ANDRE_ACCOUNT_ID",
+         |        "identityId": "$ANDRE_IDENTITY_ID",
+         |        "send": {
+         |          "k1546": {
+         |            "forEmailId": "${relatedEmailId.serialize()}",
+         |            "disposition": {
+         |              "actionMode": "manual-action",
+         |              "sendingMode": "mdn-sent-manually",
+         |              "type": "displayed"
+         |            }
+         |          }
+         |        }
+         |      },
+         |      "c1"
+         |    ]
+         |  ]
+         |}""".stripMargin
+
+    val response: String =
+      `given`
+        .body(request)
+      .when
+        .post
+      .`then`
+        .statusCode(SC_OK)
+        .contentType(JSON)
+        .extract
+        .body
+        .asString
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].notSent")
+      .isEqualTo("""{
+                    |    "k1546": {
+                    |        "type": "notFound",
+                    |        "description": "Invalid \"Disposition-Notification-To\" header field."
+                    |    }
+                    |}""".stripMargin)
+  }
+
+  @Test
   def mdnSendShouldReturnInvalidWhenIdentityDoesNotExist(server: GuiceJamesServer): Unit = {
     val mailboxProbe: MailboxProbeImpl = server.getProbe(classOf[MailboxProbeImpl])
 
