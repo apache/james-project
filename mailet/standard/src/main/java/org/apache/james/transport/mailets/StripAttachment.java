@@ -331,7 +331,12 @@ public class StripAttachment extends GenericMailet {
             return atLeastOneRemoved || subpartHasBeenChanged;
         } catch (Exception e) {
             if (removeAttachments.equals(REMOVE_NONE)) {
-                LOGGER.error("Failing while analysing part for attachments (StripAttachment mailet).", e);
+                if (e instanceof ParseException) {
+                    // A malformed MIME structure comes from the sender, not from the server
+                    LOGGER.warn("Failing while parsing {} for attachments (StripAttachment mailet): {}", mail.getName(), e.getMessage());
+                } else {
+                    LOGGER.error("Failing while analysing part for attachments (StripAttachment mailet).", e);
+                }
                 return false;
             }
             // Passing the mail on would keep attachments we were asked to remove

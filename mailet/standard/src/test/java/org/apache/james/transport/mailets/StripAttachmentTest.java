@@ -63,10 +63,16 @@ import org.apache.mailet.base.test.FakeMailetConfig;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.slf4j.LoggerFactory;
 
 import com.github.fge.lambdas.Throwing;
 import com.github.fge.lambdas.consumers.ConsumerChainer;
 import com.google.common.collect.ImmutableMap;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 @ExtendWith(TemporaryFolderExtension.class)
 class StripAttachmentTest {
@@ -285,6 +291,40 @@ class StripAttachmentTest {
         mailet.service(mail);
 
         assertThat(mail.getAttribute(AttributeName.of("my.attribute"))).isPresent();
+    }
+
+    @Test
+    void serviceShouldNotLogAnErrorWhenNoRemovalIsConfiguredAndTheContentTypeIsMalformed() throws Exception {
+        Logger logger = (Logger) LoggerFactory.getLogger(StripAttachment.class);
+        ListAppender<ILoggingEvent> listAppender = new ListAppender<>();
+        listAppender.start();
+        logger.addAppender(listAppender);
+
+        try {
+            Mailet mailet = new StripAttachment();
+            mailet.init(FakeMailetConfig.builder()
+                .mailetName("Test")
+                .setProperty("remove", "no")
+                .setProperty("pattern", ".*")
+                .build());
+            // The ';' separating the parameters is missing
+            Mail mail = FakeMail.from(MimeMessageUtil.mimeMessageFromString("Content-Type: multipart/report; boundary=\"---PART-BREAK\"\r\n" +
+                "\treport-type=disposition-notification\r\n" +
+                "\r\n" +
+                "-----PART-BREAK\r\n" +
+                "Content-Type: text/plain\r\n" +
+                "\r\n" +
+                "displayed\r\n" +
+                "-----PART-BREAK--\r\n"));
+
+            mailet.service(mail);
+
+            assertThat(listAppender.list)
+                .filteredOn(event -> event.getLevel().equals(Level.ERROR))
+                .isEmpty();
+        } finally {
+            logger.detachAppender(listAppender);
+        }
     }
 
     @Test
