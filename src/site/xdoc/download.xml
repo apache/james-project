@@ -212,12 +212,12 @@
   
   <section name="Apache jDKIM">
   
-    <p>Apache James jDKIM 0.5 is the latest jDKIM stable version.</p>
+    <p>Apache James jDKIM 0.6 is the latest jDKIM stable version.</p>
 
     <p>Sources:
-      <a href="https://www.apache.org/dyn/closer.lua/james/jdkim/apache-jdkim-project-0.5-source-release.zip">(Zip)</a>
-      [<a href="https://downloads.apache.org/james/jdkim/apache-jdkim-project-0.5-source-release.zip.sha512">SHA-512</a>]
-      [<a href="https://downloads.apache.org/james/jdkim/apache-jdkim-project-0.5-source-release.zip.asc">PGP</a>]
+      <a href="https://www.apache.org/dyn/closer.lua/james/jdkim/0.6/apache-jdkim-project-0.6-source-release.zip">(Zip)</a>
+      [<a href="https://downloads.apache.org/james/jdkim/0.6/apache-jdkim-project-0.6-source-release.zip.sha512">SHA-512</a>]
+      [<a href="https://downloads.apache.org/james/jdkim/0.6/apache-jdkim-project-0.6-source-release.zip.asc">PGP</a>]
     </p>
 
     <p>You can directly use it with maven:</p>
@@ -227,27 +227,27 @@
   &lt;dependency&gt;
     &lt;groupId&gt;org.apache.james.jdkim&lt;/groupId&gt;
     &lt;artifactId&gt;apache-jdkim&lt;/artifactId&gt;
-    &lt;version&gt;0.5&lt;/version&gt;
+    &lt;version&gt;0.6&lt;/version&gt;
   &lt;/dependency&gt;
       </code>
     </pre>
 
     <p>Direct download link:
-      <a href="https://www.apache.org/dyn/closer.lua/james/jdkim/apache-jdkim-0.5-bin.zip">(Zip)</a>
-      [<a href="https://downloads.apache.org/james/jdkim/apache-jdkim-0.5-bin.zip.sha512">SHA-512</a>]
-      [<a href="https://downloads.apache.org/james/jdkim/apache-jdkim-0.5-bin.zip.asc">PGP</a>]
+      <a href="https://www.apache.org/dyn/closer.lua/james/jdkim/0.6/apache-jdkim-0.6-bin.zip">(Zip)</a>
+      [<a href="https://downloads.apache.org/james/jdkim/0.6/apache-jdkim-0.6-bin.zip.sha512">SHA-512</a>]
+      [<a href="https://downloads.apache.org/james/jdkim/0.6/apache-jdkim-0.6-bin.zip.asc">PGP</a>]
     </p>
   
   </section>
   
   <section name="Apache JSieve">
   
-    <p>Apache JSieve 0.8 is the latest stable version.</p>
+    <p>Apache JSieve 0.9 is the latest stable version.</p>
 
     <p>Sources:
-      <a href="https://www.apache.org/dyn/closer.lua/james/jsieve/0.8/apache-jsieve-sources-0.8.zip">(Zip)</a>
-      [<a href="https://downloads.apache.org/james/jsieve/0.8/apache-jsieve-sources-0.8.zip.sha512">SHA-512</a>]
-      [<a href="https://downloads.apache.org/james/jsieve/0.8/apache-jsieve-sources-0.8.zip.asc">PGP</a>]
+      <a href="https://www.apache.org/dyn/closer.lua/james/jsieve/0.9/apache-jsieve-sources-0.9.zip">(Zip)</a>
+      [<a href="https://downloads.apache.org/james/jsieve/0.9/apache-jsieve-sources-0.9.zip.sha512">SHA-512</a>]
+      [<a href="https://downloads.apache.org/james/jsieve/0.9/apache-jsieve-sources-0.9.zip.asc">PGP</a>]
     </p>
 
     <p>You can directly use it with maven:</p>
@@ -257,15 +257,15 @@
   &lt;dependency&gt;
     &lt;groupId&gt;org.apache.james&lt;/groupId&gt;
     &lt;artifactId&gt;apache-jsieve-core&lt;/artifactId&gt;
-    &lt;version&gt;0.8&lt;/version&gt;
+    &lt;version&gt;0.9&lt;/version&gt;
   &lt;/dependency&gt;
       </code>
     </pre>
 
     <p>Direct download link:
-      <a href="https://www.apache.org/dyn/closer.lua/james/jsieve/0.8/apache-jsieve-core-0.8.jar">(Jar)</a>
-      [<a href="https://downloads.apache.org/james/jsieve/0.8/apache-jsieve-core-0.8.jar.sha512">SHA-512</a>]
-      [<a href="https://downloads.apache.org/james/jsieve/0.8/apache-jsieve-core-0.8.jar.asc">PGP</a>]
+      <a href="https://www.apache.org/dyn/closer.lua/james/jsieve/0.9/apache-jsieve-core-0.9.jar">(Jar)</a>
+      [<a href="https://downloads.apache.org/james/jsieve/0.9/apache-jsieve-core-0.9.jar.sha512">SHA-512</a>]
+      [<a href="https://downloads.apache.org/james/jsieve/0.9/apache-jsieve-core-0.9.jar.asc">PGP</a>]
     </p>
 
     <p>An aggregator project is also available:</p>
@@ -275,15 +275,15 @@
   &lt;dependency&gt;
     &lt;groupId&gt;org.apache.james&lt;/groupId&gt;
     &lt;artifactId&gt;apache-jsieve-all&lt;/artifactId&gt;
-    &lt;version&gt;0.8&lt;/version&gt;
+    &lt;version&gt;0.9&lt;/version&gt;
   &lt;/dependency&gt;
       </code>
     </pre>
 
     <p>Direct download link:
-      <a href="https://www.apache.org/dyn/closer.lua/james/jsieve/0.8/apache-jsieve-0.8-all.tar.gz">(Tar Gz)</a>
-      [<a href="https://downloads.apache.org/james/jsieve/0.8/apache-jsieve-0.8-all.tar.gz.sha512">SHA-512</a>]
-      [<a href="https://downloads.apache.org/james/jsieve/0.8/apache-jsieve-0.8-all.tar.gz.asc">PGP</a>]
+      <a href="https://www.apache.org/dyn/closer.lua/james/jsieve/0.9/apache-jsieve-0.9-all.tar.gz">(Tar Gz)</a>
+      [<a href="https://downloads.apache.org/james/jsieve/0.9/apache-jsieve-0.9-all.tar.gz.sha512">SHA-512</a>]
+      [<a href="https://downloads.apache.org/james/jsieve/0.9/apache-jsieve-0.9-all.tar.gz.asc">PGP</a>]
     </p>
 
   
