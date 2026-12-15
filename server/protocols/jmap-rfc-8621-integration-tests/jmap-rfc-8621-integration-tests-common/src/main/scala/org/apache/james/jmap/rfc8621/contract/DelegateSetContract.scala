@@ -1277,4 +1277,87 @@ trait DelegateSetContract {
       .extract
       .body
       .asString
+
+  private def bobRequestWithCreatedIds(createdIds: String, methodCalls: String): String =
+    `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(
+        s"""{
+           |  "using": ["urn:ietf:params:jmap:core", "urn:apache:james:params:jmap:delegation"],
+           |  "createdIds": $createdIds,
+           |  "methodCalls": [$methodCalls]
+           |}""".stripMargin)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+  @Test
+  def destroyShouldTargetTheDelegationCreatedByTheSameCall(server: GuiceJamesServer): Unit = {
+    val previousId = server.getProbe(classOf[DelegationProbe]).addAuthorizedUser(bobUsername, andreUsername).serialize
+    val createdId = DelegationId.from(bobUsername, cedricUsername).serialize
+
+    val response = bobRequestWithCreatedIds(s"""{"x": "$previousId"}""",
+      s"""["Delegate/set", {
+         |  "accountId": "$bobAccountId",
+         |  "create": {"x": {"username": "${cedricUsername.asString}"}},
+         |  "destroy": ["#x"]
+         |}, "c1"]""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{
+        |  "accountId": "$bobAccountId",
+        |  "newState": "$${json-unit.ignore}",
+        |  "created": {"x": {"id": "$createdId"}},
+        |  "destroyed": ["$createdId"]
+        |}""".stripMargin)
+    assertThat(server.getProbe(classOf[DelegationProbe]).getAuthorizedUsers(bobUsername).asJava)
+      .containsExactly(andreUsername)
+  }
+
+  @Test
+  def destroyShouldTargetThePreviousMappingWhenTheSameCallCreationFails(server: GuiceJamesServer): Unit = {
+    val previousId = server.getProbe(classOf[DelegationProbe]).addAuthorizedUser(bobUsername, andreUsername).serialize
+
+    val response = bobRequestWithCreatedIds(s"""{"x": "$previousId"}""",
+      s"""["Delegate/set", {
+         |  "accountId": "$bobAccountId",
+         |  "create": {"x": {"username": "nonexistuser@domain.tld"}},
+         |  "destroy": ["#x"]
+         |}, "c1"]""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{
+        |  "accountId": "$bobAccountId",
+        |  "newState": "$${json-unit.ignore}",
+        |  "notCreated": {"x": {"type": "invalidArguments", "description": "User nonexistuser@domain.tld does not exist"}},
+        |  "destroyed": ["$previousId"]
+        |}""".stripMargin)
+    assertThat(server.getProbe(classOf[DelegationProbe]).getAuthorizedUsers(bobUsername).asJava)
+      .isEmpty()
+  }
+
+  @Test
+  def destroyShouldNotFollowACreationReferenceTwice(server: GuiceJamesServer): Unit = {
+    val previousId = server.getProbe(classOf[DelegationProbe]).addAuthorizedUser(bobUsername, andreUsername).serialize
+
+    val response = bobRequestWithCreatedIds(s"""{"x": "#y", "y": "$previousId"}""",
+      s"""["Delegate/set", {"accountId": "$bobAccountId", "destroy": ["#x"]}, "c1"]""")
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{
+        |  "accountId": "$bobAccountId",
+        |  "newState": "$${json-unit.ignore}",
+        |  "notDestroyed": {"#y": {"type": "invalidArguments", "description": "$${json-unit.ignore}"}}
+        |}""".stripMargin)
+    assertThat(server.getProbe(classOf[DelegationProbe]).getAuthorizedUsers(bobUsername).asJava)
+      .containsExactly(andreUsername)
+  }
 }

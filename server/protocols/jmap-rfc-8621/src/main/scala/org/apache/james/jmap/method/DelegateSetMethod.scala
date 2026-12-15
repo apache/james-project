@@ -26,10 +26,11 @@ import org.apache.james.jmap.core.Invocation.{Arguments, MethodName}
 import org.apache.james.jmap.core.{ClientId, Id, Invocation, JmapRfc8621Configuration, ServerId, SessionTranslator, UuidState}
 import org.apache.james.jmap.delegation.{DelegateSetRequest, DelegateSetResponse, ForbiddenAccountManagementException}
 import org.apache.james.jmap.json.DelegationSerializer
-import org.apache.james.jmap.routes.SessionSupplier
+import org.apache.james.jmap.routes.{ProcessingContext, SessionSupplier}
 import org.apache.james.mailbox.MailboxSession
 import org.apache.james.mailbox.MailboxSession.isPrimaryAccount
 import org.apache.james.metrics.api.MetricFactory
+import play.api.libs.json.JsPath
 import reactor.core.scala.publisher.SMono
 
 class DelegateSetMethod @Inject()(createPerformer: DelegateSetCreatePerformer,
@@ -38,9 +39,13 @@ class DelegateSetMethod @Inject()(createPerformer: DelegateSetCreatePerformer,
                                   val configuration: JmapRfc8621Configuration,
                                   val metricFactory: MetricFactory,
                                   val sessionSupplier: SessionSupplier,
-                                  val sessionTranslator: SessionTranslator) extends MethodRequiringAccountId[DelegateSetRequest] with SameCallCreationTargets {
+                                  val sessionTranslator: SessionTranslator) extends MethodRequiringAccountId[DelegateSetRequest] with DeferredCreationReferences {
   override val methodName: Invocation.MethodName = MethodName("Delegate/set")
   override val requiredCapabilities: Set[CapabilityIdentifier] = Set(JMAP_CORE, JAMES_DELEGATION)
+
+  // Destroy entries are resolved after the creates. Update keys referencing a creation of this call are left unresolved.
+  override def deferredCreationReferencePaths(arguments: Arguments, processingContext: ProcessingContext): Set[JsPath] =
+    DeferredCreationReferences.allDestroyPaths(arguments) ++ DeferredCreationReferences.sameCallTargetPaths(arguments, processingContext)
 
   override def getRequest(mailboxSession: MailboxSession, invocation: Invocation): Either[Exception, DelegateSetRequest] =
     DelegationSerializer.deserializeDelegateSetRequest(invocation.arguments.value).asEitherRequest
@@ -50,8 +55,9 @@ class DelegateSetMethod @Inject()(createPerformer: DelegateSetCreatePerformer,
     if (isPrimaryAccount(mailboxSession)) {
       for {
         creationResults <- createPerformer.create(request, mailboxSession)
+        contextAfterCreate = recordCreatedIds(invocation.processingContext, creationResults)
         updated <- updatePerformer.update(request, mailboxSession)
-        destroyed <- deletePerformer.delete(request, mailboxSession)
+        destroyed <- deletePerformer.delete(request, mailboxSession, contextAfterCreate)
       } yield InvocationWithContext(
         invocation = Invocation(
           methodName = methodName,
@@ -66,15 +72,18 @@ class DelegateSetMethod @Inject()(createPerformer: DelegateSetCreatePerformer,
             destroyed =  Some(destroyed.destroyed).filter(_.nonEmpty),
             notDestroyed = Some(destroyed.retrieveErrors).filter(_.nonEmpty)))),
           methodCallId = invocation.invocation.methodCallId),
-        processingContext = creationResults.created.getOrElse(Map())
-          .foldLeft(invocation.processingContext)({
-            case (processingContext, (clientId, response)) =>
-              Id.validate(response.id.serialize)
-                .fold(_ => processingContext,
-                  serverId => processingContext.recordCreatedId(ClientId(clientId.id), ServerId(serverId)))
-          }))
+        processingContext = contextAfterCreate)
     } else {
       SMono.error(ForbiddenAccountManagementException())
     }
+
+  private def recordCreatedIds(processingContext: ProcessingContext, creationResults: DelegateSetCreatePerformer.CreationResults): ProcessingContext =
+    creationResults.created.getOrElse(Map())
+      .foldLeft(processingContext)({
+        case (processingContext, (clientId, response)) =>
+          Id.validate(response.id.serialize)
+            .fold(_ => processingContext,
+              serverId => processingContext.recordCreatedId(ClientId(clientId.id), ServerId(serverId)))
+      })
 }
 
