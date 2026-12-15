@@ -25,7 +25,7 @@ import org.apache.james.jmap.core.CapabilityIdentifier.{CapabilityIdentifier, JM
 import org.apache.james.jmap.core.Invocation.{Arguments, MethodName}
 import org.apache.james.jmap.core.{ClientId, ErrorCode, Invocation, JmapRfc8621Configuration, PushSubscriptionSetRequest, PushSubscriptionSetResponse, ServerId, SessionTranslator, UnparsedPushSubscriptionId}
 import org.apache.james.jmap.json.PushSubscriptionSerializer
-import org.apache.james.jmap.routes.SessionSupplier
+import org.apache.james.jmap.routes.{ProcessingContext, SessionSupplier}
 import org.apache.james.lifecycle.api.Startable
 import org.apache.james.mailbox.MailboxSession
 import org.apache.james.metrics.api.MetricFactory
@@ -39,7 +39,7 @@ class PushSubscriptionSetMethod @Inject()(createPerformer: PushSubscriptionSetCr
                                           pushSubscriptionSerializer: PushSubscriptionSerializer,
                                           val metricFactory: MetricFactory,
                                           val sessionSupplier: SessionSupplier,
-                                          val sessionTranslator: SessionTranslator) extends MethodWithoutAccountId[PushSubscriptionSetRequest] with SameCallCreationTargets with Startable {
+                                          val sessionTranslator: SessionTranslator) extends MethodWithoutAccountId[PushSubscriptionSetRequest] with PostCreateTargets with Startable {
   override val methodName: Invocation.MethodName = MethodName("PushSubscription/set")
   override val requiredCapabilities: Set[CapabilityIdentifier] = Set(JMAP_CORE)
 
@@ -60,8 +60,9 @@ class PushSubscriptionSetMethod @Inject()(createPerformer: PushSubscriptionSetCr
   override def doProcess(capabilities: Set[CapabilityIdentifier], invocation: InvocationWithContext, mailboxSession: MailboxSession, request: PushSubscriptionSetRequest): SMono[InvocationWithContext] =
     for {
       created <- createPerformer.create(request, mailboxSession)
-      updated <- updatePerformer.update(request, mailboxSession)
-      destroyed <- deletePerformer.deletePushSubscriptions(request, mailboxSession)
+      contextAfterCreate = recordCreatedIds(invocation.processingContext, created)
+      updated <- updatePerformer.update(request, mailboxSession, contextAfterCreate)
+      destroyed <- deletePerformer.deletePushSubscriptions(request, mailboxSession, contextAfterCreate)
     } yield InvocationWithContext(
       invocation = Invocation(
         methodName = methodName,
@@ -73,9 +74,12 @@ class PushSubscriptionSetMethod @Inject()(createPerformer: PushSubscriptionSetCr
           destroyed = Some(destroyed.destroyed).filter(_.nonEmpty),
           notDestroyed = Some(destroyed.retrieveErrors).filter(_.nonEmpty)))),
         methodCallId = invocation.invocation.methodCallId),
-      processingContext = created.created.getOrElse(Map.empty)
-        .foldLeft(invocation.processingContext) {
-          case (context, (creationId, response)) => context.recordCreatedId(
-            ClientId(creationId.id), ServerId(UnparsedPushSubscriptionId.of(response.id).id))
-        })
+      processingContext = contextAfterCreate)
+
+  private def recordCreatedIds(processingContext: ProcessingContext, created: PushSubscriptionSetCreatePerformer.CreationResults): ProcessingContext =
+    created.created.getOrElse(Map.empty)
+      .foldLeft(processingContext) {
+        case (context, (creationId, response)) => context.recordCreatedId(
+          ClientId(creationId.id), ServerId(UnparsedPushSubscriptionId.of(response.id).id))
+      }
 }

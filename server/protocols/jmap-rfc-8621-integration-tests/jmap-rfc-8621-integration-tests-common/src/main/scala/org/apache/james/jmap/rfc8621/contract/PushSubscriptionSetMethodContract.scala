@@ -2996,4 +2996,87 @@ trait PushSubscriptionSetMethodContract {
            |    ]
            |}""".stripMargin)
   }
+
+  private def createPushSubscriptionInAPreviousRequest(server: GuiceJamesServer): PushSubscription =
+    server.getProbe(classOf[PushSubscriptionProbe])
+      .createPushSubscription(username = bobUsername,
+        url = PushSubscriptionServerURL(new URI("https://example.com/push/?device=previous").toURL),
+        deviceId = DeviceClientId("previous-device"),
+        types = Seq(EmailTypeName))
+
+  private def postWithCreatedIds(createdIds: String, methodCall: String): io.restassured.response.ExtractableResponse[io.restassured.response.Response] =
+    `given`
+      .body(s"""{
+        |  "using": ["urn:ietf:params:jmap:core"],
+        |  "createdIds": $createdIds,
+        |  "methodCalls": [$methodCall]
+        |}""".stripMargin)
+      .post().`then`()
+      .log().ifValidationFails()
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract()
+
+  @Test
+  def updateShouldTargetThePushSubscriptionCreatedByTheSameCall(server: GuiceJamesServer, pushServer: ClientAndServer): Unit = {
+    val previous = createPushSubscriptionInAPreviousRequest(server)
+
+    val response = postWithCreatedIds(s"""{"x": "${previous.id.serialise}"}""",
+      s"""["PushSubscription/set", {
+         |  "create": {"x": {"deviceClientId": "created-device", "url": ${Json.toJson(getPushServerUrl(pushServer))}, "types": ["Email"]}},
+         |  "update": {"#x": {"types": ["Mailbox"]}}
+         |}, "c1"]""".stripMargin)
+    val createdId = response.path[String]("methodResponses[0][1].created.x.id")
+
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1].updated")
+      .isEqualTo(s"""{"$createdId": {}}""")
+    val probe = server.getProbe(classOf[PushSubscriptionProbe])
+    SoftAssertions.assertSoftly(softly => {
+      softly.assertThat(probe.retrievePushSubscription(bobUsername, PushSubscriptionId.parse(createdId).toOption.get).types.asJava)
+        .containsExactly(MailboxTypeName)
+      softly.assertThat(probe.retrievePushSubscription(bobUsername, previous.id).types.asJava)
+        .containsExactly(EmailTypeName)
+    })
+  }
+
+  @Test
+  def destroyShouldTargetThePushSubscriptionCreatedByTheSameCall(server: GuiceJamesServer, pushServer: ClientAndServer): Unit = {
+    val previous = createPushSubscriptionInAPreviousRequest(server)
+
+    val response = postWithCreatedIds(s"""{"x": "${previous.id.serialise}"}""",
+      s"""["PushSubscription/set", {
+         |  "create": {"x": {"deviceClientId": "created-device", "url": ${Json.toJson(getPushServerUrl(pushServer))}}},
+         |  "destroy": ["#x"]
+         |}, "c1"]""".stripMargin)
+    val createdId = response.path[String]("methodResponses[0][1].created.x.id")
+
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1].destroyed")
+      .isEqualTo(s"""["$createdId"]""")
+    val probe = server.getProbe(classOf[PushSubscriptionProbe])
+    SoftAssertions.assertSoftly(softly => {
+      softly.assertThat(probe.retrievePushSubscription(bobUsername, PushSubscriptionId.parse(createdId).toOption.get)).isNull()
+      softly.assertThat(probe.retrievePushSubscription(bobUsername, previous.id)).isNotNull()
+    })
+  }
+
+  @Test
+  def destroyShouldTargetThePreviousMappingWhenTheSameCallCreationFails(server: GuiceJamesServer): Unit = {
+    val previous = createPushSubscriptionInAPreviousRequest(server)
+
+    val response = postWithCreatedIds(s"""{"x": "${previous.id.serialise}"}""",
+      s"""["PushSubscription/set", {
+         |  "create": {"x": {"deviceClientId": "created-device", "url": "invalid"}},
+         |  "destroy": ["#x"]
+         |}, "c1"]""".stripMargin)
+
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{
+        |  "notCreated": {"x": {"type": "invalidArguments", "description": "'/url' property is not valid"}},
+        |  "destroyed": ["${previous.id.serialise}"]
+        |}""".stripMargin)
+    assertThat(server.getProbe(classOf[PushSubscriptionProbe]).retrievePushSubscription(bobUsername, previous.id)).isNull()
+  }
 }

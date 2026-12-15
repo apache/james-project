@@ -25,6 +25,8 @@ import org.apache.james.jmap.api.pushsubscription.PushSubscriptionRepository
 import org.apache.james.jmap.core.SetError.SetErrorDescription
 import org.apache.james.jmap.core.{PushSubscriptionSetRequest, SetError, UnparsedPushSubscriptionId}
 import org.apache.james.jmap.method.PushSubscriptionSetDeletePerformer.{PushSubscriptionDeletionFailure, PushSubscriptionDeletionResult, PushSubscriptionDeletionResults, PushSubscriptionDeletionSuccess}
+import org.apache.james.jmap.method.SetTargetResolver.UnresolvedReferenceException
+import org.apache.james.jmap.routes.ProcessingContext
 import org.apache.james.mailbox.MailboxSession
 import org.slf4j.LoggerFactory
 import reactor.core.scala.publisher.{SFlux, SMono}
@@ -35,6 +37,9 @@ object PushSubscriptionSetDeletePerformer {
   case class PushSubscriptionDeletionSuccess(PushSubscriptionId: PushSubscriptionId) extends PushSubscriptionDeletionResult
   case class PushSubscriptionDeletionFailure(PushSubscriptionId: UnparsedPushSubscriptionId, exception: Throwable) extends PushSubscriptionDeletionResult {
     def asPushSubscriptionSetError: SetError = exception match {
+      case e: UnresolvedReferenceException =>
+        LOGGER.info("PushSubscription/set destroy failed: {}", e.getMessage)
+        SetError.invalidArguments(SetErrorDescription(e.getMessage))
       case e: IllegalArgumentException =>
         LOGGER.info("Illegal argument in PushSubscription/set delete", e)
         SetError.invalidArguments(SetErrorDescription(s"${PushSubscriptionId.id} is not a PushSubscriptionId: ${e.getMessage}"))
@@ -60,10 +65,11 @@ object PushSubscriptionSetDeletePerformer {
 }
 
 class PushSubscriptionSetDeletePerformer @Inject()(pushSubscriptionRepository: PushSubscriptionRepository) {
-  def deletePushSubscriptions(pushSubscriptionSetRequest: PushSubscriptionSetRequest, mailboxSession: MailboxSession): SMono[PushSubscriptionDeletionResults] =
-    SFlux.fromIterable(pushSubscriptionSetRequest.destroy.getOrElse(Seq()))
-      .flatMap(unparsedId => delete(unparsedId, mailboxSession)
-        .onErrorRecover(e => PushSubscriptionDeletionFailure(unparsedId, e)),
+  def deletePushSubscriptions(pushSubscriptionSetRequest: PushSubscriptionSetRequest, mailboxSession: MailboxSession,
+                              processingContext: ProcessingContext): SMono[PushSubscriptionDeletionResults] =
+    SFlux.fromIterable(SetTargetResolver.destroys(pushSubscriptionSetRequest.destroy.getOrElse(Seq()), PushSubscriptionTargets.keys, processingContext))
+      .flatMap(target => target.resolution.fold(SMono.error[PushSubscriptionDeletionResult], _ => delete(target.errorKey, mailboxSession))
+        .onErrorRecover(e => PushSubscriptionDeletionFailure(target.errorKey, e)),
         maxConcurrency = 5)
       .collectSeq()
       .map(PushSubscriptionDeletionResults)
