@@ -119,7 +119,6 @@ class RedisClusterFailoverTest {
             .untilAsserted(() -> assertThat(clusterInfo(OTHER_MASTER)).contains("cluster_state:ok"));
 
         Awaitility.await()
-            .pollInterval(Duration.ofSeconds(1))
             .ignoreExceptions()
             .atMost(Duration.ofMinutes(1))
             .untilAsserted(() -> assertThat(commands.get(key)).isEqualTo("value"));
