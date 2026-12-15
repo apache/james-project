@@ -28,7 +28,7 @@ import org.apache.james.jmap.api.model.EmailAddress
 import org.apache.james.jmap.core.UTCDate
 import org.apache.james.mime4j.codec.{DecodeMonitor, DecoderUtil}
 import org.apache.james.mime4j.dom.address.{AddressList, Group, Address => Mime4jAddress, Mailbox => Mime4jMailbox}
-import org.apache.james.mime4j.field.{AddressListFieldImpl, ContentLocationFieldLenientImpl, DateTimeFieldImpl, Fields}
+import org.apache.james.mime4j.field.{AddressListFieldLenientImpl, ContentLocationFieldLenientImpl, DateTimeFieldLenientImpl, Fields}
 import org.apache.james.mime4j.stream.{Field, RawField}
 import org.apache.james.mime4j.util.MimeUtil
 
@@ -63,34 +63,35 @@ object TextHeaderValue {
 }
 
 object AddressesHeaderValue {
-  def from(field: Field): AddressesHeaderValue = AddressesHeaderValue(EmailAddress.from(AddressListFieldImpl.PARSER.parse(field, DecodeMonitor.SILENT).getAddressList))
+  def from(field: Field): AddressesHeaderValue = AddressesHeaderValue(EmailAddress.from(AddressListFieldLenientImpl.PARSER.parse(field, DecodeMonitor.SILENT).getAddressList))
 }
 
 object GroupedAddressesHeaderValue {
   def from(field: Field): GroupedAddressesHeaderValue = {
     val addresses: List[Mime4jAddress] =
-      Option(AddressListFieldImpl.PARSER.parse(field, DecodeMonitor.SILENT).getAddressList)
+      Option(AddressListFieldLenientImpl.PARSER.parse(field, DecodeMonitor.SILENT).getAddressList)
       .getOrElse(new AddressList())
       .asScala
       .toList
 
-    if (addresses.isEmpty) {
+    val groups: List[EmailAddressGroup] = addresses
+      .flatMap({
+        case group: Group => Some(group)
+        case _ => None
+      })
+      .map(group => EmailAddressGroup(Some(GroupName(group.getName)), EmailAddress.from(group.getMailboxes)))
+
+    val addressesWithoutGroup: List[EmailAddress] = addresses
+      .flatMap({
+        case mailbox: Mime4jMailbox => Some(mailbox)
+        case _ => None
+      })
+      .flatMap(EmailAddress.from(_).toOption)
+
+    // The lenient parser turns any text into mailboxes: nothing left once the invalid ones are dropped means unparsable
+    if (groups.isEmpty && addressesWithoutGroup.isEmpty) {
       GroupedAddressesHeaderValue(List())
     } else {
-      val groups: List[EmailAddressGroup] = addresses
-        .flatMap({
-          case group: Group => Some(group)
-          case _ => None
-        })
-        .map(group => EmailAddressGroup(Some(GroupName(group.getName)), EmailAddress.from(group.getMailboxes)))
-
-      val addressesWithoutGroup: List[EmailAddress] = addresses
-        .flatMap({
-          case mailbox: Mime4jMailbox => Some(mailbox)
-          case _ => None
-        })
-        .flatMap(EmailAddress.from(_).toOption)
-
       GroupedAddressesHeaderValue(List(EmailAddressGroup(None, addressesWithoutGroup)) ++ groups)
     }
   }
@@ -116,7 +117,7 @@ object MessageIdsHeaderValue {
 object DateHeaderValue {
   def from(field: Field, zoneId: ZoneId): DateHeaderValue =
     // mime4j date parser can throw runtime exceptions (eg NumberFormatException on oversized numbers): treat them as unparsable dates
-    Try(DateTimeFieldImpl.PARSER.parse(field, DecodeMonitor.SILENT).getDate)
+    Try(DateTimeFieldLenientImpl.PARSER.parse(field, DecodeMonitor.SILENT).getDate)
       .toOption
       .flatMap(Option(_))
       .map(date => DateHeaderValue(Some(UTCDate.from(date, zoneId))))
