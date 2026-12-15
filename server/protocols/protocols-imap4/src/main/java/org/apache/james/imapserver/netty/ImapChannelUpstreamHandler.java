@@ -36,6 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
+import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLHandshakeException;
 
 import org.apache.james.core.Username;
@@ -419,6 +420,8 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
                 LOGGER.info("SSH handshake rejected {}", cause.getMessage());
             } else if (isNotSslRecordException(cause)) {
                 LOGGER.info("Not an SSL record {}", cause.getMessage());
+            } else if (isSslException(cause)) {
+                LOGGER.info("SSL error {}", cause.getMessage());
             } else if (!(cause instanceof ClosedChannelException)) {
                 LOGGER.error("Error while processing imap request", cause);
             }
@@ -460,6 +463,11 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
     private boolean isNotSslRecordException(Throwable cause) {
         return cause instanceof DecoderException &&
             cause.getCause() instanceof NotSslRecordException;
+    }
+
+    private boolean isSslException(Throwable cause) {
+        return cause instanceof DecoderException
+            && cause.getCause() instanceof SSLException;
     }
 
     private void manageRejectedException(ChannelHandlerContext ctx, ReactiveThrottler.RejectedException cause) throws IOException {
