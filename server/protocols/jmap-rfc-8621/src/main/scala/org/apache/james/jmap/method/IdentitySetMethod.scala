@@ -26,7 +26,7 @@ import org.apache.james.jmap.core.Invocation.{Arguments, MethodName}
 import org.apache.james.jmap.core.{ClientId, Id, Invocation, JmapRfc8621Configuration, ServerId, SessionTranslator, UuidState}
 import org.apache.james.jmap.json.IdentitySerializer
 import org.apache.james.jmap.mail.{IdentitySetRequest, IdentitySetResponse}
-import org.apache.james.jmap.routes.SessionSupplier
+import org.apache.james.jmap.routes.{ProcessingContext, SessionSupplier}
 import org.apache.james.mailbox.MailboxSession
 import org.apache.james.metrics.api.MetricFactory
 import reactor.core.scala.publisher.SMono
@@ -37,7 +37,7 @@ class IdentitySetMethod @Inject()(createPerformer: IdentitySetCreatePerformer,
                                   val configuration: JmapRfc8621Configuration,
                                   val metricFactory: MetricFactory,
                                   val sessionSupplier: SessionSupplier,
-                                  val sessionTranslator: SessionTranslator) extends MethodRequiringAccountId[IdentitySetRequest] with SameCallCreationTargets {
+                                  val sessionTranslator: SessionTranslator) extends MethodRequiringAccountId[IdentitySetRequest] with PostCreateTargets {
   override val methodName: Invocation.MethodName = MethodName("Identity/set")
   override val requiredCapabilities: Set[CapabilityIdentifier] = Set(JMAP_CORE, EMAIL_SUBMISSION)
 
@@ -48,8 +48,9 @@ class IdentitySetMethod @Inject()(createPerformer: IdentitySetCreatePerformer,
   override def doProcess(capabilities: Set[CapabilityIdentifier], invocation: InvocationWithContext, mailboxSession: MailboxSession, request: IdentitySetRequest): SMono[InvocationWithContext] =
     for {
       creationResults <- createPerformer.create(request, mailboxSession)
-      updatedResults <- updatePerformer.update(request, mailboxSession)
-      destroyResults <- deletePerformer.destroy(request, mailboxSession)
+      contextAfterCreate = recordCreatedIds(invocation.processingContext, creationResults)
+      updatedResults <- updatePerformer.update(request, mailboxSession, contextAfterCreate)
+      destroyResults <- deletePerformer.destroy(request, mailboxSession, contextAfterCreate)
     } yield InvocationWithContext(
       invocation = Invocation(
         methodName = methodName,
@@ -64,11 +65,14 @@ class IdentitySetMethod @Inject()(createPerformer: IdentitySetCreatePerformer,
           destroyed = Some(destroyResults.destroyed).filter(_.nonEmpty),
           notDestroyed = Some(destroyResults.retrieveErrors).filter(_.nonEmpty)))),
         methodCallId = invocation.invocation.methodCallId),
-      processingContext = creationResults.created.getOrElse(Map())
-        .foldLeft(invocation.processingContext)({
-          case (processingContext, (clientId, response)) =>
-            Id.validate(response.id.serialize)
-              .fold(_ => processingContext,
-                serverId => processingContext.recordCreatedId(ClientId(clientId.id), ServerId(serverId)))
-        }))
+      processingContext = contextAfterCreate)
+
+  private def recordCreatedIds(processingContext: ProcessingContext, creationResults: IdentitySetCreatePerformer.CreationResults): ProcessingContext =
+    creationResults.created.getOrElse(Map())
+      .foldLeft(processingContext)({
+        case (processingContext, (clientId, response)) =>
+          Id.validate(response.id.serialize)
+            .fold(_ => processingContext,
+              serverId => processingContext.recordCreatedId(ClientId(clientId.id), ServerId(serverId)))
+      })
 }

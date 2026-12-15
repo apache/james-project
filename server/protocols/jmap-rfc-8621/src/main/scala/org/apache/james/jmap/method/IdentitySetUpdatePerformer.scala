@@ -28,6 +28,7 @@ import org.apache.james.jmap.json.IdentitySerializer
 import org.apache.james.jmap.mail.{IdentitySet, IdentitySetParseException, IdentitySetRequest, InvalidPropertyException, UnparsedIdentityId}
 import org.apache.james.jmap.method.IdentitySetUpdatePerformer.IdentityUpdate.{knownProperties, serverSetProperty}
 import org.apache.james.jmap.method.IdentitySetUpdatePerformer.{IdentitySetUpdateResults, UpdateFailure, UpdateResult, UpdateSuccess}
+import org.apache.james.jmap.routes.ProcessingContext
 import org.apache.james.mailbox.MailboxSession
 import org.slf4j.LoggerFactory
 import play.api.libs.json.{JsObject, JsValue}
@@ -86,19 +87,20 @@ object IdentitySetUpdatePerformer {
 }
 
 class IdentitySetUpdatePerformer @Inject()(identityRepository: IdentityRepository) {
-  def update(request: IdentitySetRequest, mailboxSession: MailboxSession): SMono[IdentitySetUpdateResults] =
-    SFlux.fromIterable(request.update.getOrElse(Map()))
-      .concatMap {
-        case (unparsedId, json) =>
-          val either: Either[Exception, SMono[UpdateResult]] = for {
-            identityId <- unparsedId.validate
-            updateRequest <- parseRequest(json)
-          } yield {
-            update(identityId, updateRequest, mailboxSession)
-              .onErrorResume(error => SMono.just[UpdateResult](UpdateFailure(unparsedId, error)))
-          }
-          either.fold(error => SMono.just[UpdateResult](UpdateFailure(unparsedId, error)),
-            updateRequestResult => updateRequestResult)
+  def update(request: IdentitySetRequest, mailboxSession: MailboxSession, processingContext: ProcessingContext): SMono[IdentitySetUpdateResults] =
+    SFlux.fromIterable(SetTargetResolver.updates(request.update.getOrElse(Map()).toSeq, IdentityTargets.keys, processingContext))
+      .concatMap { target =>
+        val unparsedId = target.errorKey
+        val either: Either[Throwable, SMono[UpdateResult]] = for {
+          json <- target.resolution.map(_._2)
+          identityId <- unparsedId.validate
+          updateRequest <- parseRequest(json)
+        } yield {
+          update(identityId, updateRequest, mailboxSession)
+            .onErrorResume(error => SMono.just[UpdateResult](UpdateFailure(unparsedId, error)))
+        }
+        either.fold(error => SMono.just[UpdateResult](UpdateFailure(unparsedId, error)),
+          updateRequestResult => updateRequestResult)
       }.collectSeq()
       .map(IdentitySetUpdateResults)
 
@@ -113,4 +115,9 @@ class IdentitySetUpdatePerformer @Inject()(identityRepository: IdentityRepositor
     SMono.fromPublisher(identityRepository.update(mailboxSession.getUser, identityId, updateRequest))
       .`then`(SMono.just[UpdateResult](UpdateSuccess(identityId)))
 
+}
+
+private[method] object IdentityTargets {
+  val keys: SetTargetResolver.TargetKeys[UnparsedIdentityId] =
+    SetTargetResolver.TargetKeys("identity", _.id.value, serverId => UnparsedIdentityId(serverId.value))
 }
