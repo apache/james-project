@@ -23,7 +23,7 @@ import eu.timepit.refined.auto._
 import jakarta.inject.Inject
 import org.apache.james.jmap.core.CapabilityIdentifier.{CapabilityIdentifier, JMAP_CORE}
 import org.apache.james.jmap.core.Invocation.{Arguments, MethodName}
-import org.apache.james.jmap.core.{ClientId, ErrorCode, Invocation, JmapRfc8621Configuration, PushSubscriptionSetRequest, PushSubscriptionSetResponse, ServerId, SessionTranslator, UnparsedPushSubscriptionId}
+import org.apache.james.jmap.core.{ClientId, ErrorCode, Id, Invocation, JmapRfc8621Configuration, PushSubscriptionSetRequest, PushSubscriptionSetResponse, ServerId, SessionTranslator}
 import org.apache.james.jmap.json.PushSubscriptionSerializer
 import org.apache.james.jmap.routes.{ProcessingContext, SessionSupplier}
 import org.apache.james.lifecycle.api.Startable
@@ -80,6 +80,6 @@ class PushSubscriptionSetMethod @Inject()(createPerformer: PushSubscriptionSetCr
     created.created.getOrElse(Map.empty)
       .foldLeft(processingContext) {
         case (context, (creationId, response)) => context.recordCreatedId(
-          ClientId(creationId.id), ServerId(UnparsedPushSubscriptionId.of(response.id).id))
+          ClientId(creationId.id), ServerId(Id.validate(response.id.serialise).toOption.get))
       }
 }

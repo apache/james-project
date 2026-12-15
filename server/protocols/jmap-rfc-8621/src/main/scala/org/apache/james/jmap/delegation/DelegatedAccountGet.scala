@@ -40,12 +40,12 @@ case class DelegatedAccountGetRequest(accountId: AccountId,
 case class DelegatedAccountNotFound(value: Set[UnparsedDelegateId])
 
 object DelegatedAccountGetResult {
-  def from(delegates: Seq[Delegate], requestIds: Option[Set[Id]]): DelegatedAccountGetResult =
+  def from(delegates: Seq[Delegate], requestIds: Option[Set[UnparsedDelegateId]]): DelegatedAccountGetResult =
     requestIds match {
       case None => DelegatedAccountGetResult(delegates)
       case Some(value) => DelegatedAccountGetResult(
-        list = delegates.filter(delegate => value.contains(delegate.delegationIdAsId())),
-        notFound = DelegatedAccountNotFound(value.diff(delegates.map(_.delegationIdAsId()).toSet).map(UnparsedDelegateId)))
+        list = delegates.filter(delegate => value.contains(UnparsedDelegateId(delegate.delegationIdAsId()))),
+        notFound = DelegatedAccountNotFound(value.diff(delegates.map(delegate => UnparsedDelegateId(delegate.delegationIdAsId())).toSet)))
     }
 }
 case class DelegatedAccountGetResult(list: Seq[Delegate],

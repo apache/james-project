@@ -25,8 +25,9 @@ import eu.timepit.refined.auto._
 import org.apache.james.jmap.api.model.{Identity, IdentityId}
 import org.apache.james.jmap.core.Id.Id
 import org.apache.james.jmap.core.UuidState.INSTANCE
-import org.apache.james.jmap.core.{AccountId, Id, Properties, UuidState}
+import org.apache.james.jmap.core.{AccountId, Id, IdOrCreationReference, Properties, UuidState}
 import org.apache.james.jmap.method.{GetRequest, WithAccountId}
+import play.api.libs.json.{Format, JsError, JsString, JsSuccess}
 
 import scala.util.Try
 
@@ -36,7 +37,24 @@ object IdentityGet {
   val idProperty: Properties = Properties("id")
 }
 
-case class UnparsedIdentityId(id: Id) {
+object UnparsedIdentityId {
+  def apply(id: Id): UnparsedIdentityId = new UnparsedIdentityId(IdOrCreationReference.fromId(id))
+
+  /** Accepts a creation reference of a maximal length id, and keeps accepting any legacy Id, such as a bare '#'. */
+  def validate(value: String): Either[IllegalArgumentException, UnparsedIdentityId] =
+    IdOrCreationReference.validate(value)
+      .orElse(Id.validate(value).map(IdOrCreationReference.fromId))
+      .map(new UnparsedIdentityId(_))
+
+  implicit val format: Format[UnparsedIdentityId] = Format(
+    {
+      case JsString(value) => validate(value).fold(e => JsError(e.getMessage), JsSuccess(_))
+      case _ => JsError("UnparsedIdentityId needs to be represented by a JsString")
+    },
+    id => JsString(id.id.value))
+}
+
+case class UnparsedIdentityId(id: IdOrCreationReference) {
   def validate: Either[IllegalArgumentException, IdentityId] = Try(UUID.fromString(id.value))
     .toEither
     .map(IdentityId(_))

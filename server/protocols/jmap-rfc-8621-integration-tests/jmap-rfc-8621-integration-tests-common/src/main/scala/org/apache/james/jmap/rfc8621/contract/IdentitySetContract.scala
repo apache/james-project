@@ -2987,4 +2987,69 @@ trait IdentitySetContract {
       .inPath("methodResponses[1][1].list")
       .isEqualTo(s"""[{"id": "$previousId", "name": "previous"}]""")
   }
+
+  @Test
+  def destroyShouldResolveACreationReferenceOfMaximalLength(): Unit = {
+    val previousId = createIdentityInAPreviousRequest("previous")
+    val creationId = "x" * 255
+
+    val response = postIdentityRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:submission"],
+      |  "createdIds": {"$creationId": "$previousId"},
+      |  "methodCalls": [
+      |    ["Identity/set", {"accountId": "$bobAccountId", "destroy": ["#$creationId"]}, "c1"]
+      |  ]
+      |}""".stripMargin)
+
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{
+        |  "accountId": "$bobAccountId",
+        |  "newState": "$${json-unit.ignore}",
+        |  "destroyed": ["$previousId"]
+        |}""".stripMargin)
+  }
+
+  @Test
+  def updateShouldResolveACreationReferenceOfMaximalLength(): Unit = {
+    val previousId = createIdentityInAPreviousRequest("previous")
+    val creationId = "x" * 255
+
+    val response = postIdentityRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:submission"],
+      |  "createdIds": {"$creationId": "$previousId"},
+      |  "methodCalls": [
+      |    ["Identity/set", {"accountId": "$bobAccountId", "update": {"#$creationId": {"name": "renamed"}}}, "c1"],
+      |    ["Identity/get", {"accountId": "$bobAccountId", "ids": ["$previousId"], "properties": ["name"]}, "c2"]
+      |  ]
+      |}""".stripMargin)
+
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1].updated")
+      .isEqualTo(s"""{"$previousId": {}}""")
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[1][1].list")
+      .isEqualTo(s"""[{"id": "$previousId", "name": "renamed"}]""")
+  }
+
+  @Test
+  def destroyShouldIsolateABareHashTarget(): Unit = {
+    val previousId = createIdentityInAPreviousRequest("previous")
+
+    val response = postIdentityRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:submission"],
+      |  "methodCalls": [
+      |    ["Identity/set", {"accountId": "$bobAccountId", "destroy": ["#", "$previousId"]}, "c1"]
+      |  ]
+      |}""".stripMargin)
+
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{
+        |  "accountId": "$bobAccountId",
+        |  "newState": "$${json-unit.ignore}",
+        |  "destroyed": ["$previousId"],
+        |  "notDestroyed": {"#": {"type": "invalidArguments", "description": "$${json-unit.any-string}"}}
+        |}""".stripMargin)
+  }
 }

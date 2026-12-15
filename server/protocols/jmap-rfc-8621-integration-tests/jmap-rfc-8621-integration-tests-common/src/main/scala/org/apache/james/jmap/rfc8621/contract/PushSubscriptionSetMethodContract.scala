@@ -3079,4 +3079,33 @@ trait PushSubscriptionSetMethodContract {
         |}""".stripMargin)
     assertThat(server.getProbe(classOf[PushSubscriptionProbe]).retrievePushSubscription(bobUsername, previous.id)).isNull()
   }
+
+  @Test
+  def destroyShouldResolveACreationReferenceOfMaximalLength(server: GuiceJamesServer): Unit = {
+    val previous = createPushSubscriptionInAPreviousRequest(server)
+    val creationId = "x" * 255
+
+    val response = postWithCreatedIds(s"""{"$creationId": "${previous.id.serialise}"}""",
+      s"""["PushSubscription/set", {"destroy": ["#$creationId"]}, "c1"]""")
+
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{"destroyed": ["${previous.id.serialise}"]}""")
+    assertThat(server.getProbe(classOf[PushSubscriptionProbe]).retrievePushSubscription(bobUsername, previous.id)).isNull()
+  }
+
+  @Test
+  def updateShouldResolveACreationReferenceOfMaximalLength(server: GuiceJamesServer): Unit = {
+    val previous = createPushSubscriptionInAPreviousRequest(server)
+    val creationId = "x" * 255
+
+    val response = postWithCreatedIds(s"""{"$creationId": "${previous.id.serialise}"}""",
+      s"""["PushSubscription/set", {"update": {"#$creationId": {"types": ["Mailbox"]}}}, "c1"]""")
+
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{"updated": {"${previous.id.serialise}": {}}}""")
+    assertThat(server.getProbe(classOf[PushSubscriptionProbe]).retrievePushSubscription(bobUsername, previous.id).types.asJava)
+      .containsExactly(MailboxTypeName)
+  }
 }

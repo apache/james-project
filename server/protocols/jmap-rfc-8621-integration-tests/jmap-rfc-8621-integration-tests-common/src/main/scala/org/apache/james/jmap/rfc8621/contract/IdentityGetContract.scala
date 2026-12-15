@@ -766,4 +766,36 @@ trait IdentityGetContract {
            |    "mayDelete": false
            |}""".stripMargin)
   }
+
+  @Test
+  def getIdentityShouldReportABareHashIdAsNotFound(server: GuiceJamesServer): Unit = {
+    server.getProbe(classOf[DataProbeImpl]).addUserAliasMapping(bobAliasLocalPart, "domain.tld", bobUsername.asString)
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(s"""{
+        |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:submission"],
+        |  "methodCalls": [["Identity/get", {
+        |    "accountId": "$bobAccountId",
+        |    "ids": ["#", "$bobAliasIdentityId"],
+        |    "properties": ["id"]
+        |  }, "c1"]]
+        |}""".stripMargin)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{
+        |  "accountId": "$bobAccountId",
+        |  "state": "${INSTANCE.value}",
+        |  "list": [{"id": "$bobAliasIdentityId"}],
+        |  "notFound": ["#"]
+        |}""".stripMargin)
+  }
 }

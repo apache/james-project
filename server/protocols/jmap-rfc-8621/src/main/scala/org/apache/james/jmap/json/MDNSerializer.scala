@@ -49,7 +49,7 @@ class MDNSerializer @Inject()(messageIdFactory: MessageId.Factory) {
   private implicit val includeOriginalMessageFieldFormat: Format[IncludeOriginalMessageField] = Json.valueFormat[IncludeOriginalMessageField]
   private implicit val mdnGatewayFieldFormat: Format[MDNGatewayField] = Json.valueFormat[MDNGatewayField]
   private implicit val mdnDispositionFormat: Format[MDNDisposition] = Json.format[MDNDisposition]
-  private implicit val identityIdFormat: Format[UnparsedIdentityId] = valueFormat[UnparsedIdentityId]
+  private implicit val identityIdFormat: Format[UnparsedIdentityId] = UnparsedIdentityId.format
   // play-json Scala 3 product macro cannot derive Reads for a value class (no Mirror):
   // hand-written equivalent of the Scala 2.13 macro expansion (reads an object {"value": ...})
   private implicit val mdnErrorFieldReads: Reads[ErrorField] =

@@ -39,13 +39,13 @@ object IdentitySerializer {
   private implicit val identityIdFormat: Format[IdentityId] = valueFormat[IdentityId]
   private implicit val unparsedIdentityIdReads: Reads[UnparsedIdentityId] = {
     case JsString(string) =>
-      refined.refineV[IdConstraint](string)
+      UnparsedIdentityId.validate(string)
         .fold(
-          e => JsError(s"identityId does not match Id constraints: $e"),
-          id => JsSuccess(UnparsedIdentityId(id)))
+          e => JsError(s"identityId does not match Id constraints: ${e.getMessage}"),
+          id => JsSuccess(id))
     case _ => JsError("identityId needs to be represented by a JsString")
   }
-  private implicit val identityIdUnparsedFormat: Format[UnparsedIdentityId] = valueFormat[UnparsedIdentityId]
+  private implicit val identityIdUnparsedFormat: Format[UnparsedIdentityId] = Format(unparsedIdentityIdReads, UnparsedIdentityId.format)
   private implicit val identityIdsFormat: Format[IdentityIds] = valueFormat[IdentityIds]
   private implicit val emailAddressReads: Format[EmailAddress] = Format(
     Json.reads[EmailAddress],
@@ -81,9 +81,9 @@ object IdentitySerializer {
     }
 
   private implicit val mapUnparsedIdentitySetIdAndRequest: Reads[Map[UnparsedIdentityId, JsObject]] =
-    accumulatingMapReads[UnparsedIdentityId, JsObject] {string => refineV[IdConstraint](string)
-      .fold(e => JsError(s"Identity Id needs to match id constraints: $e"),
-        id => JsSuccess(UnparsedIdentityId(id)))
+    accumulatingMapReads[UnparsedIdentityId, JsObject] {string => UnparsedIdentityId.validate(string)
+      .fold(e => JsError(s"Identity Id needs to match id constraints: ${e.getMessage}"),
+        id => JsSuccess(id))
     }
 
   implicit def optionReads[T: Reads]: Reads[Option[T]] = (json: JsValue) => json.validateOpt[T]
