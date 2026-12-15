@@ -34,6 +34,7 @@ import jakarta.inject.Inject;
 
 import org.apache.james.blob.api.BlobId;
 import org.apache.james.blob.api.BlobStore;
+import org.apache.james.blob.api.ObjectNotFoundException;
 import org.apache.james.core.MailAddress;
 import org.apache.james.core.MaybeSender;
 import org.apache.james.events.Event;
@@ -57,6 +58,7 @@ import org.slf4j.LoggerFactory;
 
 import com.google.common.collect.ImmutableSet;
 
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 public class DeletedMessageVaultDeletionListener implements EventListener.ReactiveGroupEventListener {
@@ -96,13 +98,32 @@ public class DeletedMessageVaultDeletionListener implements EventListener.Reacti
         return event instanceof MessageContentDeletionEvent;
     }
 
+    /**
+     * Subclasses overriding this method must keep the deletion of deferred blobs.
+     */
     @Override
     public Publisher<Void> reactiveEvent(Event event) {
         if (event instanceof MessageContentDeletionEvent contentDeletionEvent) {
+            if (contentDeletionEvent.deferredBlobDeletion()) {
+                return forMessage(contentDeletionEvent)
+                    .onErrorResume(ObjectNotFoundException.class, e -> {
+                        LOGGER.info("Blobs of message {} are already deleted, skipping its copy to the deleted message vault", contentDeletionEvent.messageId());
+                        return Mono.empty();
+                    })
+                    .then(deleteDeferredBlobs(contentDeletionEvent));
+            }
             return forMessage(contentDeletionEvent);
         }
 
         return Mono.empty();
+    }
+
+    private Mono<Void> deleteDeferredBlobs(MessageContentDeletionEvent contentDeletionEvent) {
+        return Flux.concat(
+                Mono.justOrEmpty(contentDeletionEvent.headerBlobId())
+                    .flatMap(headerBlobId -> Mono.from(blobStore.delete(blobStore.getDefaultBucketName(), blobIdFactory.parse(headerBlobId)))),
+                Mono.from(blobStore.delete(blobStore.getDefaultBucketName(), blobIdFactory.parse(contentDeletionEvent.bodyBlobId()))))
+            .then();
     }
 
     public Mono<Void> forMessage(MessageContentDeletionEvent messageContentDeletionEvent) {
