@@ -21,17 +21,21 @@ package org.apache.james.jmap.method
 
 import org.apache.james.jmap.core.{ClientId, IdOrCreationReference, ServerId}
 import org.apache.james.jmap.mail.{InvalidUpdateException, MailboxGet, MailboxPatchObject, MailboxSetRequest, UnparsedMailboxId}
+import org.apache.james.jmap.method.SetTargetResolver.TargetKeys
 import org.apache.james.jmap.routes.ProcessingContext
 import org.apache.james.mailbox.model.MailboxId
 import play.api.libs.json.JsString
 
 object MailboxSetReferenceResolver {
-  case class TargetResolution[+A](errorKey: UnparsedMailboxId, resolution: Either[Throwable, A])
+  type TargetResolution[+A] = SetTargetResolver.TargetResolution[UnparsedMailboxId, A]
+  val TargetResolution: SetTargetResolver.TargetResolution.type = SetTargetResolver.TargetResolution
 
   case class ResolvedUpdate(mailboxId: MailboxId, patch: MailboxPatchObject)
 
-  case class UnresolvedMailboxReferenceException(reference: String, reason: String)
-    extends IllegalArgumentException(s"Unable to resolve mailbox reference '$reference': $reason")
+  type UnresolvedMailboxReferenceException = SetTargetResolver.UnresolvedReferenceException
+
+  private val mailboxTargets: TargetKeys[UnparsedMailboxId] =
+    TargetKeys("mailbox", _.id.value, serverId => UnparsedMailboxId(serverId.value))
 
   private def parse(serverId: ServerId, factory: MailboxId.Factory): Either[Throwable, MailboxId] =
     MailboxGet.parseString(factory)(serverId.value.value).toEither
@@ -45,66 +49,25 @@ object MailboxSetReferenceResolver {
       case _ => Right(patch)
     }
 
-  def validateUpdateTargets(request: MailboxSetRequest, context: ProcessingContext): Either[IllegalArgumentException, Unit] = {
-    val localCreationIds = request.create.toSeq.flatMap(_.keys).map(id => ClientId(id.id)).toSet
-    val knownTargets = request.update.toSeq.flatMap(_.keys).flatMap { original =>
-      // A successful local create may replace the incoming mapping.
-      val mayBeReplaced = original.id.creationId.exists(localCreationIds.contains)
-      if (mayBeReplaced) {
-        None
-      } else {
-        context.resolveId(original.id).toOption.map(_ -> original)
-      }
-    }
-    val conflictingTargets = knownTargets.groupMap(_._1)(_._2).values.filter(_.size > 1)
-    conflictingTargets.minByOption(_.map(_.id.value).min).map(conflictError).toLeft(())
-  }
+  def validateUpdateTargets(request: MailboxSetRequest, context: ProcessingContext): Either[IllegalArgumentException, Unit] =
+    SetTargetResolver.conflictingUpdateTargets(
+      targets = request.update.toSeq.flatMap(_.keys),
+      localCreationIds = request.create.toSeq.flatMap(_.keys).map(id => ClientId(id.id)).toSet,
+      keys = mailboxTargets,
+      context = context)
 
-  def updates(request: MailboxSetRequest, context: ProcessingContext, mailboxIdFactory: MailboxId.Factory): Seq[TargetResolution[ResolvedUpdate]] = {
-    val targets = request.update.toSeq.flatMap(_.toSeq).map { case (original, originalPatch) =>
-      (original, context.resolveId(original.id), originalPatch)
-    }
-    val unresolved = targets.collect {
-      case (original, Left(error), _) =>
-        TargetResolution(original, Left(UnresolvedMailboxReferenceException(original.id.value, error.getMessage)))
-    }
-    val updatesByServerId = targets.collect {
-      case (original, Right(serverId), originalPatch) => serverId -> (original, originalPatch)
-    }.groupMap(_._1)(_._2)
-
-    val resolved = updatesByServerId.toSeq.map { case (serverId, updates) =>
-      val errorKey = UnparsedMailboxId(serverId.value)
-      val result = if (updates.size > 1) {
-        Left(conflictError(updates.map(_._1)))
-      } else {
-        val (_, originalPatch) = updates.head
+  def updates(request: MailboxSetRequest, context: ProcessingContext, mailboxIdFactory: MailboxId.Factory): Seq[TargetResolution[ResolvedUpdate]] =
+    SetTargetResolver.updates(request.update.toSeq.flatMap(_.toSeq), mailboxTargets, context).map { target =>
+      TargetResolution(target.errorKey, target.resolution.flatMap { case (serverId, originalPatch) =>
         for {
           mailboxId <- parse(serverId, mailboxIdFactory)
           resolvedPatch <- patch(originalPatch, context)
         } yield ResolvedUpdate(mailboxId, resolvedPatch)
-      }
-      TargetResolution(errorKey, result)
+      })
     }
-    unresolved ++ resolved
-  }
-
-  private def conflictError(originals: Seq[UnparsedMailboxId]): IllegalArgumentException = {
-    val sampleKeys = originals.map(_.id.value).sorted.take(2).map(key => s"'$key'").mkString(", ")
-    val remainingKeyCount = originals.size - 2
-    val additionalKeys = if (remainingKeyCount > 0) s" (and $remainingKeyCount more)" else ""
-    new IllegalArgumentException(s"Multiple update keys resolve to the same mailbox: $sampleKeys$additionalKeys")
-  }
 
   def deletions(request: MailboxSetRequest, context: ProcessingContext, mailboxIdFactory: MailboxId.Factory): Seq[TargetResolution[MailboxId]] =
-    request.destroy.toSeq.flatten.distinct.map { original =>
-      context.resolveId(original.id) match {
-        case Left(error) => Left(original -> UnresolvedMailboxReferenceException(original.id.value, error.getMessage))
-        case Right(serverId) => Right(serverId)
-      }
-    }.distinct.map {
-      case Left((original, error)) => TargetResolution(original, Left(error))
-      case Right(serverId) =>
-        val errorKey = UnparsedMailboxId(serverId.value)
-        TargetResolution(errorKey, parse(serverId, mailboxIdFactory))
+    SetTargetResolver.destroys(request.destroy.toSeq.flatten, mailboxTargets, context).map { target =>
+      TargetResolution(target.errorKey, target.resolution.flatMap(parse(_, mailboxIdFactory)))
     }
 }
