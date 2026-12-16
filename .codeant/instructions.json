@@ -2,7 +2,7 @@
   "instructions": [
     {
       "id": "james-project-context",
-      "description": "This is Apache James, an ASF mail server (SMTP, IMAP, POP3, JMAP RFC 8620/8621, ManageSieve, WebAdmin). Stack: Java 21, Maven multi-module, Guice 7 with jakarta.inject, Project Reactor (Mono/Flux) for I/O, Scala 3 mainly for the JMAP RFC-8621 module (reactor-scala-extensions SMono/SFlux), JUnit 5 + AssertJ, Awaitility. Several storage backends implement the same APIs: memory, Cassandra, PostgreSQL, OpenSearch, RabbitMQ, S3/object storage. Review as a senior James committer: favour correctness, RFC compliance, backward compatibility and operability over style.",
+      "description": "This is Apache James, an ASF mail server (SMTP, IMAP, POP3, JMAP RFC 8620/8621, ManageSieve, WebAdmin). Stack: Java 21, Maven multi-module, Guice 7 with jakarta.inject (plus a legacy Spring app), Project Reactor (Mono/Flux) for I/O, Scala 3 mainly for the JMAP RFC-8621 module (reactor-scala-extensions SMono/SFlux), JUnit 5 + AssertJ, Awaitility. Backends (memory, Cassandra, PostgreSQL, JPA, OpenSearch, Lucene, RabbitMQ, Pulsar, Redis, LDAP, S3/object storage) each implement a subset of the APIs. Review as a senior James committer: favour correctness, RFC compliance, backward compatibility and operability over style.",
       "files": [
         "**/*",
         "*"
@@ -13,7 +13,7 @@
     },
     {
       "id": "style-is-enforced-by-build",
-      "description": "Formatting and mechanical style are enforced by the build and must NOT be commented on: checkstyle.xml (fails the build at compile phase, also on tests) covers import order (java, javax, jakarta, org, com), unused/star imports, braces, whitespace, modifier order, naming patterns, the Apache license header of Java files, tabs and .prettyPeek() debug calls; .scalafix.conf covers Scala imports and syntax in the modules enabling scalafix (including JMAP RFC-8621); apache-rat enforces license headers on other files under mailet/ only. Line length, Javadoc completeness and indentation checks are intentionally disabled in checkstyle: do not flag long lines, nor ask for Javadoc on every public method of implementation code. Exception: public methods of API modules (mailet/api, **/*-api modules, **/api/src/main) MUST have Javadoc.",
+      "description": "Formatting and mechanical style are enforced by the build and must NOT be commented on: checkstyle.xml (fails the build at compile phase, also on tests) covers import order (java, javax, jakarta, org, com), unused/star imports, braces, whitespace, modifier order, naming patterns, the Apache license header of Java files, tabs and .prettyPeek() debug calls; .scalafix.conf covers Scala imports and syntax in the modules enabling scalafix (including JMAP RFC-8621); apache-rat enforces license headers on other files under mailet/ only; sortpom covers section, module and dependency order in pom.xml. Line length, Javadoc completeness and indentation checks are intentionally disabled in checkstyle: do not flag long lines, nor ask for Javadoc on every public method of implementation code. Exception: public methods of API modules (mailet/api, **/*-api modules, **/api/src/main) MUST have Javadoc.",
       "files": [
         "**/*.java",
         "**/*.scala",
@@ -27,7 +27,7 @@
     },
     {
       "id": "do-not-suggest-foreign-stack",
-      "description": "Do not suggest replacing project libraries or idioms: no Lombok, no Spring in Guice-based servers, no Optional-to-null rewrites, no JUnit 4, no Hamcrest for new tests, no switching Guava (Preconditions, ImmutableList, VisibleForTesting are standard here) or com.github.fge.lambdas Throwing* helpers. Do not suggest 'var' rewrites or stream-vs-loop rewrites without a concrete correctness or performance reason.",
+      "description": "Do not suggest replacing project libraries or idioms: no Lombok, no Spring in Guice-based servers, no Optional-to-null rewrites, no JUnit 4, no Hamcrest for new tests, no switching Guava (Preconditions, ImmutableList, VisibleForTesting are standard here) or com.github.fge.lambdas Throwing* helpers. Do not suggest 'var' rewrites or stream-vs-loop rewrites without a concrete correctness or performance reason. In Scala, case classes, Option, Either for validation and refined types are expected: do not suggest Java-style rewrites.",
       "files": [
         "**/*.java",
         "**/*.scala"
@@ -53,7 +53,8 @@
       "files": [
         "**/src/test/**",
         "**/*integration-test*/**",
-        "mpt/**"
+        "mpt/**",
+        "server/testing/**"
       ],
       "scope": [
         "pr"
@@ -61,9 +62,10 @@
     },
     {
       "id": "jmap-scala-module",
-      "description": "server/protocols/jmap-rfc-8621 is mostly written in Scala 3 with SMono/SFlux and play-json serializers. Review against RFC 8620/8621 and the James JMAP extensions (urn:apache:james:params:jmap:*). Scala idioms (case classes, Option, Either for validation, refined types) are expected; do not suggest Java-style rewrites.",
+      "description": "The JMAP RFC-8621 module and its shared test contracts are mostly written in Scala 3 with SMono/SFlux and play-json serializers. Review against RFC 8620/8621 and the James JMAP extensions (urn:apache:james:params:jmap:*).",
       "files": [
-        "server/protocols/jmap-rfc-8621/**"
+        "server/protocols/jmap-rfc-8621/**",
+        "server/protocols/jmap-rfc-8621-integration-tests/**"
       ],
       "scope": [
         "pr"

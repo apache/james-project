@@ -2,7 +2,7 @@
   "rules": [
     {
       "id": "reactive-no-blocking",
-      "description": "Inside Reactor chains (Mono/Flux/SMono/SFlux) flag blocking calls executed on a non-blocking thread: .block()/.blockLast()/.toIterable() in production code, Thread.sleep, blocking JDBC/file/network I/O, synchronized waits, Future.get(). Blocking work must be deferred and offloaded, e.g. Mono.fromCallable(...).subscribeOn(ReactorUtils.BLOCKING_CALL_WRAPPER). Also flag eager evaluation such as Mono.just(expensiveCall()) where Mono.fromCallable/defer was meant, and fire-and-forget .subscribe() without error handling in production code.",
+      "description": "Inside Reactor chains (Mono/Flux/SMono/SFlux) flag blocking calls executed on a non-blocking thread: .block()/.blockLast()/.toIterable(), Thread.sleep, blocking JDBC/file/network I/O, synchronized waits, Future.get(). Blocking work must be deferred and offloaded, e.g. Mono.fromCallable(...).subscribeOn(...) with Schedulers.boundedElastic() or ReactorUtils.BLOCKING_CALL_WRAPPER, both accepted. Do not flag .block() in synchronous entry points (WebAdmin routes, Tasks, Mailets/Matchers, synchronous API wrappers). Also flag eager evaluation such as Mono.just(expensiveCall()) where Mono.fromCallable/defer was meant, and fire-and-forget .subscribe() without error handling in production code. Skip test code living in src/main, e.g. *integration-test* modules, mpt/ and server/testing/.",
       "files": [
         "**/src/main/**/*.java",
         "**/src/main/**/*.scala"
@@ -13,7 +13,7 @@
     },
     {
       "id": "reactive-error-and-concurrency",
-      "description": "Flag Reactor error handling that silently swallows failures (onErrorResume/onErrorReturn without logging or a documented fallback), flatMap over user- or mailbox-sized collections without a concurrency bound (use flatMap(f, concurrency) or concatMap where order matters), collectList()/distinct() on unbounded streams that may hold a whole mailbox in memory, and retries without backoff or limit.",
+      "description": "Flag Reactor error handling that silently swallows failures (onErrorResume/onErrorReturn without logging or a documented fallback), flatMap over user- or mailbox-sized collections without a concurrency bound (use flatMap(f, concurrency) or concatMap where order matters), collectList()/distinct() on unbounded streams that may hold a whole mailbox in memory, and retries without backoff or limit. Skip test code living in src/main, e.g. *integration-test* modules, mpt/ and server/testing/.",
       "files": [
         "**/src/main/**/*.java",
         "**/src/main/**/*.scala"
@@ -53,7 +53,10 @@
         "**/*.java",
         "**/*.scala",
         "**/sample-configuration/**",
-        "docs/**"
+        "server/apps/*/docker-configuration/**",
+        "server/apps/spring-app/src/main/resources/*",
+        "docs/**",
+        "upgrade-instructions.md"
       ],
       "scope": [
         "pr"
@@ -65,7 +68,12 @@
       "files": [
         "mailet/**/src/main/**/*.java",
         "server/mailet/**/src/main/**/*.java",
-        "**/transport/**/*.java"
+        "server/mailet/**/src/main/**/*.scala",
+        "server/protocols/jmap-rfc-8621/src/main/java/org/apache/james/jmap/mailet/**",
+        "third-party/rspamd/src/main/**",
+        "third-party/clamav/src/main/**",
+        "third-party/spamassassin/src/main/**",
+        "examples/custom-mailets/src/main/**"
       ],
       "scope": [
         "pr"
@@ -87,7 +95,7 @@
     },
     {
       "id": "authorization-and-isolation",
-      "description": "Every access to a mailbox, message, blob, identity, filter, vacation or push subscription must be checked against the authenticated session (MailboxSession, ACLs/rights, account delegation). Flag code paths where a user-supplied id (mailbox id, message id, blob id, username, accountId) is used without verifying ownership or rights, WebAdmin routes without input validation, and path traversal in file-based repositories.",
+      "description": "Every access to a mailbox, message, blob, identity, filter, vacation or push subscription must be checked against the authenticated session (MailboxSession, ACLs/rights, account delegation). Flag code paths where a user-supplied id (mailbox id, message id, blob id, username, accountId) is used without verifying ownership or rights, WebAdmin routes without input validation, and path traversal in file-based repositories. Skip test code living in src/main, e.g. *integration-test* modules, mpt/ and server/testing/.",
       "files": [
         "**/src/main/**/*.java",
         "**/src/main/**/*.scala"
@@ -98,7 +106,7 @@
     },
     {
       "id": "logging-hygiene",
-      "description": "Production code logs through SLF4J with parameterized messages (no string concatenation, no System.out/err, no printStackTrace). Never log passwords, tokens, authentication payloads, full message bodies or attachments. ERROR is for actionable server faults, not client mistakes or expected network resets; keep the exception as the last argument so the stack trace is preserved when it matters.",
+      "description": "Production code logs through SLF4J with parameterized messages (no string concatenation, no System.out/err, no printStackTrace). Never log passwords, tokens, authentication payloads, full message bodies or attachments. ERROR is for actionable server faults, not client mistakes or expected network resets; keep the exception as the last argument so the stack trace is preserved when it matters. Skip test code living in src/main, e.g. *integration-test* modules, mpt/ and server/testing/.",
       "files": [
         "**/src/main/**/*.java",
         "**/src/main/**/*.scala"
@@ -109,7 +117,7 @@
     },
     {
       "id": "resource-management",
-      "description": "Flag unclosed InputStreams, MimeMessages backed by temporary files, SharedInputStream/FileBackedOutputStream, Netty ByteBufs, Reactor Disposables and executor/scheduler instances created per call. Use try-with-resources, Mono.using/Flux.using, or lifecycle hooks (@PreDestroy, Startable/Disposable). Temporary files must be deleted on every path (see ADR 0063 temporary-file-leaks).",
+      "description": "Flag unclosed InputStreams, MimeMessages backed by temporary files, SharedInputStream/FileBackedOutputStream, Netty ByteBufs, Reactor Disposables and executor/scheduler instances created per call. Use try-with-resources, Mono.using/Flux.using, or lifecycle hooks (@PreDestroy, Startable/Disposable). Temporary files must be deleted on every path (see ADR 0063 temporary-file-leaks). Skip test code living in src/main, e.g. *integration-test* modules, mpt/ and server/testing/.",
       "files": [
         "**/src/main/**/*.java",
         "**/src/main/**/*.scala"
@@ -122,7 +130,6 @@
       "id": "public-api-compatibility",
       "description": "mailet-api, mailbox-api and other *-api modules are used by third-party extensions. Flag removed or changed public signatures in these modules without a @Deprecated transition, changed semantics of existing methods without documentation, and new or changed public API methods without Javadoc. Guice module bindings changes that alter which implementation an existing deployment gets must be called out.",
       "files": [
-        "mailet/api/**",
         "**/*-api/src/main/**",
         "**/api/src/main/**"
       ],
@@ -157,7 +164,7 @@
     },
     {
       "id": "asf-license-header",
-      "description": "Flag NEW Scala, XML and shell script files that lack the Apache license header. Ignore test fixtures under src/test/resources, and Java files, whose header is already enforced by checkstyle.",
+      "description": "Flag NEW Scala, XML and shell script files that lack the Apache license header. Ignore test fixtures under src/test/resources, and files whose header the build already enforces: Java files (checkstyle) and mailet/ (apache-rat).",
       "files": [
         "**/*.scala",
         "**/*.xml",
@@ -169,7 +176,7 @@
     },
     {
       "id": "architecture-decisions",
-      "description": "Changes that alter cross-cutting architecture (new storage backend usage, new event bus or queue semantics, data model changes, consistency model changes) should reference or add an ADR under src/adr with the next incremental number. Point it out when such a change lands without one.",
+      "description": "ADRs (src/adr) are encouraged for significant design changes. Only when a PR clearly alters cross-cutting architecture (new storage backend usage, new event bus or queue semantics, data model changes, consistency model changes) without referencing or adding an ADR, ask as a question whether one is needed. Do not comment on ADR numbering: committers handle it.",
       "files": [
         "**/src/main/**",
         "src/adr/**"
