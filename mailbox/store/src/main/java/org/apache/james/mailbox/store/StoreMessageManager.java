@@ -846,10 +846,9 @@ public class StoreMessageManager implements MessageManager {
             .<RegistrationKey>map(MailboxIdRegistrationKey::new)
             .collect(ImmutableSet.toImmutableSet());
 
-        return Flux.fromIterable(sets)
+        // Overlapping ranges would copy a message twice
+        return Flux.fromIterable(MessageRange.mergeRanges(sets))
             .concatMap(set -> retrieveOriginalRows(set, session))
-            // Overlapping ranges would copy a message twice
-            .distinct(MailboxMessage::getUid)
             .window(batchSizes.getCopyBatchSize().orElse(Integer.MAX_VALUE))
             .concatMap(window -> window.collectList()
                 .flatMap(originalRows -> to.copy(originalRows, session).collectList()
@@ -935,10 +934,9 @@ public class StoreMessageManager implements MessageManager {
             .<RegistrationKey>map(MailboxIdRegistrationKey::new)
             .collect(ImmutableSet.toImmutableSet());
 
-        return Flux.fromIterable(sets)
+        // Overlapping ranges would move a message twice
+        return Flux.fromIterable(MessageRange.mergeRanges(sets))
             .concatMap(set -> retrieveOriginalRows(set, session))
-            // Overlapping ranges would move a message twice
-            .distinct(MailboxMessage::getUid)
             .window(batchSizes.getCopyBatchSize().orElse(Integer.MAX_VALUE))
             .concatMap(window -> window
                 .collectList()

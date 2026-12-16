@@ -126,4 +126,55 @@ class MessageRangeTest {
         boolean actual = range.includes(MessageUid.of(7));
         assertThat(actual).isFalse();
     }
+
+    @Test
+    void mergeRangesShouldMergeIdenticalRanges() {
+        assertThat(MessageRange.mergeRanges(List.of(MessageRange.one(MessageUid.of(4)), MessageRange.one(MessageUid.of(4)))))
+            .containsExactly(MessageRange.one(MessageUid.of(4)));
+    }
+
+    @Test
+    void mergeRangesShouldMergeOverlappingRanges() {
+        assertThat(MessageRange.mergeRanges(List.of(
+                MessageRange.range(MessageUid.of(5), MessageUid.of(9)),
+                MessageRange.range(MessageUid.of(1), MessageUid.of(6)))))
+            .containsExactly(MessageRange.range(MessageUid.of(1), MessageUid.of(9)));
+    }
+
+    @Test
+    void mergeRangesShouldMergeAdjacentRanges() {
+        assertThat(MessageRange.mergeRanges(List.of(
+                MessageRange.range(MessageUid.of(1), MessageUid.of(3)),
+                MessageRange.one(MessageUid.of(4)))))
+            .containsExactly(MessageRange.range(MessageUid.of(1), MessageUid.of(4)));
+    }
+
+    @Test
+    void mergeRangesShouldKeepDisjointRangesSorted() {
+        assertThat(MessageRange.mergeRanges(List.of(
+                MessageRange.one(MessageUid.of(8)),
+                MessageRange.range(MessageUid.of(1), MessageUid.of(3)))))
+            .containsExactly(MessageRange.range(MessageUid.of(1), MessageUid.of(3)), MessageRange.one(MessageUid.of(8)));
+    }
+
+    @Test
+    void mergeRangesShouldMergeRangesIncludedInAnOpenEndedRange() {
+        assertThat(MessageRange.mergeRanges(List.of(
+                MessageRange.from(MessageUid.of(3)),
+                MessageRange.one(MessageUid.of(5)),
+                MessageRange.from(MessageUid.of(7)))))
+            .containsExactly(MessageRange.from(MessageUid.of(3)));
+    }
+
+    @Test
+    void mergeRangesShouldReturnAllWhenOneRangeIsAll() {
+        assertThat(MessageRange.mergeRanges(List.of(MessageRange.one(MessageUid.of(5)), MessageRange.all())))
+            .containsExactly(MessageRange.all());
+    }
+
+    @Test
+    void mergeRangesShouldReturnEmptyWhenNoRange() {
+        assertThat(MessageRange.mergeRanges(List.of()))
+            .isEmpty();
+    }
 }

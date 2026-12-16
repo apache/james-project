@@ -22,6 +22,7 @@ package org.apache.james.mailbox.model;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -29,6 +30,7 @@ import java.util.NoSuchElementException;
 import org.apache.james.mailbox.MessageUid;
 
 import com.google.common.base.Objects;
+import com.google.common.collect.ImmutableList;
 
 /**
  * Used to define a range of messages by uid.<br>
@@ -188,6 +190,39 @@ public class MessageRange implements Iterable<MessageUid> {
     }
     
     
+    /**
+     * Merges overlapping and adjacent ranges, so that each uid is covered by a single range.
+     *
+     * @return the merged ranges, sorted by their first uid
+     */
+    public static List<MessageRange> mergeRanges(Collection<MessageRange> ranges) {
+        if (ranges.stream().anyMatch(range -> range.getType() == Type.ALL)) {
+            return ImmutableList.of(all());
+        }
+        List<MessageRange> sorted = ranges.stream()
+            .sorted(Comparator.comparing(MessageRange::getUidFrom))
+            .collect(ImmutableList.toImmutableList());
+        ImmutableList.Builder<MessageRange> merged = ImmutableList.builder();
+        MessageRange current = null;
+        for (MessageRange range : sorted) {
+            if (current == null) {
+                current = range;
+            } else if (range.getUidFrom().asLong() <= current.getUidTo().asLong()
+                || range.getUidFrom().equals(current.getUidTo().next())) {
+                if (range.getUidTo().compareTo(current.getUidTo()) > 0) {
+                    current = MessageRange.range(current.getUidFrom(), range.getUidTo());
+                }
+            } else {
+                merged.add(current);
+                current = range;
+            }
+        }
+        if (current != null) {
+            merged.add(current);
+        }
+        return merged.build();
+    }
+
     /**
      * Return a read-only {@link Iterator} which contains all uid which fall in the specified range.
      */
