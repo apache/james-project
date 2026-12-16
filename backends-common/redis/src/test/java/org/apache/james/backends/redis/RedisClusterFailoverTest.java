@@ -24,9 +24,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Optional;
 import java.util.stream.IntStream;
 
+import org.apache.commons.configuration2.PropertiesConfiguration;
 import org.apache.http.client.utils.URIBuilder;
 import org.apache.james.server.core.filesystem.FileSystemImpl;
 import org.apache.james.util.Runnables;
@@ -41,13 +41,11 @@ import org.testcontainers.containers.Network;
 
 import com.github.fge.lambdas.Throwing;
 
-import io.lettuce.core.ReadFrom;
 import io.lettuce.core.cluster.RedisClusterClient;
 import io.lettuce.core.cluster.SlotHash;
 import io.lettuce.core.cluster.api.StatefulRedisClusterConnection;
 import io.lettuce.core.cluster.api.sync.RedisAdvancedClusterCommands;
 import reactor.core.publisher.Flux;
-import scala.jdk.javaapi.OptionConverters;
 
 class RedisClusterFailoverTest {
     private static final Network NETWORK = Network.newNetwork();
@@ -55,8 +53,11 @@ class RedisClusterFailoverTest {
         .mapToObj(i -> RedisClusterExtension.redisContainerSupplier.apply("redis-failover" + i).withNetwork(NETWORK))
         .toList();
     private static final GenericContainer FIRST_MASTER = NODES.get(0);
-    private static final GenericContainer OTHER_MASTER = NODES.get(1);
     private static final List<GenericContainer> REPLICAS = NODES.subList(3, 6);
+    private static final Duration COMMAND_TIMEOUT = Duration.ofSeconds(2);
+    private static final Duration TOPOLOGY_REFRESH_PERIOD = Duration.ofSeconds(4);
+    // Counted from the pause: the promotion, then the next periodic refresh, which waits COMMAND_TIMEOUT on the paused node
+    private static final Duration RECOVERY_BOUND_AFTER_PAUSE = Duration.ofSeconds(15);
 
     private RedisClientFactory redisClientFactory;
     private StatefulRedisClusterConnection<String, String> connection;
@@ -86,12 +87,11 @@ class RedisClusterFailoverTest {
 
     @BeforeEach
     void setUp() {
-        ClusterRedisConfiguration configuration = ClusterRedisConfiguration.from(NODES.stream()
-                .map(RedisClusterFailoverTest::redisURI)
-                .toArray(String[]::new),
-            OptionConverters.toScala(Optional.empty()),
-            OptionConverters.toScala(Optional.empty()),
-            ReadFrom.MASTER);
+        PropertiesConfiguration properties = new PropertiesConfiguration();
+        NODES.forEach(node -> properties.addProperty("redisURL", redisURI(node)));
+        properties.addProperty("redis.topology", "cluster");
+        properties.addProperty("redis.topologyRefreshPeriod", TOPOLOGY_REFRESH_PERIOD.toSeconds() + "s");
+        ClusterRedisConfiguration configuration = ClusterRedisConfiguration.from(properties);
         redisClientFactory = new RedisClientFactory(FileSystemImpl.forTesting(), configuration);
         connection = ((RedisClusterClient) redisClientFactory.rawRedisClient()).connect();
     }
@@ -104,24 +104,17 @@ class RedisClusterFailoverTest {
     }
 
     @Test
-    void commandsShouldSucceedAgainWhenAPausedMasterIsReplacedByItsReplica() throws Exception {
+    void writesShouldSucceedAgainShortlyAfterAMasterIsPaused() throws Exception {
         String key = keyServedBy(FIRST_MASTER);
         RedisAdvancedClusterCommands<String, String> commands = connection.sync();
         commands.set(key, "value");
 
-        String pausedNodeId = nodeId(FIRST_MASTER);
         pause(FIRST_MASTER);
-        Awaitility.await().atMost(Duration.ofMinutes(1))
-            .untilAsserted(() -> assertThat(clusterNodes(OTHER_MASTER))
-                .anySatisfy(line -> assertThat(line).startsWith(pausedNodeId).contains("fail").doesNotContain("fail?"))
-                .anySatisfy(line -> assertThat(line).contains("myself").doesNotContain(pausedNodeId)));
-        Awaitility.await().atMost(Duration.ofMinutes(1))
-            .untilAsserted(() -> assertThat(clusterInfo(OTHER_MASTER)).contains("cluster_state:ok"));
 
         Awaitility.await()
             .ignoreExceptions()
-            .atMost(Duration.ofMinutes(1))
-            .untilAsserted(() -> assertThat(commands.get(key)).isEqualTo("value"));
+            .atMost(RECOVERY_BOUND_AFTER_PAUSE)
+            .untilAsserted(() -> assertThat(commands.set(key, "value2")).isEqualTo("OK"));
     }
 
     private String keyServedBy(GenericContainer master) throws Exception {
@@ -151,16 +144,12 @@ class RedisClusterFailoverTest {
         return node.execInContainer("redis-cli", "cluster", "info").getStdout();
     }
 
-    private static List<String> clusterNodes(GenericContainer node) throws Exception {
-        return node.execInContainer("redis-cli", "cluster", "nodes").getStdout().lines().toList();
-    }
-
     private static String redisURI(GenericContainer node) {
         return Throwing.supplier(() -> new URIBuilder()
             .setScheme("redis")
             .setHost(node.getHost())
             .setPort(node.getMappedPort(DEFAULT_PORT))
-            .setParameter("timeout", "3s")
+            .setParameter("timeout", COMMAND_TIMEOUT.toSeconds() + "s")
             .build()).get().toString();
     }
 }
