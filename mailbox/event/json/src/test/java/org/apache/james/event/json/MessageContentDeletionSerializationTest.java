@@ -33,7 +33,7 @@ import org.apache.james.core.Username;
 import org.apache.james.events.Event;
 import org.apache.james.mailbox.FlagsBuilder;
 import org.apache.james.mailbox.events.MailboxEvents.MessageContentDeletionEvent;
-import org.apache.james.mailbox.events.MailboxEvents.MessageDeletedEvent;
+import org.apache.james.mailbox.events.MailboxEvents.MessageUnreferencedEvent;
 import org.apache.james.mailbox.exception.UnsupportedRightException;
 import org.apache.james.mailbox.model.MailboxACL;
 import org.apache.james.mailbox.model.MailboxId;
@@ -234,15 +234,15 @@ class MessageContentDeletionSerializationTest {
         }
         """;
 
-    private static final MessageDeletedEvent MESSAGE_DELETED_EVENT = new MessageDeletedEvent(
+    private static final MessageUnreferencedEvent MESSAGE_UNREFERENCED_EVENT = new MessageUnreferencedEvent(
         Event.EventId.of("0f2a7a4e-1f0b-4c56-8d2b-3c1e9f6a5b7d"),
         EVENT);
 
-    private static final String MESSAGE_DELETED_JSON = """
+    private static final String MESSAGE_UNREFERENCED_JSON = """
         {
-            "MessageDeletedEvent": {
+            "MessageUnreferencedEvent": {
                 "eventId": "0f2a7a4e-1f0b-4c56-8d2b-3c1e9f6a5b7d",
-                "deletion": {
+                "contentDeletion": {
                     "eventId": "6e0dd59d-660e-4d9b-b22f-0354479f47b4",
                     "username": "user@domain.tld",
                     "size": 12345,
@@ -268,13 +268,13 @@ class MessageContentDeletionSerializationTest {
         """;
 
     @Test
-    void messageDeletedEventShouldBeWellSerialized() {
-        assertThatJson(EVENT_SERIALIZER.toJson(MESSAGE_DELETED_EVENT).json()).isEqualTo(MESSAGE_DELETED_JSON);
+    void messageUnreferencedEventShouldBeWellSerialized() {
+        assertThatJson(EVENT_SERIALIZER.toJson(MESSAGE_UNREFERENCED_EVENT).json()).isEqualTo(MESSAGE_UNREFERENCED_JSON);
     }
 
     @Test
-    void messageDeletedEventShouldBeWellDeserialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(MESSAGE_DELETED_JSON).get()).isEqualTo(MESSAGE_DELETED_EVENT);
+    void messageUnreferencedEventShouldBeWellDeserialized() {
+        assertThat(EVENT_SERIALIZER.fromJson(MESSAGE_UNREFERENCED_JSON).get()).isEqualTo(MESSAGE_UNREFERENCED_EVENT);
     }
 
     @Test

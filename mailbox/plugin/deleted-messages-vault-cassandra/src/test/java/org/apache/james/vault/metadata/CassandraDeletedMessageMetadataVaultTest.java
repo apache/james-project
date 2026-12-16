@@ -109,6 +109,25 @@ public class CassandraDeletedMessageMetadataVaultTest implements DeletedMessageM
         }
 
         @Test
+        void retrieveStorageInformationShouldReturnEmptyWhenMetadataDAOFailed(CassandraCluster cassandra) {
+            cassandra.getConf()
+                .registerScenario(fail()
+                    .times(1)
+                    .whenQueryStartsWith("INSERT INTO deletedmessagemetadata (bucketname,owner,messageid,payload)"));
+
+            try {
+                Mono.from(testee.store(DELETED_MESSAGE)).block();
+            } catch (Exception e) {
+                // ignored
+            }
+
+            Optional<StorageInformation> maybeInfo = Mono.from(metadataVault().retrieveStorageInformation(DELETED_MESSAGE.getDeletedMessage().getOwner(),
+                DELETED_MESSAGE.getDeletedMessage().getMessageId()))
+                .blockOptional();
+            assertThat(maybeInfo).isEmpty();
+        }
+
+        @Test
         void listShouldReturnMessagesWhenUserPerBucketDAOFailed(CassandraCluster cassandra) {
             cassandra.getConf()
                 .registerScenario(fail()

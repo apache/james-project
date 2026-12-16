@@ -48,7 +48,7 @@ import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.MessageIdManager;
 import org.apache.james.mailbox.SessionProvider;
 import org.apache.james.mailbox.events.MailboxEvents.MessageContentDeletionEvent;
-import org.apache.james.mailbox.events.MailboxEvents.MessageDeletedEvent;
+import org.apache.james.mailbox.events.MailboxEvents.MessageUnreferencedEvent;
 import org.apache.james.mailbox.inmemory.InMemoryId;
 import org.apache.james.mailbox.inmemory.InMemoryMessageId;
 import org.apache.james.mailbox.model.MailboxACL;
@@ -102,12 +102,12 @@ class DeletedMessageVaultDeletionListenerTest {
         DeletedMessageVaultDeletionListener listener = listener(vault);
 
         assertThat(listener.isHandling(contentDeletionEvent())).isTrue();
-        assertThat(listener.isHandling(messageDeletedEvent())).isTrue();
+        assertThat(listener.isHandling(messageUnreferencedEvent())).isTrue();
     }
 
     @Test
-    void deletedMessageShouldCopyTheMessageThenDeleteItsBlobs() {
-        handle(listener(vault), messageDeletedEvent());
+    void unreferencedMessageShouldCopyTheMessageThenDeleteItsBlobs() {
+        handle(listener(vault), messageUnreferencedEvent());
 
         assertThat(vaultMessages()).containsExactly(MESSAGE_ID);
         assertThat(exists(headerBlobId)).isFalse();
@@ -124,10 +124,10 @@ class DeletedMessageVaultDeletionListenerTest {
     }
 
     @Test
-    void deletedMessageShouldDeleteTheBlobsWhenTheMessageIsStillAccessible() {
+    void unreferencedMessageShouldDeleteTheBlobsWhenTheMessageIsStillAccessible() {
         when(messageIdManager.accessibleMessagesReactive(any(), any())).thenReturn(Mono.just(ImmutableSet.of(MESSAGE_ID)));
 
-        handle(listener(vault), messageDeletedEvent());
+        handle(listener(vault), messageUnreferencedEvent());
 
         assertThat(vaultMessages()).isEmpty();
         assertThat(exists(headerBlobId)).isFalse();
@@ -135,10 +135,10 @@ class DeletedMessageVaultDeletionListenerTest {
     }
 
     @Test
-    void deletedMessageShouldSucceedWhenTheBlobsAreAlreadyDeleted() {
+    void unreferencedMessageShouldSucceedWhenTheBlobsAreAlreadyDeleted() {
         deleteBlobs();
 
-        handle(listener(vault), messageDeletedEvent());
+        handle(listener(vault), messageUnreferencedEvent());
 
         assertThat(vaultMessages()).isEmpty();
     }
@@ -158,7 +158,7 @@ class DeletedMessageVaultDeletionListenerTest {
         DeletedMessageVaultDeletionListener listener = listener(spiedVault);
 
         handle(listener, contentDeletionEvent());
-        handle(listener, messageDeletedEvent());
+        handle(listener, messageUnreferencedEvent());
 
         verify(spiedVault, times(1)).append(any(), any());
         assertThat(exists(headerBlobId)).isFalse();
@@ -170,7 +170,7 @@ class DeletedMessageVaultDeletionListenerTest {
         DeletedMessageVault spiedVault = spy(vault);
         DeletedMessageVaultDeletionListener listener = listener(spiedVault);
 
-        handle(listener, messageDeletedEvent());
+        handle(listener, messageUnreferencedEvent());
         handle(listener, contentDeletionEvent());
 
         verify(spiedVault, times(1)).append(any(), any());
@@ -178,11 +178,11 @@ class DeletedMessageVaultDeletionListenerTest {
     }
 
     @Test
-    void deletedMessageShouldKeepTheBlobsWhenTheCopyFails() {
+    void unreferencedMessageShouldKeepTheBlobsWhenTheCopyFails() {
         DeletedMessageVault failingVault = mock(DeletedMessageVault.class);
         when(failingVault.append(any(), any())).thenReturn(Mono.error(new RuntimeException("vault failure")));
 
-        assertThatThrownBy(() -> handle(listener(failingVault), messageDeletedEvent()))
+        assertThatThrownBy(() -> handle(listener(failingVault), messageUnreferencedEvent()))
             .isInstanceOf(RuntimeException.class);
 
         assertThat(exists(headerBlobId)).isTrue();
@@ -190,18 +190,18 @@ class DeletedMessageVaultDeletionListenerTest {
     }
 
     @Test
-    void deletedMessageShouldBeIdempotent() {
+    void unreferencedMessageShouldBeIdempotent() {
         DeletedMessageVaultDeletionListener listener = listener(vault);
 
-        handle(listener, messageDeletedEvent());
-        handle(listener, messageDeletedEvent());
+        handle(listener, messageUnreferencedEvent());
+        handle(listener, messageUnreferencedEvent());
 
         assertThat(vaultMessages()).containsExactly(MESSAGE_ID);
         assertThat(exists(bodyBlobId)).isFalse();
     }
 
     @Test
-    void deletedMessageShouldDeleteTheBodyBlobOfAnEventCarryingTheHeaderContent() {
+    void unreferencedMessageShouldDeleteTheBodyBlobOfAnEventCarryingTheHeaderContent() {
         handle(listener(vault), eventWithHeaderContent());
 
         assertThat(vaultMessages()).containsExactly(MESSAGE_ID);
@@ -229,12 +229,12 @@ class DeletedMessageVaultDeletionListenerTest {
             Optional.of(headerBlobId.asString()), Optional.empty(), bodyBlobId.asString(), Optional.empty());
     }
 
-    private MessageDeletedEvent messageDeletedEvent() {
-        return new MessageDeletedEvent(Event.EventId.random(), contentDeletionEvent());
+    private MessageUnreferencedEvent messageUnreferencedEvent() {
+        return new MessageUnreferencedEvent(Event.EventId.random(), contentDeletionEvent());
     }
 
-    private MessageDeletedEvent eventWithHeaderContent() {
-        return new MessageDeletedEvent(Event.EventId.random(), new MessageContentDeletionEvent(Event.EventId.random(), BOB, InMemoryId.of(18), MailboxACL.EMPTY, MESSAGE_ID,
+    private MessageUnreferencedEvent eventWithHeaderContent() {
+        return new MessageUnreferencedEvent(Event.EventId.random(), new MessageContentDeletionEvent(Event.EventId.random(), BOB, InMemoryId.of(18), MailboxACL.EMPTY, MESSAGE_ID,
             HEADER.length() + BODY.length(), Instant.parse("2026-12-15T08:00:00Z"), new Flags(), false,
             Optional.empty(), Optional.of(HEADER), bodyBlobId.asString(), Optional.empty()));
     }

@@ -31,6 +31,10 @@ public interface DeletedMessageMetadataVault {
 
     Publisher<Void> remove(BucketName bucketName, Username username, MessageId messageId);
 
+    /**
+     * Returns a value only for a message {@link #listMessages(BucketName, Username)} lists: the deletion listener
+     * does not copy a message found here again, so a half-written entry must stay invisible.
+     */
     Publisher<StorageInformation> retrieveStorageInformation(Username username, MessageId messageId);
 
     Publisher<DeletedMessageWithStorageInformation> listMessages(BucketName bucketName, Username username);
