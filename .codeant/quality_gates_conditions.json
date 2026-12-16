@@ -1,0 +1,14 @@
+{
+  "quality_gate": {
+    "enabled": true,
+    "conditions": [
+      {
+        "metric": "secrets",
+        "operator": "GREATER_THAN",
+        "value": "0",
+        "scope": ["pull_request"],
+        "exclude_files": ["*src/test/*", "*sample-configuration/*", "*.pem", "*.p12", "*.jks"]
+      }
+    ]
+  }
+}

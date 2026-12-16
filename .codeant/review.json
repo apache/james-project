@@ -1,0 +1,170 @@
+{
+  "rules": [
+    {
+      "id": "reactive-no-blocking",
+      "description": "Inside Reactor chains (Mono/Flux/SMono/SFlux) flag blocking calls executed on a non-blocking thread: .block()/.blockLast()/.toIterable() in production code, Thread.sleep, blocking JDBC/file/network I/O, synchronized waits, Future.get(). Blocking work must be deferred and offloaded, e.g. Mono.fromCallable(...).subscribeOn(ReactorUtils.BLOCKING_CALL_WRAPPER). Also flag eager evaluation such as Mono.just(expensiveCall()) where Mono.fromCallable/defer was meant, and fire-and-forget .subscribe() without error handling in production code.",
+      "files": [
+        "**/src/main/**/*.java",
+        "**/src/main/**/*.scala"
+      ],
+      "scope": [
+        "pr"
+      ]
+    },
+    {
+      "id": "reactive-error-and-concurrency",
+      "description": "Flag Reactor error handling that silently swallows failures (onErrorResume/onErrorReturn without logging or a documented fallback), flatMap over user- or mailbox-sized collections without a concurrency bound (use flatMap(f, concurrency) or concatMap where order matters), collectList()/distinct() on unbounded streams that may hold a whole mailbox in memory, and retries without backoff or limit.",
+      "files": [
+        "**/src/main/**/*.java",
+        "**/src/main/**/*.scala"
+      ],
+      "scope": [
+        "pr"
+      ]
+    },
+    {
+      "id": "backend-parity-and-contract-tests",
+      "description": "When a PR changes behaviour of an API implemented by several backends (mailbox, blob, user/domain/RRT repositories, quota, event bus, mail queue, task manager, JMAP data), check that all implementations (memory, Cassandra, PostgreSQL, ...) stay consistent and that the behaviour is asserted in the shared *Contract test interface, not only in one backend's test class. Flag a fix applied to one backend only when the same flaw exists in the sibling implementation.",
+      "files": [
+        "**/*.java",
+        "**/*.scala"
+      ],
+      "scope": [
+        "pr"
+      ]
+    },
+    {
+      "id": "schema-and-data-migrations",
+      "description": "Changes to Cassandra tables/columns, PostgreSQL DDL (jOOQ table definitions), OpenSearch mappings, Lucene index schema or persisted JSON DTOs (event bus events, task/event-sourcing DTOs) must stay readable by data written by the previous release and must come with an entry in upgrade-instructions.md (Unreleased section) describing the operator action. Cassandra schema changes must consider CassandraSchemaVersionManager and provide a migration when existing data must be rewritten. Flag renamed or removed JSON fields in serialized DTOs without backward-compatible deserialization.",
+      "files": [
+        "**/*.java",
+        "**/*.scala",
+        "**/*.sql",
+        "upgrade-instructions.md"
+      ],
+      "scope": [
+        "pr"
+      ]
+    },
+    {
+      "id": "configuration-is-documented",
+      "description": "A new or changed configuration property (Configuration/PropertiesProvider lookups, *.properties, *.xml server config, environment variables) needs: a backward-compatible default so existing deployments keep working, fail-fast validation of invalid values at startup with a clear message, documentation in docs/modules/servers (configure pages/partials), and, when relevant, the sample-configuration of the affected server/apps (memory, distributed, postgres, jpa). A changed default or removed option needs an upgrade-instructions.md entry.",
+      "files": [
+        "**/*.java",
+        "**/*.scala",
+        "**/sample-configuration/**",
+        "docs/**"
+      ],
+      "scope": [
+        "pr"
+      ]
+    },
+    {
+      "id": "mailet-matcher-contract",
+      "description": "For Mailet/Matcher implementations: parse and validate init parameters in init() and throw MessagingException on invalid configuration instead of failing per mail; keep instances thread-safe (no per-mail mutable fields); keep the class Javadoc accurate since it feeds the generated mailet documentation; do not alter the Mail state or recipients unexpectedly; handle multi-recipient mails and null/absent senders (bounces).",
+      "files": [
+        "mailet/**/src/main/**/*.java",
+        "server/mailet/**/src/main/**/*.java",
+        "**/transport/**/*.java"
+      ],
+      "scope": [
+        "pr"
+      ]
+    },
+    {
+      "id": "protocol-input-hardening",
+      "description": "James parses untrusted network input (SMTP, IMAP, POP3, ManageSieve, LMTP, JMAP, WebAdmin, MIME). Flag: unbounded buffers or collections driven by client input (literal sizes, line length, number of recipients, ranges, JMAP ids/batch sizes), missing CRLF/header injection protection when echoing input into responses or headers, commands accepted before authentication or before STARTTLS when they should not be, credentials or tokens sent or accepted in clear text by default, and regular expressions on client input vulnerable to catastrophic backtracking. Reference the relevant RFC when the behaviour deviates from it.",
+      "files": [
+        "protocols/**",
+        "server/protocols/**",
+        "mailbox/**",
+        "mdn/**",
+        "server/mailet/**"
+      ],
+      "scope": [
+        "pr"
+      ]
+    },
+    {
+      "id": "authorization-and-isolation",
+      "description": "Every access to a mailbox, message, blob, identity, filter, vacation or push subscription must be checked against the authenticated session (MailboxSession, ACLs/rights, account delegation). Flag code paths where a user-supplied id (mailbox id, message id, blob id, username, accountId) is used without verifying ownership or rights, WebAdmin routes without input validation, and path traversal in file-based repositories.",
+      "files": [
+        "**/src/main/**/*.java",
+        "**/src/main/**/*.scala"
+      ],
+      "scope": [
+        "pr"
+      ]
+    },
+    {
+      "id": "logging-hygiene",
+      "description": "Production code logs through SLF4J with parameterized messages (no string concatenation, no System.out/err, no printStackTrace). Never log passwords, tokens, authentication payloads, full message bodies or attachments. ERROR is for actionable server faults, not client mistakes or expected network resets; keep the exception as the last argument so the stack trace is preserved when it matters.",
+      "files": [
+        "**/src/main/**/*.java",
+        "**/src/main/**/*.scala"
+      ],
+      "scope": [
+        "pr"
+      ]
+    },
+    {
+      "id": "resource-management",
+      "description": "Flag unclosed InputStreams, MimeMessages backed by temporary files, SharedInputStream/FileBackedOutputStream, Netty ByteBufs, Reactor Disposables and executor/scheduler instances created per call. Use try-with-resources, Mono.using/Flux.using, or lifecycle hooks (@PreDestroy, Startable/Disposable). Temporary files must be deleted on every path (see ADR 0063 temporary-file-leaks).",
+      "files": [
+        "**/src/main/**/*.java",
+        "**/src/main/**/*.scala"
+      ],
+      "scope": [
+        "pr"
+      ]
+    },
+    {
+      "id": "public-api-compatibility",
+      "description": "mailet-api, mailbox-api and other *-api modules are used by third-party extensions. Flag removed or changed public signatures in these modules without a @Deprecated transition, and changed semantics of existing methods without documentation. Guice module bindings changes that alter which implementation an existing deployment gets must be called out.",
+      "files": [
+        "mailet/api/**",
+        "**/*-api/src/main/**",
+        "**/api/src/main/**"
+      ],
+      "scope": [
+        "pr"
+      ]
+    },
+    {
+      "id": "tests-cover-the-change",
+      "description": "Per the James contribution policy, a change set MUST be covered by tests. Flag bug fixes without a regression test and new behaviour without tests. In tests, flag Thread.sleep used to wait for asynchronous effects (use Awaitility), assertions that can never fail, and tests depending on execution order or wall-clock time.",
+      "files": [
+        "**/*.java",
+        "**/*.scala"
+      ],
+      "scope": [
+        "pr"
+      ]
+    },
+    {
+      "id": "asf-dependency-licensing",
+      "description": "New third-party dependencies must have an ASF Category A (or justified Category B) license; flag GPL, LGPL, AGPL, SSPL, BUSL, CC-BY-NC and other Category X licenses. Versions belong in the root pom.xml dependencyManagement, not hard-coded in module poms. Flag new files without the Apache license header where apache-rat would not exclude them, and copied third-party code without attribution in NOTICE/LICENSE.",
+      "files": [
+        "pom.xml",
+        "**/pom.xml",
+        "**/LICENSE*",
+        "LICENSE*",
+        "**/NOTICE*"
+      ],
+      "scope": [
+        "pr"
+      ]
+    },
+    {
+      "id": "architecture-decisions",
+      "description": "Changes that alter cross-cutting architecture (new storage backend usage, new event bus or queue semantics, data model changes, consistency model changes) should reference or add an ADR under src/adr with the next incremental number. Point it out when such a change lands without one.",
+      "files": [
+        "**/src/main/**",
+        "src/adr/**"
+      ],
+      "scope": [
+        "pr"
+      ]
+    }
+  ]
+}
