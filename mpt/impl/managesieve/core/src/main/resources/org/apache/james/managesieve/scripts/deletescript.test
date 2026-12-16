@@ -31,8 +31,8 @@ S: OK
 C: DELETESCRIPT "foo"
 S: NO \(NONEXISTENT\) "There is no script by that name"
 
-C: PUTSCRIPT "mysievescript" {99+}
-C: require ["fileinto"];
+C: PUTSCRIPT "mysievescript" {111+}
+C: require ["fileinto", "envelope"];
 C:
 C: if envelope :contains "to" "tmartin+sent" {
 C:   fileinto "INBOX.sent";
@@ -41,8 +41,8 @@ C:
 S: OK
 
 C: GETSCRIPT "mysievescript"
-S: \{99\}
-S: require \["fileinto"\];
+S: \{111\}
+S: require \["fileinto", "envelope"\];
 S:
 S: if envelope :contains "to" "tmartin\+sent" \{
 S:   fileinto "INBOX.sent";
@@ -56,8 +56,8 @@ S: OK
 C: GETSCRIPT "mysievescript"
 S: NO \(NONEXISTENT\) "There is no script by that name"
 
-C: PUTSCRIPT "mysievescript" {99+}
-C: require ["fileinto"];
+C: PUTSCRIPT "mysievescript" {111+}
+C: require ["fileinto", "envelope"];
 C:
 C: if envelope :contains "to" "tmartin+sent" {
 C:   fileinto "INBOX.sent";
@@ -66,8 +66,8 @@ C:
 S: OK
 
 C: GETSCRIPT "mysievescript"
-S: \{99\}
-S: require \["fileinto"\];
+S: \{111\}
+S: require \["fileinto", "envelope"\];
 S:
 S: if envelope :contains "to" "tmartin\+sent" \{
 S:   fileinto "INBOX.sent";

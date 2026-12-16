@@ -38,8 +38,8 @@ S: ""
 C: user password
 S: OK
 
-C: CHECKSCRIPT {99+}
-C: require ["fileinto"];
+C: CHECKSCRIPT {111+}
+C: require ["fileinto", "envelope"];
 C:
 C: if envelope :contains "to" "tmartin+sent" {
 C:   fileinto "INBOX.sent";
