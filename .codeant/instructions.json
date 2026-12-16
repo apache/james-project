@@ -1,0 +1,87 @@
+{
+  "instructions": [
+    {
+      "id": "james-project-context",
+      "description": "This is Apache James, an ASF mail server (SMTP, IMAP, POP3, JMAP RFC 8620/8621, ManageSieve, WebAdmin). Stack: Java 21, Maven multi-module, Guice 7 with jakarta.inject, Project Reactor (Mono/Flux) for I/O, Scala 3 mainly for the JMAP RFC-8621 module (reactor-scala-extensions SMono/SFlux), JUnit 5 + AssertJ, Awaitility. Several storage backends implement the same APIs: memory, Cassandra, PostgreSQL, OpenSearch, RabbitMQ, S3/object storage. Review as a senior James committer: favour correctness, RFC compliance, backward compatibility and operability over style.",
+      "files": [
+        "**/*",
+        "*"
+      ],
+      "scope": [
+        "pr"
+      ]
+    },
+    {
+      "id": "style-is-enforced-by-build",
+      "description": "Formatting and mechanical style are enforced by the build and must NOT be commented on: checkstyle.xml (fails the build at compile phase, also on tests) covers import order (java, javax, jakarta, org, com), unused/star imports, braces, whitespace, modifier order, naming patterns, the Apache license header of Java files, tabs and .prettyPeek() debug calls; .scalafix.conf covers Scala imports and syntax in the modules enabling scalafix (including JMAP RFC-8621); apache-rat enforces license headers on other files under mailet/ only. Line length, Javadoc completeness and indentation checks are intentionally disabled in checkstyle: do not ask for Javadoc on every public method nor flag long lines.",
+      "files": [
+        "**/*.java",
+        "**/*.scala",
+        "**/*.xml",
+        "*.xml",
+        "**/*.properties"
+      ],
+      "scope": [
+        "pr"
+      ]
+    },
+    {
+      "id": "do-not-suggest-foreign-stack",
+      "description": "Do not suggest replacing project libraries or idioms: no Lombok, no Spring in Guice-based servers, no Optional-to-null rewrites, no JUnit 4, no Hamcrest for new tests, no switching Guava (Preconditions, ImmutableList, VisibleForTesting are standard here) or com.github.fge.lambdas Throwing* helpers. Do not suggest 'var' rewrites or stream-vs-loop rewrites without a concrete correctness or performance reason.",
+      "files": [
+        "**/*.java",
+        "**/*.scala"
+      ],
+      "scope": [
+        "pr"
+      ]
+    },
+    {
+      "id": "only-actionable-findings",
+      "description": "Only report issues a maintainer would block or ask to change: bugs, races, resource leaks, unbounded memory, protocol/RFC violations, security problems, broken compatibility, missing tests for new behaviour, missing operator documentation. Skip speculative refactorings, naming bikesheds and restating what the code does. When unsure whether a behaviour is intended, phrase the finding as a question and cite the RFC section or the James class it conflicts with.",
+      "files": [
+        "**/*",
+        "*"
+      ],
+      "scope": [
+        "pr"
+      ]
+    },
+    {
+      "id": "tests-conventions",
+      "description": "Test code: JUnit 5 + AssertJ (assertThat, SoftAssertions, assertThatThrownBy). Method names describe behaviour, e.g. searchShouldNotReturnResultsFromOtherUsers / xxxShouldYyyWhenZzz; do not ask for @DisplayName. Behaviour shared by backends lives in *Contract interfaces implemented by Memory/Cassandra/Postgres test classes; prefer in-memory implementations over Mockito mocks. Test-only fixtures, keys and certificates under src/test/resources are not secrets. Do not apply production-code rules (logging, javadoc, defensive copies) to tests.",
+      "files": [
+        "**/src/test/**",
+        "**/*integration-test*/**",
+        "mpt/**"
+      ],
+      "scope": [
+        "pr"
+      ]
+    },
+    {
+      "id": "jmap-scala-module",
+      "description": "server/protocols/jmap-rfc-8621 is mostly written in Scala 3 with SMono/SFlux and play-json serializers. Review against RFC 8620/8621 and the James JMAP extensions (urn:apache:james:params:jmap:*). Scala idioms (case classes, Option, Either for validation, refined types) are expected; do not suggest Java-style rewrites.",
+      "files": [
+        "server/protocols/jmap-rfc-8621/**"
+      ],
+      "scope": [
+        "pr"
+      ]
+    },
+    {
+      "id": "build-and-site",
+      "description": "Root pom.xml owns versions in dependencyManagement/pluginManagement. Version bumps from Dependabot are reviewed by committers; for manual bumps only flag real risks (major-version API breaks, Scala binary version mismatch between scala.version and scala.binary, Jakarta vs javax namespace, transitive license changes). For src/site and docs (Antora .adoc), check factual accuracy against the code (Maven coordinates, configuration keys, defaults) rather than prose style.",
+      "files": [
+        "pom.xml",
+        "**/pom.xml",
+        "src/site/**",
+        "docs/**",
+        "src/homepage/**"
+      ],
+      "scope": [
+        "pr"
+      ]
+    }
+  ]
+}
