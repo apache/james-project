@@ -562,7 +562,6 @@ public class EventFactory {
         private Optional<String> headerBlobId;
         private Optional<String> headerContent;
         private Optional<String> mailboxPath;
-        private boolean messageDeleted;
 
         MessageContentDeletionFinalStage(Event.EventId eventId,
                                          Username username,
@@ -604,11 +603,6 @@ public class EventFactory {
             return this;
         }
 
-        public MessageContentDeletionFinalStage messageDeleted(boolean messageDeleted) {
-            this.messageDeleted = messageDeleted;
-            return this;
-        }
-
         public MailboxEvents.MessageContentDeletionEvent build() {
             Preconditions.checkNotNull(eventId);
             Preconditions.checkNotNull(username);
@@ -633,8 +627,7 @@ public class EventFactory {
                 headerBlobId,
                 headerContent,
                 bodyBlobId,
-                mailboxPath,
-                messageDeleted);
+                mailboxPath);
         }
     }
 
