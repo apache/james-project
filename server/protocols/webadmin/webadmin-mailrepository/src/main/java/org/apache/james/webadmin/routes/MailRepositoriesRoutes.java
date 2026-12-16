@@ -369,7 +369,7 @@ public class MailRepositoriesRoutes implements Routes {
             parseMaxRetries(request),
             parseForRecipient(request),
             parseConsume(request).orElse(true),
-            parseLimit(request));
+            ParametersExtractor.extractLimit(request));
     }
 
     public void definePatchOne() {
@@ -519,10 +519,6 @@ public class MailRepositoriesRoutes implements Routes {
 
     private MailRepositoryPath getRepositoryPath(Request request) {
         return MailRepositoryPath.from(request.params("encodedPath"));
-    }
-
-    private Limit parseLimit(Request request) {
-        return Limit.from(ParametersExtractor.extractPositiveInteger(request, "limit"));
     }
 
     private Optional<Integer> parseMaxRetries(Request request) {

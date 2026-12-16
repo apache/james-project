@@ -31,7 +31,6 @@ import org.apache.james.events.EventSerializer;
 import org.apache.james.events.Group;
 import org.apache.james.events.SerializationResult;
 import org.apache.james.task.TaskManager;
-import org.apache.james.util.streams.Limit;
 import org.apache.james.webadmin.Routes;
 import org.apache.james.webadmin.service.EventDeadLettersService;
 import org.apache.james.webadmin.tasks.TaskFromRequestRegistry;
@@ -220,8 +219,6 @@ public class EventDeadLettersRoutes implements Routes {
     }
 
     private RunningOptions parseRunningOptions(Request request) {
-        return ParametersExtractor.extractPositiveInteger(request, "limit")
-            .map(limit -> new RunningOptions(Limit.from(limit)))
-            .orElse(RunningOptions.DEFAULT);
+        return new RunningOptions(ParametersExtractor.extractLimit(request));
     }
 }
