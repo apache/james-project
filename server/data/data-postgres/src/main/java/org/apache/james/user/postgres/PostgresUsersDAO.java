@@ -30,9 +30,11 @@ import static org.apache.james.user.postgres.PostgresUserDataDefinition.Postgres
 import static org.apache.james.user.postgres.PostgresUserDataDefinition.PostgresUserTable.USERNAME_PRIMARY_KEY;
 import static org.jooq.impl.DSL.count;
 
+import java.util.Comparator;
 import java.util.Iterator;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
@@ -51,6 +53,7 @@ import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.InsertOnConflictConditionStep;
 import org.jooq.Record;
+import org.jooq.RowCountQuery;
 import org.jooq.UpdateConditionStep;
 import org.jooq.impl.DSL;
 
@@ -190,12 +193,12 @@ public class PostgresUsersDAO implements UsersDAO {
 
     public Mono<Void> addAuthorizedUser(Username baseUser, Username userWithAccess, boolean targetUserExists) {
         return inTransaction(dslContext -> {
-            Mono<Void> addToAuthorizedUsers = Mono.from(createQueryAddUserToList(dslContext, AUTHORIZED_USERS, baseUser, userWithAccess)).then();
+            RowUpdate addToAuthorizedUsers = new RowUpdate(baseUser, createQueryAddUserToList(dslContext, AUTHORIZED_USERS, baseUser, userWithAccess));
             if (targetUserExists) {
-                return addToAuthorizedUsers
-                    .then(Mono.from(createQueryAddUserToList(dslContext, DELEGATED_USERS, userWithAccess, baseUser)).then());
+                return inRowOrder(addToAuthorizedUsers,
+                    new RowUpdate(userWithAccess, createQueryAddUserToList(dslContext, DELEGATED_USERS, userWithAccess, baseUser)));
             }
-            return addToAuthorizedUsers;
+            return inRowOrder(addToAuthorizedUsers);
         });
     }
 
@@ -214,20 +217,37 @@ public class PostgresUsersDAO implements UsersDAO {
     }
 
     public Mono<Void> removeAuthorizedUser(Username baseUser, Username userWithAccess) {
-        return inTransaction(dslContext -> Mono.from(createQueryRemoveUserFromList(dslContext, AUTHORIZED_USERS, baseUser, userWithAccess))
-            .then(Mono.from(createQueryRemoveUserFromList(dslContext, DELEGATED_USERS, userWithAccess, baseUser)))
-            .then());
+        return inTransaction(dslContext -> inRowOrder(
+            new RowUpdate(baseUser, createQueryRemoveUserFromList(dslContext, AUTHORIZED_USERS, baseUser, userWithAccess)),
+            new RowUpdate(userWithAccess, createQueryRemoveUserFromList(dslContext, DELEGATED_USERS, userWithAccess, baseUser))));
     }
 
     public Mono<Void> removeDelegatedToUser(Username baseUser, Username delegatedToUser) {
-        return inTransaction(dslContext -> Mono.from(createQueryRemoveUserFromList(dslContext, DELEGATED_USERS, baseUser, delegatedToUser))
-            .then(Mono.from(createQueryRemoveUserFromList(dslContext, AUTHORIZED_USERS, delegatedToUser, baseUser)))
-            .then());
+        return inTransaction(dslContext -> inRowOrder(
+            new RowUpdate(baseUser, createQueryRemoveUserFromList(dslContext, DELEGATED_USERS, baseUser, delegatedToUser)),
+            new RowUpdate(delegatedToUser, createQueryRemoveUserFromList(dslContext, AUTHORIZED_USERS, delegatedToUser, baseUser))));
     }
 
     private Mono<Void> inTransaction(Function<DSLContext, Mono<Void>> statements) {
         return postgresExecutor.executeTransaction(dslContext -> statements.apply(dslContext)
                 .thenReturn(true))
+            .then();
+    }
+
+    /**
+     * An update of the row of a user: it locks that row until the end of the transaction.
+     */
+    private record RowUpdate(Username row, RowCountQuery query) {
+    }
+
+    /**
+     * Transactions lock the rows they update in the same order, by username: otherwise two of them updating the same
+     * two rows in opposite orders (eg ALICE delegating to BOB while BOB delegates to ALICE) deadlock, one is aborted.
+     */
+    private static Mono<Void> inRowOrder(RowUpdate... updates) {
+        return Flux.fromStream(Stream.of(updates)
+                .sorted(Comparator.comparing(update -> update.row().asString())))
+            .concatMap(update -> Mono.from(update.query()))
             .then();
     }
 
@@ -249,13 +269,13 @@ public class PostgresUsersDAO implements UsersDAO {
     public Mono<Void> removeAllAuthorizedUsers(Username baseUser) {
         return getAuthorizedUsers(baseUser)
             .collect(ImmutableList.toImmutableList())
-            .flatMap(usernames -> inTransaction(dslContext -> Mono.from(dslContext.batch(usernames.stream()
-                    .map(username -> createQueryRemoveUserFromList(dslContext, DELEGATED_USERS, username, baseUser))
-                    .collect(ImmutableList.toImmutableList())))
-                .then(Mono.from(dslContext.update(TABLE_NAME)
-                    .setNull(AUTHORIZED_USERS)
-                    .where(USERNAME.eq(baseUser.asString()))))
-                .then()));
+            .flatMap(usernames -> inTransaction(dslContext -> inRowOrder(Stream.concat(
+                    usernames.stream()
+                        .map(username -> new RowUpdate(username, createQueryRemoveUserFromList(dslContext, DELEGATED_USERS, username, baseUser))),
+                    Stream.of(new RowUpdate(baseUser, dslContext.update(TABLE_NAME)
+                        .setNull(AUTHORIZED_USERS)
+                        .where(USERNAME.eq(baseUser.asString())))))
+                .toArray(RowUpdate[]::new))));
     }
 
     public Flux<Username> getAuthorizedUsers(Username name) {

@@ -32,6 +32,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 public class PostgresDelegationStoreTest implements DelegationStoreContract {
     @RegisterExtension
@@ -123,6 +124,34 @@ public class PostgresDelegationStoreTest implements DelegationStoreContract {
             .containsOnly(BOB);
         assertThat(Flux.from(testee().delegatedUsers(BOB)).collectList().block())
             .containsOnly(ALICE);
+    }
+
+    @Test
+    void crossedDelegationsShouldNotDeadlock() {
+        addUser(ALICE);
+        addUser(BOB);
+
+        // Each transaction holds the lock of the first row it updates while the other one updates its own
+        slowDownUpdatesOfUsers();
+        try {
+            Mono.when(
+                    Mono.from(testee().addAuthorizedUser(BOB).forUser(ALICE)).subscribeOn(Schedulers.boundedElastic()),
+                    Mono.from(testee().addAuthorizedUser(ALICE).forUser(BOB)).subscribeOn(Schedulers.boundedElastic()))
+                .block();
+        } finally {
+            executeSql("DROP TRIGGER IF EXISTS slow_users_update ON users");
+            executeSql("DROP FUNCTION IF EXISTS slow_update()");
+        }
+
+        assertThat(Flux.from(testee().authorizedUsers(ALICE)).collectList().block())
+            .containsOnly(BOB);
+        assertThat(Flux.from(testee().authorizedUsers(BOB)).collectList().block())
+            .containsOnly(ALICE);
+    }
+
+    private void slowDownUpdatesOfUsers() {
+        executeSql("CREATE OR REPLACE FUNCTION slow_update() RETURNS trigger AS $$ BEGIN PERFORM pg_sleep(0.5); RETURN NEW; END $$ LANGUAGE plpgsql");
+        executeSql("CREATE TRIGGER slow_users_update AFTER UPDATE ON users FOR EACH ROW EXECUTE FUNCTION slow_update()");
     }
 
     private void failUpdatesOfDelegatedUsers() {
