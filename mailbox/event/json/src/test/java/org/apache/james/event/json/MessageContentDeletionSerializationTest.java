@@ -30,8 +30,10 @@ import java.util.Optional;
 import jakarta.mail.Flags;
 
 import org.apache.james.core.Username;
+import org.apache.james.events.Event;
 import org.apache.james.mailbox.FlagsBuilder;
 import org.apache.james.mailbox.events.MailboxEvents.MessageContentDeletionEvent;
+import org.apache.james.mailbox.events.MailboxEvents.MessageDeletedEvent;
 import org.apache.james.mailbox.exception.UnsupportedRightException;
 import org.apache.james.mailbox.model.MailboxACL;
 import org.apache.james.mailbox.model.MailboxId;
@@ -105,49 +107,6 @@ class MessageContentDeletionSerializationTest {
                 "bodyBlobId": "body-blob-id",
                 "headerContent": "Header: value",
                 "mailboxPath": "#TeamMailbox:team-mailbox@domain.tld:sales"
-            }
-        }
-        """;
-
-    private static final MessageContentDeletionEvent EVENT_WITH_MESSAGE_DELETED = new MessageContentDeletionEvent(
-        EVENT_ID,
-        USERNAME,
-        MAILBOX_ID,
-        MAILBOX_ACL,
-        MESSAGE_ID,
-        SIZE,
-        INTERNAL_DATE,
-        FLAGS,
-        HAS_ATTACHMENTS,
-        HEADER_BLOB_ID,
-        HEADER_CONTENT,
-        BODY_BLOB_ID,
-        Optional.empty(),
-        true);
-
-    private static final String JSON_WITH_MESSAGE_DELETED = """
-        {
-            "MessageContentDeletionEvent": {
-                "eventId": "6e0dd59d-660e-4d9b-b22f-0354479f47b4",
-                "username": "user@domain.tld",
-                "size": 12345,
-                "hasAttachments": true,
-                "internalDate": "2024-12-15T08:23:45Z",
-                "flags": {
-                    "systemFlags": ["Flagged"],
-                    "userFlags": ["$Forwarded"]
-                },
-                "mailboxId": "18",
-                "mailboxACL": {
-                    "entries": {
-                        "bob@domain.tld": "r"
-                    }
-                },
-                "headerBlobId": "header-blob-id",
-                "messageId": "42",
-                "bodyBlobId": "body-blob-id",
-                "headerContent": "Header: value",
-                "messageDeleted": true
             }
         }
         """;
@@ -275,6 +234,49 @@ class MessageContentDeletionSerializationTest {
         }
         """;
 
+    private static final MessageDeletedEvent MESSAGE_DELETED_EVENT = new MessageDeletedEvent(
+        Event.EventId.of("0f2a7a4e-1f0b-4c56-8d2b-3c1e9f6a5b7d"),
+        EVENT);
+
+    private static final String MESSAGE_DELETED_JSON = """
+        {
+            "MessageDeletedEvent": {
+                "eventId": "0f2a7a4e-1f0b-4c56-8d2b-3c1e9f6a5b7d",
+                "deletion": {
+                    "eventId": "6e0dd59d-660e-4d9b-b22f-0354479f47b4",
+                    "username": "user@domain.tld",
+                    "size": 12345,
+                    "hasAttachments": true,
+                    "internalDate": "2024-12-15T08:23:45Z",
+                    "flags": {
+                        "systemFlags": ["Flagged"],
+                        "userFlags": ["$Forwarded"]
+                    },
+                    "mailboxId": "18",
+                    "mailboxACL": {
+                        "entries": {
+                            "bob@domain.tld": "r"
+                        }
+                    },
+                    "headerBlobId": "header-blob-id",
+                    "messageId": "42",
+                    "bodyBlobId": "body-blob-id",
+                    "headerContent": "Header: value"
+                }
+            }
+        }
+        """;
+
+    @Test
+    void messageDeletedEventShouldBeWellSerialized() {
+        assertThatJson(EVENT_SERIALIZER.toJson(MESSAGE_DELETED_EVENT).json()).isEqualTo(MESSAGE_DELETED_JSON);
+    }
+
+    @Test
+    void messageDeletedEventShouldBeWellDeserialized() {
+        assertThat(EVENT_SERIALIZER.fromJson(MESSAGE_DELETED_JSON).get()).isEqualTo(MESSAGE_DELETED_EVENT);
+    }
+
     @Test
     void messageContentDeletionEventShouldBeWellSerialized() {
         assertThatJson(EVENT_SERIALIZER.toJson(EVENT).json()).isEqualTo(JSON);
@@ -295,23 +297,6 @@ class MessageContentDeletionSerializationTest {
     @Test
     void messageContentDeletionEventWithMailboxPathShouldBeWellDeserialized() {
         assertThat(EVENT_SERIALIZER.fromJson(JSON_WITH_MAILBOX_PATH).get()).isEqualTo(EVENT_WITH_MAILBOX_PATH);
-    }
-
-    @Test
-    void messageContentDeletionEventWithMessageDeletedShouldBeWellSerialized() {
-        assertThatJson(EVENT_SERIALIZER.toJson(EVENT_WITH_MESSAGE_DELETED).json()).isEqualTo(JSON_WITH_MESSAGE_DELETED);
-    }
-
-    @Test
-    void messageContentDeletionEventWithMessageDeletedShouldBeWellDeserialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(JSON_WITH_MESSAGE_DELETED).get()).isEqualTo(EVENT_WITH_MESSAGE_DELETED);
-    }
-
-    @Test
-    void messageContentDeletionEventWithoutMessageDeletedShouldNotBeDeleted() {
-        MessageContentDeletionEvent event = (MessageContentDeletionEvent) EVENT_SERIALIZER.fromJson(JSON).get();
-
-        assertThat(event.messageDeleted()).isFalse();
     }
 
     @Test

@@ -44,8 +44,8 @@ import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.MessageIdManager;
 import org.apache.james.mailbox.SessionProvider;
 import org.apache.james.mailbox.events.MailboxEvents.MessageContentDeletionEvent;
+import org.apache.james.mailbox.events.MailboxEvents.MessageDeletedEvent;
 import org.apache.james.mailbox.model.MessageId;
-import org.apache.james.mailbox.store.MailboxBlobDeletionMode;
 import org.apache.james.mime4j.MimeIOException;
 import org.apache.james.mime4j.codec.DecodeMonitor;
 import org.apache.james.mime4j.dom.Message;
@@ -76,19 +76,17 @@ public class DeletedMessageVaultDeletionListener implements EventListener.Reacti
     private final Clock clock;
     private final MessageIdManager messageIdManager;
     private final SessionProvider sessionProvider;
-    private final MailboxBlobDeletionMode blobDeletionMode;
 
     @Inject
     public DeletedMessageVaultDeletionListener(BlobId.Factory blobIdFactory, DeletedMessageVault deletedMessageVault,
                                                BlobStore blobStore, Clock clock, MessageIdManager messageIdManager,
-                                               SessionProvider sessionProvider, MailboxBlobDeletionMode blobDeletionMode) {
+                                               SessionProvider sessionProvider) {
         this.blobIdFactory = blobIdFactory;
         this.deletedMessageVault = deletedMessageVault;
         this.blobStore = blobStore;
         this.clock = clock;
         this.messageIdManager = messageIdManager;
         this.sessionProvider = sessionProvider;
-        this.blobDeletionMode = blobDeletionMode;
     }
 
     @Override
@@ -98,32 +96,31 @@ public class DeletedMessageVaultDeletionListener implements EventListener.Reacti
 
     @Override
     public boolean isHandling(Event event) {
-        return event instanceof MessageContentDeletionEvent;
+        return event instanceof MessageContentDeletionEvent || event instanceof MessageDeletedEvent;
     }
 
     /**
-     * With {@link MailboxBlobDeletionMode#ASYNCHRONOUS}, the mailbox sends a second event, flagged {@code messageDeleted}, once
-     * it deleted the message: this listener then deletes its header and body blobs. Subclasses overriding this method must
-     * keep that deletion.
+     * When the mailbox leaves the header and body blobs to this listener, it sends a {@link MessageDeletedEvent} once it
+     * deleted the message: this listener then deletes them. Subclasses overriding this method must keep that deletion.
      */
     @Override
     public Publisher<Void> reactiveEvent(Event event) {
-        if (event instanceof MessageContentDeletionEvent contentDeletionEvent) {
-            if (!blobDeletionMode.defersBlobDeletion()) {
-                return forMessage(contentDeletionEvent);
-            }
-            Mono<Void> copy = forMessage(contentDeletionEvent)
-                .onErrorResume(ObjectNotFoundException.class, e -> {
-                    LOGGER.info("Blobs of message {} are already deleted, the event sent once it was deleted copied it to the deleted message vault", contentDeletionEvent.messageId());
-                    return Mono.empty();
-                });
-            if (contentDeletionEvent.messageDeleted()) {
-                return copy.then(deleteDeferredBlobs(contentDeletionEvent));
-            }
-            return copy;
+        if (event instanceof MessageDeletedEvent messageDeletedEvent) {
+            return copy(messageDeletedEvent.deletion())
+                .then(deleteDeferredBlobs(messageDeletedEvent.deletion()));
         }
-
+        if (event instanceof MessageContentDeletionEvent contentDeletionEvent) {
+            return copy(contentDeletionEvent);
+        }
         return Mono.empty();
+    }
+
+    private Mono<Void> copy(MessageContentDeletionEvent contentDeletionEvent) {
+        return forMessage(contentDeletionEvent)
+            .onErrorResume(ObjectNotFoundException.class, e -> {
+                LOGGER.info("Blobs of message {} are already deleted, the event sent once it was deleted copied it to the deleted message vault", contentDeletionEvent.messageId());
+                return Mono.empty();
+            });
     }
 
     private Mono<Void> deleteDeferredBlobs(MessageContentDeletionEvent contentDeletionEvent) {
@@ -162,12 +159,9 @@ public class DeletedMessageVaultDeletionListener implements EventListener.Reacti
     }
 
     /**
-     * With {@link MailboxBlobDeletionMode#ASYNCHRONOUS}, both events of a deleted message ask for its copy.
+     * Both events of a deleted message ask for its copy.
      */
     private Mono<Boolean> isNotInTheVaultYet(MessageContentDeletionEvent messageContentDeletionEvent) {
-        if (!blobDeletionMode.defersBlobDeletion()) {
-            return Mono.just(true);
-        }
         return Mono.from(deletedMessageVault.contains(messageContentDeletionEvent.getUsername(), messageContentDeletionEvent.messageId()))
             .map(contained -> !contained);
     }

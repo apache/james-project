@@ -571,14 +571,7 @@ public interface MailboxEvents {
 
     record MessageContentDeletionEvent(EventId eventId, Username username, MailboxId mailboxId, MailboxACL mailboxACL, MessageId messageId, long size,
                                        Instant internalDate, Flags flags, boolean hasAttachments, Optional<String> headerBlobId, Optional<String> headerContent,
-                                       String bodyBlobId, Optional<String> mailboxPath, boolean messageDeleted) implements Event {
-
-        public MessageContentDeletionEvent(EventId eventId, Username username, MailboxId mailboxId, MailboxACL mailboxACL, MessageId messageId, long size,
-                                           Instant internalDate, Flags flags, boolean hasAttachments, Optional<String> headerBlobId, Optional<String> headerContent,
-                                           String bodyBlobId, Optional<String> mailboxPath) {
-            this(eventId, username, mailboxId, mailboxACL, messageId, size, internalDate, flags, hasAttachments, headerBlobId, headerContent,
-                bodyBlobId, mailboxPath, false);
-        }
+                                       String bodyBlobId, Optional<String> mailboxPath) implements Event {
 
         @Override
         public EventId getEventId() {
@@ -588,6 +581,27 @@ public interface MailboxEvents {
         @Override
         public Username getUsername() {
             return username;
+        }
+
+        @Override
+        public boolean isNoop() {
+            return false;
+        }
+    }
+
+    /**
+     * Sent once the mailbox deleted a message it left the header and body blobs of: no mailbox references the message
+     * any more.
+     */
+    record MessageDeletedEvent(EventId eventId, MessageContentDeletionEvent deletion) implements Event {
+        @Override
+        public EventId getEventId() {
+            return eventId;
+        }
+
+        @Override
+        public Username getUsername() {
+            return deletion.username();
         }
 
         @Override

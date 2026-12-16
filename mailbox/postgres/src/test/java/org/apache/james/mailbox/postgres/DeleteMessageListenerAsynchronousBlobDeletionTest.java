@@ -50,6 +50,7 @@ import org.apache.james.mailbox.MessageManager;
 import org.apache.james.mailbox.StringBackedAttachmentIdFactory;
 import org.apache.james.mailbox.acl.UnionMailboxACLResolver;
 import org.apache.james.mailbox.events.MailboxEvents.MessageContentDeletionEvent;
+import org.apache.james.mailbox.events.MailboxEvents.MessageDeletedEvent;
 import org.apache.james.mailbox.model.FetchGroup;
 import org.apache.james.mailbox.model.Mailbox;
 import org.apache.james.mailbox.model.MailboxId;
@@ -144,7 +145,7 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
 
         assertSoftly(softly -> {
             softly.assertThat(deletedAndStoredWhenHandled).containsExactly(Pair.of(false, true), Pair.of(true, false));
-            softly.assertThat(blobStore.read(blobStore.getDefaultBucketName(), BLOB_ID_FACTORY.parse(lastContentDeletionEvent().bodyBlobId()))).isNotNull();
+            softly.assertThat(blobStore.read(blobStore.getDefaultBucketName(), BLOB_ID_FACTORY.parse(firstContentDeletionEvent().bodyBlobId()))).isNotNull();
         });
     }
 
@@ -158,7 +159,7 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
 
         assertSoftly(softly -> {
             softly.assertThat(deletedAndStoredWhenHandled).containsExactly(Pair.of(false, true), Pair.of(true, false));
-            softly.assertThat(blobStore.read(blobStore.getDefaultBucketName(), BLOB_ID_FACTORY.parse(lastContentDeletionEvent().bodyBlobId()))).isNotNull();
+            softly.assertThat(blobStore.read(blobStore.getDefaultBucketName(), BLOB_ID_FACTORY.parse(firstContentDeletionEvent().bodyBlobId()))).isNotNull();
         });
     }
 
@@ -170,8 +171,8 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
         inboxManager.delete(ImmutableList.of(appendResult.getId().getUid()), session);
 
         assertThat(contentDeletionEvents.getEvents())
-            .extracting(event -> ((MessageContentDeletionEvent) event).messageDeleted())
-            .containsExactly(false);
+            .extracting(Object::getClass)
+            .containsExactly(MessageContentDeletionEvent.class);
     }
 
     @Test
@@ -185,9 +186,9 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
         String copyContent = fullContentInOtherBox();
         assertSoftly(softly -> {
             softly.assertThat(contentDeletionEvents.getEvents())
-                .extracting(event -> ((MessageContentDeletionEvent) event).messageDeleted())
-                .containsExactly(false);
-            softly.assertThat(blobStore.read(blobStore.getDefaultBucketName(), BLOB_ID_FACTORY.parse(lastContentDeletionEvent().bodyBlobId()))).isNotNull();
+                .extracting(Object::getClass)
+                .containsExactly(MessageContentDeletionEvent.class);
+            softly.assertThat(blobStore.read(blobStore.getDefaultBucketName(), BLOB_ID_FACTORY.parse(firstContentDeletionEvent().bodyBlobId()))).isNotNull();
             softly.assertThat(copyContent).isEqualTo(new String(emlContent(), StandardCharsets.UTF_8));
         });
     }
@@ -201,8 +202,8 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
         return ClassLoaderUtils.getSystemResourceAsByteArray("eml/emailWithOnlyAttachment.eml");
     }
 
-    private MessageContentDeletionEvent lastContentDeletionEvent() {
-        return (MessageContentDeletionEvent) Iterables.getLast(contentDeletionEvents.getEvents());
+    private MessageContentDeletionEvent firstContentDeletionEvent() {
+        return (MessageContentDeletionEvent) Iterables.getFirst(contentDeletionEvents.getEvents(), null);
     }
 
     private String fullContentInOtherBox() throws Exception {
@@ -217,7 +218,7 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
     private Queue<Pair<Boolean, Boolean>> recordContentDeletions(PostgresMessageId messageId) {
         Queue<Pair<Boolean, Boolean>> deletedAndStoredWhenHandled = new ConcurrentLinkedQueue<>();
         contentDeletionEventBus.register(new ContentDeletionListener(event -> postgresMessageDAO().retrieveMessage(messageId).hasElement()
-            .doOnNext(stored -> deletedAndStoredWhenHandled.add(Pair.of(event.messageDeleted(), stored)))
+            .doOnNext(stored -> deletedAndStoredWhenHandled.add(Pair.of(event instanceof MessageDeletedEvent, stored)))
             .then()));
         return deletedAndStoredWhenHandled;
     }
@@ -248,7 +249,7 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
 
     }
 
-    private record ContentDeletionListener(Function<MessageContentDeletionEvent, Mono<Void>> onEvent) implements EventListener.ReactiveGroupEventListener {
+    private record ContentDeletionListener(Function<Event, Mono<Void>> onEvent) implements EventListener.ReactiveGroupEventListener {
         @Override
         public Group getDefaultGroup() {
             return new ContentDeletionListenerGroup();
@@ -256,12 +257,12 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
 
         @Override
         public boolean isHandling(Event event) {
-            return event instanceof MessageContentDeletionEvent;
+            return event instanceof MessageContentDeletionEvent || event instanceof MessageDeletedEvent;
         }
 
         @Override
         public Publisher<Void> reactiveEvent(Event event) {
-            return onEvent.apply((MessageContentDeletionEvent) event);
+            return onEvent.apply(event);
         }
     }
 

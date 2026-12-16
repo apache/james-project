@@ -57,6 +57,7 @@ import org.apache.james.mailbox.cassandra.mail.MessageRepresentation;
 import org.apache.james.mailbox.events.MailboxEvents.Expunged;
 import org.apache.james.mailbox.events.MailboxEvents.MailboxDeletion;
 import org.apache.james.mailbox.events.MailboxEvents.MessageContentDeletionEvent;
+import org.apache.james.mailbox.events.MailboxEvents.MessageDeletedEvent;
 import org.apache.james.mailbox.model.MailboxACL;
 import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.MailboxPath;
@@ -252,7 +253,7 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
                 "size", Long.toString(message.getSize())))
             .log("Message deleted");
 
-        return Mono.from(contentDeletionEventBus.dispatch(messageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, message, mailboxPath, false),
+        return Mono.from(contentDeletionEventBus.dispatch(messageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, message, mailboxPath),
             ImmutableSet.of()));
     }
 
@@ -262,15 +263,15 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
      * without content.
      */
     private Mono<Void> releaseDeferredBlobs(MailboxId mailboxId, Username owner, MailboxACL mailboxACL, Flags flags, MessageRepresentation message, MailboxPath mailboxPath) {
-        if (!blobDeletionMode.defersBlobDeletion()) {
+        if (blobDeletionMode != MailboxBlobDeletionMode.ASYNCHRONOUS) {
             return Mono.empty();
         }
-        return Mono.defer(() -> Mono.from(contentDeletionEventBus.dispatch(messageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, message, mailboxPath, true),
+        return Mono.defer(() -> Mono.from(contentDeletionEventBus.dispatch(
+            new MessageDeletedEvent(Event.EventId.random(), messageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, message, mailboxPath)),
             ImmutableSet.of())));
     }
 
-    private MessageContentDeletionEvent messageContentDeletionEvent(MailboxId mailboxId, Username owner, MailboxACL mailboxACL, Flags flags, MessageRepresentation message, MailboxPath mailboxPath,
-                                                                    boolean messageDeleted) {
+    private MessageContentDeletionEvent messageContentDeletionEvent(MailboxId mailboxId, Username owner, MailboxACL mailboxACL, Flags flags, MessageRepresentation message, MailboxPath mailboxPath) {
         return EventFactory.messageContentDeleted()
             .randomEventId()
             .user(owner)
@@ -284,7 +285,6 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
             .bodyBlobId(message.getBodyId().asString())
             .headerBlobId(message.getHeaderId().asString())
             .mailboxPath(mailboxPath.asString())
-            .messageDeleted(messageDeleted)
             .build();
     }
 
@@ -308,7 +308,7 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
     }
 
     private Mono<Void> deleteMessageBlobs(MessageRepresentation message) {
-        if (blobDeletionMode.defersBlobDeletion()) {
+        if (blobDeletionMode == MailboxBlobDeletionMode.ASYNCHRONOUS) {
             return Mono.empty();
         }
         return Flux.merge(
