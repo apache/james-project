@@ -17,7 +17,7 @@
 # under the License.                                           #
 ################################################################
 
-require "vacation";
+require ["vacation", "fileinto"];
 
 vacation "Because holidays!";
 fileinto "INBOX.select";
