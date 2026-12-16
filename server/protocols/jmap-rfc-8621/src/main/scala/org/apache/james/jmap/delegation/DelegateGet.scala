@@ -24,9 +24,8 @@ import java.util.UUID
 import eu.timepit.refined.auto._
 import org.apache.james.core.Username
 import org.apache.james.jmap.core.Id.Id
-import org.apache.james.jmap.core.{AccountId, Id, IdOrCreationReference, Properties}
+import org.apache.james.jmap.core.{AccountId, Id, IdOrCreationReference, Properties, TargetIdCompanion}
 import org.apache.james.jmap.method.{GetRequest, WithAccountId}
-import play.api.libs.json.{Format, JsError, JsString, JsSuccess}
 
 import scala.util.Try
 
@@ -36,21 +35,8 @@ object DelegateGet {
   def propertiesFiltered(requestedProperties: Properties): Properties = idProperty ++ requestedProperties
 }
 
-object UnparsedDelegateId {
-  def apply(id: Id): UnparsedDelegateId = new UnparsedDelegateId(IdOrCreationReference.fromId(id))
-
-  /** Accepts a creation reference of a maximal length id, and keeps accepting any legacy Id, such as a bare '#'. */
-  def validate(value: String): Either[IllegalArgumentException, UnparsedDelegateId] =
-    IdOrCreationReference.validate(value)
-      .orElse(Id.validate(value).map(IdOrCreationReference.fromId))
-      .map(new UnparsedDelegateId(_))
-
-  implicit val format: Format[UnparsedDelegateId] = Format(
-    {
-      case JsString(value) => validate(value).fold(e => JsError(e.getMessage), JsSuccess(_))
-      case _ => JsError("UnparsedDelegateId needs to be represented by a JsString")
-    },
-    id => JsString(id.id.value))
+object UnparsedDelegateId extends TargetIdCompanion[UnparsedDelegateId]("UnparsedDelegateId", new UnparsedDelegateId(_), _.id) {
+  def apply(id: Id): UnparsedDelegateId = fromId(id)
 }
 
 case class UnparsedDelegateId(id: IdOrCreationReference) {

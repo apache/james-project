@@ -19,8 +19,10 @@
 
 package org.apache.james.jmap.method
 
-import org.apache.james.jmap.core.{ClientId, IdOrCreationReference, ServerId}
+import org.apache.james.jmap.core.SetError.SetErrorDescription
+import org.apache.james.jmap.core.{ClientId, IdOrCreationReference, ServerId, SetError}
 import org.apache.james.jmap.routes.ProcessingContext
+import reactor.core.scala.publisher.{SFlux, SMono}
 
 /**
  * Resolves the `update` keys and `destroy` entries of a `/set` call against a processing context.
@@ -38,7 +40,10 @@ object SetTargetResolver {
   case class TargetResolution[+K, +A](errorKey: K, resolution: Either[Throwable, A])
 
   case class UnresolvedReferenceException(objectName: String, reference: String, reason: String)
-    extends IllegalArgumentException(s"Unable to resolve $objectName reference '$reference': $reason")
+    extends IllegalArgumentException(s"Unable to resolve $objectName reference '$reference': $reason") {
+    /** The `invalidArguments` error reported for this target. The key it is reported under is chosen by the caller. */
+    def asSetError: SetError = SetError.invalidArguments(SetErrorDescription(getMessage))
+  }
 
   /**
    * How a method's target keys map to and from their raw string.
@@ -79,6 +84,22 @@ object SetTargetResolver {
       case Left((target, error)) => TargetResolution(target, Left(error))
       case Right(serverId) => TargetResolution(keys.fromServerId(serverId), Right(serverId))
     }
+
+  /**
+   * Resolves `targets` with [[destroys]], then destroys each resolved server id once.
+   *
+   * `destroy` is not called for a target that cannot be resolved, and is called once for targets resolving to the same
+   * server id. It receives the key the result is reported under: the server id key for a resolved target. `failure`
+   * receives the original key of a target that cannot be resolved, or the server id key with an error signalled by
+   * the publisher `destroy` returns. An exception thrown while calling `destroy` is not recovered.
+   */
+  def destroyEach[K, R](targets: Seq[K], keys: TargetKeys[K], context: ProcessingContext, maxConcurrency: Int)
+                       (destroy: K => SMono[R], failure: (K, Throwable) => R): SMono[Seq[R]] =
+    SFlux.fromIterable(destroys(targets, keys, context))
+      .flatMap(target => target.resolution.fold(SMono.error[R], _ => destroy(target.errorKey))
+        .onErrorRecover(e => failure(target.errorKey, e)),
+        maxConcurrency = maxConcurrency)
+      .collectSeq()
 
   /**
    * Rejects update keys that already resolve to the same server id before the creates run.

@@ -66,3 +66,28 @@ object IdOrCreationReference {
     },
     value => JsString(value.value))
 }
+
+/** Companion of an id that a `/set` method resolves as a target, then reports results under.
+  *
+  * Accepts a creation reference of a maximal length id, and keeps accepting any legacy Id, such as a bare '#'.
+  *
+  * Each companion keeps its own `apply(id: Id)`, delegating to [[fromId]], so that its erased signature returns the
+  * concrete id type.
+  *
+  * @param typeName named in the error of a non-string value
+  */
+abstract class TargetIdCompanion[T](typeName: String, wrap: IdOrCreationReference => T, unwrap: T => IdOrCreationReference) {
+  def fromId(id: Id): T = wrap(IdOrCreationReference.fromId(id))
+
+  def validate(value: String): Either[IllegalArgumentException, T] =
+    IdOrCreationReference.validate(value)
+      .orElse(Id.validate(value).map(IdOrCreationReference.fromId))
+      .map(wrap)
+
+  implicit val format: Format[T] = Format(
+    {
+      case JsString(value) => validate(value).fold(e => JsError(e.getMessage), JsSuccess(_))
+      case _ => JsError(s"$typeName needs to be represented by a JsString")
+    },
+    id => JsString(unwrap(id).value))
+}

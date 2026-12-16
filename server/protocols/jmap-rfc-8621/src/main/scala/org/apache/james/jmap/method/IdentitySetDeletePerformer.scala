@@ -30,7 +30,7 @@ import org.apache.james.jmap.method.SetTargetResolver.UnresolvedReferenceExcepti
 import org.apache.james.jmap.routes.ProcessingContext
 import org.apache.james.mailbox.MailboxSession
 import org.slf4j.LoggerFactory
-import reactor.core.scala.publisher.{SFlux, SMono}
+import reactor.core.scala.publisher.SMono
 
 object IdentitySetDeletePerformer {
   private val LOGGER = LoggerFactory.getLogger(classOf[IdentitySetDeletePerformer])
@@ -40,7 +40,7 @@ object IdentitySetDeletePerformer {
     def asIdentitySetError: SetError = exception match {
       case e: UnresolvedReferenceException =>
         LOGGER.info("Identity/set destroy failed: {}", e.getMessage)
-        SetError.invalidArguments(SetErrorDescription(e.getMessage))
+        e.asSetError
       case e: IdentityForbiddenDeleteException =>
         LOGGER.info("Forbidden to delete server set identity")
         SetError.forbidden(SetErrorDescription(e.getMessage))
@@ -70,11 +70,8 @@ object IdentitySetDeletePerformer {
 
 class IdentitySetDeletePerformer @Inject()(identityRepository: IdentityRepository) {
   def destroy(identitySetRequest: IdentitySetRequest, mailboxSession: MailboxSession, processingContext: ProcessingContext): SMono[IdentityDeletionResults] =
-    SFlux.fromIterable(SetTargetResolver.destroys(identitySetRequest.destroy.getOrElse(Seq()), IdentityTargets.keys, processingContext))
-      .flatMap(target => target.resolution.fold(SMono.error[IdentityDeletionResult], _ => delete(target.errorKey, mailboxSession))
-        .onErrorRecover(e => IdentityDeletionFailure(target.errorKey, e)),
-        maxConcurrency = 5)
-      .collectSeq()
+    SetTargetResolver.destroyEach(identitySetRequest.destroy.getOrElse(Seq()), IdentityTargets.keys, processingContext, maxConcurrency = 5)(
+        delete(_, mailboxSession), (id, e) => IdentityDeletionFailure(id, e))
       .map(IdentityDeletionResults)
 
   private def delete(unparsedId: UnparsedIdentityId, mailboxSession: MailboxSession): SMono[IdentityDeletionResult] =
