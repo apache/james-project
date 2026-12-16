@@ -37,8 +37,10 @@ import org.apache.james.mailbox.model.MailboxPath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 
@@ -99,26 +101,29 @@ class IMAPServerSSLTest extends AbstractIMAPServerTest {
     @Test
     void invalidTlsRecordShouldNotBeLoggedAsAnError() throws Exception {
         ListAppender<ILoggingEvent> listAppender = getListAppenderForClass(ImapChannelUpstreamHandler.class);
+        try {
+            try (Socket plainConnection = new Socket()) {
+                plainConnection.connect(new InetSocketAddress(LOCALHOST_IP, port));
+                SSLContext ctx = SSLContext.getInstance("TLS");
+                ctx.init(null, new TrustManager[]{new BlindTrustManager()}, null);
+                SSLSocket tlsConnection = (SSLSocket) ctx.getSocketFactory().createSocket(plainConnection, LOCALHOST_IP, port, false);
+                tlsConnection.startHandshake();
+                readString(tlsConnection);
 
-        try (Socket plainConnection = new Socket()) {
-            plainConnection.connect(new InetSocketAddress(LOCALHOST_IP, port));
-            SSLContext ctx = SSLContext.getInstance("TLS");
-            ctx.init(null, new TrustManager[]{new BlindTrustManager()}, null);
-            SSLSocket tlsConnection = (SSLSocket) ctx.getSocketFactory().createSocket(plainConnection, LOCALHOST_IP, port, false);
-            tlsConnection.startHandshake();
-            readString(tlsConnection);
+                // Once the TLS session is established, a record announcing an unknown protocol version
+                plainConnection.getOutputStream().write(new byte[] {0x17, 0x03, 0x09, 0x00, 0x05, 0x01, 0x02, 0x03, 0x04, 0x05});
+                plainConnection.getOutputStream().flush();
+                // The server answers a TLS alert then closes the connection
+                plainConnection.getInputStream().readAllBytes();
+            }
+            Thread.sleep(100);
 
-            // Once the TLS session is established, a record announcing an unknown protocol version
-            plainConnection.getOutputStream().write(new byte[] {0x17, 0x03, 0x09, 0x00, 0x05, 0x01, 0x02, 0x03, 0x04, 0x05});
-            plainConnection.getOutputStream().flush();
-            // The server answers a TLS alert then closes the connection
-            plainConnection.getInputStream().readAllBytes();
+            assertThat(listAppender.list)
+                .filteredOn(event -> event.getLevel().equals(Level.ERROR))
+                .isEmpty();
+        } finally {
+            ((Logger) LoggerFactory.getLogger(ImapChannelUpstreamHandler.class)).detachAppender(listAppender);
         }
-        Thread.sleep(100);
-
-        assertThat(listAppender.list)
-            .filteredOn(event -> event.getLevel().equals(Level.ERROR))
-            .isEmpty();
     }
 
     private String readString(Socket channel) throws IOException {
