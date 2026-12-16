@@ -109,7 +109,7 @@ class MessageContentDeletionSerializationTest {
         }
         """;
 
-    private static final MessageContentDeletionEvent EVENT_WITH_DEFERRED_BLOB_DELETION = new MessageContentDeletionEvent(
+    private static final MessageContentDeletionEvent EVENT_WITH_UNREFERENCED = new MessageContentDeletionEvent(
         EVENT_ID,
         USERNAME,
         MAILBOX_ID,
@@ -125,7 +125,7 @@ class MessageContentDeletionSerializationTest {
         Optional.empty(),
         true);
 
-    private static final String JSON_WITH_DEFERRED_BLOB_DELETION = """
+    private static final String JSON_WITH_UNREFERENCED = """
         {
             "MessageContentDeletionEvent": {
                 "eventId": "6e0dd59d-660e-4d9b-b22f-0354479f47b4",
@@ -147,7 +147,7 @@ class MessageContentDeletionSerializationTest {
                 "messageId": "42",
                 "bodyBlobId": "body-blob-id",
                 "headerContent": "Header: value",
-                "deferredBlobDeletion": true
+                "unreferenced": true
             }
         }
         """;
@@ -298,20 +298,20 @@ class MessageContentDeletionSerializationTest {
     }
 
     @Test
-    void messageContentDeletionEventWithDeferredBlobDeletionShouldBeWellSerialized() {
-        assertThatJson(EVENT_SERIALIZER.toJson(EVENT_WITH_DEFERRED_BLOB_DELETION).json()).isEqualTo(JSON_WITH_DEFERRED_BLOB_DELETION);
+    void messageContentDeletionEventWithUnreferencedShouldBeWellSerialized() {
+        assertThatJson(EVENT_SERIALIZER.toJson(EVENT_WITH_UNREFERENCED).json()).isEqualTo(JSON_WITH_UNREFERENCED);
     }
 
     @Test
-    void messageContentDeletionEventWithDeferredBlobDeletionShouldBeWellDeserialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(JSON_WITH_DEFERRED_BLOB_DELETION).get()).isEqualTo(EVENT_WITH_DEFERRED_BLOB_DELETION);
+    void messageContentDeletionEventWithUnreferencedShouldBeWellDeserialized() {
+        assertThat(EVENT_SERIALIZER.fromJson(JSON_WITH_UNREFERENCED).get()).isEqualTo(EVENT_WITH_UNREFERENCED);
     }
 
     @Test
-    void messageContentDeletionEventWithoutDeferredBlobDeletionShouldNotDeferBlobDeletion() {
+    void messageContentDeletionEventWithoutUnreferencedShouldBeReferenced() {
         MessageContentDeletionEvent event = (MessageContentDeletionEvent) EVENT_SERIALIZER.fromJson(JSON).get();
 
-        assertThat(event.deferredBlobDeletion()).isFalse();
+        assertThat(event.unreferenced()).isFalse();
     }
 
     @Test

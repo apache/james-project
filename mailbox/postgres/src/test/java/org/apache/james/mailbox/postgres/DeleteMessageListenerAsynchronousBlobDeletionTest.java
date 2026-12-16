@@ -121,7 +121,7 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
         MessageContentDeletionEvent event = singleContentDeletionEvent();
         PostgresMessageId messageId = (PostgresMessageId) appendResult.getId().getMessageId();
         assertSoftly(softly -> {
-            softly.assertThat(event.deferredBlobDeletion()).isTrue();
+            softly.assertThat(event.unreferenced()).isTrue();
             softly.assertThat(blobStore.read(blobStore.getDefaultBucketName(), BLOB_ID_FACTORY.parse(event.bodyBlobId()))).isNotNull();
             softly.assertThat(postgresMessageDAO().getBodyBlobId(messageId).blockOptional()).isEmpty();
         });
@@ -135,19 +135,19 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
 
         MessageContentDeletionEvent event = singleContentDeletionEvent();
         assertSoftly(softly -> {
-            softly.assertThat(event.deferredBlobDeletion()).isTrue();
+            softly.assertThat(event.unreferenced()).isTrue();
             softly.assertThat(blobStore.read(blobStore.getDefaultBucketName(), BLOB_ID_FACTORY.parse(event.bodyBlobId()))).isNotNull();
         });
     }
 
     @Test
-    void deleteReferencedMessageShouldNotDeferBlobDeletion() throws Exception {
+    void deleteReferencedMessageShouldNotMarkItUnreferenced() throws Exception {
         MessageManager.AppendResult appendResult = appendMessage();
         mailboxManager.copyMessages(MessageRange.all(), inboxManager.getId(), otherBoxManager.getId(), session);
 
         inboxManager.delete(ImmutableList.of(appendResult.getId().getUid()), session);
 
-        assertThat(singleContentDeletionEvent().deferredBlobDeletion()).isFalse();
+        assertThat(singleContentDeletionEvent().unreferenced()).isFalse();
     }
 
     private MessageManager.AppendResult appendMessage() throws Exception {
