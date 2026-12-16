@@ -129,6 +129,33 @@ public class PostgresDelegationStoreTest implements DelegationStoreContract {
     }
 
     @Test
+    void aRowHoldingOnlyDelegationsShouldNotBeAnAccount() throws Exception {
+        // ALICE was deleted once found to exist: her row is upserted to hold the delegation
+        postgresDelegationStore = new PostgresDelegationStore(postgresUsersDAO, any -> Mono.just(true));
+        addUser(BOB);
+        Mono.from(testee().addAuthorizedUser(ALICE).forUser(BOB)).block();
+
+        assertThat(postgresUsersDAO.contains(ALICE)).isFalse();
+        assertThat(postgresUsersDAO.getUserByName(ALICE)).isEmpty();
+        assertThat(postgresUsersDAO.listReactive().collectList().block()).containsOnly(BOB);
+        assertThat(postgresUsersDAO.countUsers()).isEqualTo(1);
+    }
+
+    @Test
+    void addUserShouldTakeOverARowHoldingOnlyDelegations() throws Exception {
+        postgresDelegationStore = new PostgresDelegationStore(postgresUsersDAO, any -> Mono.just(true));
+        addUser(BOB);
+        Mono.from(testee().addAuthorizedUser(ALICE).forUser(BOB)).block();
+
+        addUser(ALICE);
+
+        assertThat(postgresUsersDAO.contains(ALICE)).isTrue();
+        assertThat(postgresUsersDAO.getUserByName(ALICE).map(user -> user.verifyPassword("password"))).contains(true);
+        assertThat(Flux.from(testee().delegatedUsers(ALICE)).collectList().block()).containsOnly(BOB);
+        assertThatThrownBy(() -> addUser(ALICE)).hasMessageContaining("already exist");
+    }
+
+    @Test
     void crossedDelegationsShouldNotDeadlock() {
         addUser(ALICE);
         addUser(BOB);

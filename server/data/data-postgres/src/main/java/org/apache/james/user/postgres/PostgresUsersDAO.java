@@ -64,6 +64,12 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 public class PostgresUsersDAO implements UsersDAO {
+    /**
+     * Delegations are stored on the rows of both users, upserted when missing: for a user of another repository (LDAP),
+     * or one deleted meanwhile. Such a row has no password: it is not an account.
+     */
+    private static final Condition IS_ACCOUNT = HASHED_PASSWORD.isNotNull();
+
     private final PostgresExecutor postgresExecutor;
     private final Algorithm algorithm;
     private final Algorithm.HashingMode fallbackHashingMode;
@@ -88,7 +94,8 @@ public class PostgresUsersDAO implements UsersDAO {
 
     private Mono<DefaultUser> getUserByNameReactive(Username name) {
         return postgresExecutor.executeRow(dsl -> Mono.from(dsl.selectFrom(TABLE_NAME)
-                .where(USERNAME.eq(name.asString()))))
+                .where(USERNAME.eq(name.asString()))
+                .and(IS_ACCOUNT)))
             .map(record -> new DefaultUser(name, record.get(HASHED_PASSWORD),
                 Algorithm.of(record.get(ALGORITHM), fallbackHashingMode), algorithm));
     }
@@ -137,12 +144,12 @@ public class PostgresUsersDAO implements UsersDAO {
 
     @Override
     public Mono<Boolean> containsReactive(Username name) {
-        return postgresExecutor.executeExists(dsl -> dsl.selectOne().from(TABLE_NAME).where(USERNAME.eq(name.asString())));
+        return postgresExecutor.executeExists(dsl -> dsl.selectOne().from(TABLE_NAME).where(USERNAME.eq(name.asString())).and(IS_ACCOUNT));
     }
 
     @Override
     public int countUsers() {
-        return postgresExecutor.executeRow(dsl -> Mono.from(dsl.select(count()).from(TABLE_NAME)))
+        return postgresExecutor.executeRow(dsl -> Mono.from(dsl.select(count()).from(TABLE_NAME).where(IS_ACCOUNT)))
             .map(record -> record.get(0, Integer.class))
             .block();
     }
@@ -172,6 +179,7 @@ public class PostgresUsersDAO implements UsersDAO {
         return postgresExecutor.executeRowsPaginated((dslContext, lastRecord) -> dslContext.select(USERNAME)
                 .from(TABLE_NAME)
                 .where(condition)
+                .and(IS_ACCOUNT)
                 .and(lastRecord.map(record -> USERNAME.greaterThan(record.get(USERNAME))).orElseGet(DSL::noCondition))
                 .orderBy(USERNAME))
             .map(record -> Username.of(record.get(USERNAME)));
@@ -185,7 +193,11 @@ public class PostgresUsersDAO implements UsersDAO {
         postgresExecutor.executeRow(dslContext -> Mono.from(dslContext.insertInto(TABLE_NAME, USERNAME, HASHED_PASSWORD, ALGORITHM)
                 .values(user.getUserName().asString(), user.getHashedPassword(), user.getHashAlgorithm().asString())
                 .onConflictOnConstraint(USERNAME_PRIMARY_KEY)
-                .doNothing()
+                // A row without password only holds delegations (see IS_ACCOUNT): the account takes it over
+                .doUpdate()
+                .set(HASHED_PASSWORD, user.getHashedPassword())
+                .set(ALGORITHM, user.getHashAlgorithm().asString())
+                .where(DSL.field(TABLE.getName() + "." + HASHED_PASSWORD.getName()).isNull())
                 .returning(USERNAME)))
             .switchIfEmpty(Mono.error(new AlreadyExistInUsersRepositoryException("User with username " + username + " already exist!")))
             .block();
