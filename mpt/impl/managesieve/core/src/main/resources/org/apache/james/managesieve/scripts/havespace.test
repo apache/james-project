@@ -38,5 +38,15 @@ S: OK
 C: HAVESPACE "" 10
 S: NO "Missing argument: script name"
 
+# RFC 5804 section 4: number = 1*DIGIT, a signed size is rejected
+C: HAVESPACE "scriptname" -1
+S: NO "Invalid argument: script size"
+
+C: HAVESPACE "scriptname" -99999
+S: NO "Invalid argument: script size"
+
+C: HAVESPACE "scriptname" +10
+S: NO "Invalid argument: script size"
+
 C: HAVESPACE "scriptname" 51
 S: NO \(QUOTA/MAXSIZE\) "Quota exceeded"

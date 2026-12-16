@@ -31,6 +31,7 @@ import org.apache.james.managesieve.api.SessionTerminatedException;
 import org.apache.james.managesieve.api.commands.CoreCommands;
 import org.apache.james.managesieve.util.ParserUtils;
 
+import com.google.common.base.CharMatcher;
 import com.google.common.base.Strings;
 import com.google.common.collect.Iterables;
 
@@ -133,6 +134,10 @@ public class ArgumentParser {
             }
             if (arguments.size() < 2) {
                 return no("Missing argument: script size");
+            }
+            // RFC 5804 section 4: number = 1*DIGIT, signs are not allowed
+            if (!CharMatcher.inRange('0', '9').matchesAllOf(arguments.get(1))) {
+                return no("Invalid argument: script size");
             }
             try {
                 long size = Long.parseLong(arguments.get(1));

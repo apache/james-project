@@ -165,6 +165,11 @@ public class ListCommandParser extends AbstractUidCommandParser {
     @Override
     protected ImapMessage decode(ImapRequestLineReader request, Tag tag, boolean useUids, ImapSession session) throws DecodingException {
         EnumSet<ListSelectOption> listOptions = parseSelectOptions(request);
+        if (listOptions.contains(ListSelectOption.RECURSIVEMATCH)
+            && EnumSet.of(ListSelectOption.RECURSIVEMATCH, ListSelectOption.REMOTE).containsAll(listOptions)) {
+            // RFC 5258 section 3: RECURSIVEMATCH MUST NOT occur as the only selection option (or only with REMOTE)
+            throw new DecodingException(HumanReadableText.ILLEGAL_ARGUMENTS, "RECURSIVEMATCH requires another selection option than REMOTE");
+        }
         String referenceName = request.mailbox();
         boolean isPatternList = request.nextWordChar() == '(';
         List<String> mailboxPatterns;
