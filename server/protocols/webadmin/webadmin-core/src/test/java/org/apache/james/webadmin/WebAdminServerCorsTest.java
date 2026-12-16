@@ -114,6 +114,23 @@ class WebAdminServerCorsTest {
     }
 
     @Test
+    void preflightShouldAllowTheConcurrencyAcknowledgementHeader() {
+        start(configuration().corsEnabled().urlCORSOrigin(ORIGIN).build());
+
+        Response preflight = given()
+            .header("Origin", ORIGIN)
+            .header("Access-Control-Request-Method", "POST")
+            .header("Access-Control-Request-Headers", "i-know-what-i-m-doing")
+        .when()
+            .options(PATH);
+
+        assertThat(preflight.getStatusCode()).isEqualTo(200);
+        assertThat(preflight.getHeaders().getValues("Access-Control-Allow-Headers"))
+            .isNotEmpty()
+            .allMatch(value -> value.toLowerCase().contains("i-know-what-i-m-doing"));
+    }
+
+    @Test
     void preflightShouldNotRequireAuthentication() {
         start(configuration().corsEnabled().urlCORSOrigin(ORIGIN).build(), new PasswordFilter("secret"));
 
