@@ -25,8 +25,10 @@ import spark.Service;
 
 public class CORSRoute implements Routes {
     // Fixed lists: echoing the request would grant any method or header, eg X-HTTP-Method-Override
+    // Allowed headers must cover every request header a WebAdmin route reads, eg I-KNOW-WHAT-I-M-DOING
+    // required by the mailbox SolveInconsistencies task.
     public static final String ALLOWED_METHODS = "GET, POST, PUT, PATCH, DELETE";
-    public static final String ALLOWED_HEADERS = "Content-Type, Accept, Authorization, Password";
+    public static final String ALLOWED_HEADERS = "Content-Type, Accept, Authorization, Password, I-KNOW-WHAT-I-M-DOING";
 
     @Override
     public String getBasePath() {
