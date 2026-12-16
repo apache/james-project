@@ -76,4 +76,9 @@ public abstract class SmtpStarttlsCommandTest {
     void shouldNotRejectContentStartsWithStartTls() throws Exception {
         scriptedTest.run("data_starts_with_starttls");
     }
+
+    @Test
+    void rsetWithAnArgumentShouldBeRejectedWithASyntaxErrorInParameters() throws Exception {
+        scriptedTest.run("rset_with_argument");
+    }
 }

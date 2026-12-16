@@ -68,6 +68,16 @@
                 <matcher match="SentByMailet"/>
             </matcher>
 
+            <!-- Mail submitted by an SMTP client: forwards, bounces and JMAP mail are excluded -->
+            <matcher name="smtp-submission" match="org.apache.james.mailetcontainer.impl.matchers.Or">
+                <matcher match="SMTPAuthSuccessful"/>
+                <matcher match="SMTPIsAuthNetwork"/>
+            </matcher>
+
+            <!-- RFC 6409 section 8.3: add the Message-ID (and a missing Date) a submitting client left out -->
+            <mailet match="smtp-submission" class="SanitizeMimeMessageId">
+                <onMailetException>ignore</onMailetException>
+            </mailet>
             <mailet match="All" class="RemoveMimeHeader">
                 <name>bcc</name>
                 <onMailetException>ignore</onMailetException>

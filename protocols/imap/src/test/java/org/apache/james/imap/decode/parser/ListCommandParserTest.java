@@ -105,6 +105,13 @@ class ListCommandParserTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"(RECURSIVEMATCH) \"\" \"*\"\r\n", "(RECURSIVEMATCH REMOTE) \"\" \"*\"\r\n", "(REMOTE RECURSIVEMATCH) \"\" \"*\"\r\n"})
+    void decodeShouldRejectRecursiveMatchWithoutAnotherSelectionOption(String input) {
+        assertThatThrownBy(() -> decode(input))
+            .isInstanceOf(DecodingException.class);
+    }
+
+    @ParameterizedTest
     @Timeout(value = 5, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     @ValueSource(strings = {"\"\" (\t)\r\n", "\"\" (INBOX\tSent)\r\n", "\"\" (x\t)\r\n", "\"\" (\"INBOX\"\t)\r\n"})
     void decodeShouldRejectATabInAPatternList(String input) {
