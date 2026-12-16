@@ -120,7 +120,7 @@
     },
     {
       "id": "public-api-compatibility",
-      "description": "mailet-api, mailbox-api and other *-api modules are used by third-party extensions. Flag removed or changed public signatures in these modules without a @Deprecated transition, and changed semantics of existing methods without documentation. Guice module bindings changes that alter which implementation an existing deployment gets must be called out.",
+      "description": "mailet-api, mailbox-api and other *-api modules are used by third-party extensions. Flag removed or changed public signatures in these modules without a @Deprecated transition, changed semantics of existing methods without documentation, and new or changed public API methods without Javadoc. Guice module bindings changes that alter which implementation an existing deployment gets must be called out.",
       "files": [
         "mailet/api/**",
         "**/*-api/src/main/**",
@@ -143,13 +143,25 @@
     },
     {
       "id": "asf-dependency-licensing",
-      "description": "New third-party dependencies must have an ASF Category A (or justified Category B) license; flag GPL, LGPL, AGPL, SSPL, BUSL, CC-BY-NC and other Category X licenses. Versions belong in the root pom.xml dependencyManagement, not hard-coded in module poms. Flag new files without the Apache license header where apache-rat would not exclude them, and copied third-party code without attribution in NOTICE/LICENSE.",
+      "description": "New third-party dependencies must have an ASF Category A (or justified Category B) license; flag GPL, LGPL, AGPL, SSPL, BUSL, CC-BY-NC and other Category X licenses. Versions belong in the root pom.xml dependencyManagement, not hard-coded in module poms. Flag copied third-party code without attribution in NOTICE/LICENSE.",
       "files": [
         "pom.xml",
         "**/pom.xml",
         "**/LICENSE*",
         "LICENSE*",
         "**/NOTICE*"
+      ],
+      "scope": [
+        "pr"
+      ]
+    },
+    {
+      "id": "asf-license-header",
+      "description": "Flag NEW Scala, XML and shell script files that lack the Apache license header. Ignore test fixtures under src/test/resources, and Java files, whose header is already enforced by checkstyle.",
+      "files": [
+        "**/*.scala",
+        "**/*.xml",
+        "**/*.sh"
       ],
       "scope": [
         "pr"

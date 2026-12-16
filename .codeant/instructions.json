@@ -13,7 +13,7 @@
     },
     {
       "id": "style-is-enforced-by-build",
-      "description": "Formatting and mechanical style are enforced by the build and must NOT be commented on: checkstyle.xml (fails the build at compile phase, also on tests) covers import order (java, javax, jakarta, org, com), unused/star imports, braces, whitespace, modifier order, naming patterns, the Apache license header of Java files, tabs and .prettyPeek() debug calls; .scalafix.conf covers Scala imports and syntax in the modules enabling scalafix (including JMAP RFC-8621); apache-rat enforces license headers on other files under mailet/ only. Line length, Javadoc completeness and indentation checks are intentionally disabled in checkstyle: do not ask for Javadoc on every public method nor flag long lines.",
+      "description": "Formatting and mechanical style are enforced by the build and must NOT be commented on: checkstyle.xml (fails the build at compile phase, also on tests) covers import order (java, javax, jakarta, org, com), unused/star imports, braces, whitespace, modifier order, naming patterns, the Apache license header of Java files, tabs and .prettyPeek() debug calls; .scalafix.conf covers Scala imports and syntax in the modules enabling scalafix (including JMAP RFC-8621); apache-rat enforces license headers on other files under mailet/ only. Line length, Javadoc completeness and indentation checks are intentionally disabled in checkstyle: do not flag long lines, nor ask for Javadoc on every public method of implementation code. Exception: public methods of API modules (mailet/api, **/*-api modules, **/api/src/main) MUST have Javadoc.",
       "files": [
         "**/*.java",
         "**/*.scala",
