@@ -1669,6 +1669,21 @@ class MailRepositoriesRoutesTest {
     }
 
     @Test
+    void reprocessingAllTaskShouldFailWhenZeroLimitParameter() throws Exception {
+        mailRepositoryStore.create(URL_MY_REPO);
+        with()
+            .param("action", "reprocess")
+            .param("limit", "0")
+            .patch(PATH_ESCAPED_MY_REPO + "/mails")
+        .then()
+            .statusCode(HttpStatus.BAD_REQUEST_400)
+            .contentType(ContentType.JSON)
+            .body("statusCode", is(400))
+            .body("type", is(ErrorResponder.ErrorType.INVALID_ARGUMENT.getType()))
+            .body("message", is("limit can not be equal to zero"));
+    }
+
+    @Test
     void reprocessingAllTaskShouldNotClearMailRepositoryWhenNotConsume() throws Exception {
         MailRepository mailRepository = mailRepositoryStore.create(URL_MY_REPO);
         String name1 = "name1";

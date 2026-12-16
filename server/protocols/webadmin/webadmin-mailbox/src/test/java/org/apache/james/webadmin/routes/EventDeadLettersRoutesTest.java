@@ -837,6 +837,20 @@ class EventDeadLettersRoutesTest {
                 .body("type", is(ErrorResponder.ErrorType.INVALID_ARGUMENT.getType()))
                 .body("message", is("Can not parse limit"));
         }
+
+        @Test
+        void postRedeliverAllEventsShouldFailWhenZeroLimitParameter() {
+            with()
+                .queryParam("action", EVENTS_ACTION)
+                .queryParam("limit", "0")
+            .post("/events/deadLetter")
+                .then()
+                .statusCode(HttpStatus.BAD_REQUEST_400)
+                .contentType(ContentType.JSON)
+                .body("statusCode", is(400))
+                .body("type", is(ErrorResponder.ErrorType.INVALID_ARGUMENT.getType()))
+                .body("message", is("limit can not be equal to zero"));
+        }
     }
 
     @Nested
@@ -1166,6 +1180,20 @@ class EventDeadLettersRoutesTest {
                 .body("statusCode", is(400))
                 .body("type", is(ErrorResponder.ErrorType.INVALID_ARGUMENT.getType()))
                 .body("message", is("Can not parse limit"));
+        }
+
+        @Test
+        void postRedeliverGroupEventsShouldFailWhenZeroLimitParameter() {
+            with()
+                .queryParam("action", EVENTS_ACTION)
+                .queryParam("limit", "0")
+            .post("/events/deadLetter/groups/" + SERIALIZED_GROUP_A)
+                .then()
+                .statusCode(HttpStatus.BAD_REQUEST_400)
+                .contentType(ContentType.JSON)
+                .body("statusCode", is(400))
+                .body("type", is(ErrorResponder.ErrorType.INVALID_ARGUMENT.getType()))
+                .body("message", is("limit can not be equal to zero"));
         }
     }
 
