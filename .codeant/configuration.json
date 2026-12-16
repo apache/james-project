@@ -1,27 +1,8 @@
 {
   "file_filters": {
     "config": {
-      "include_files": [],
-      "exclude_files": [
-        "*.eml",
-        "*.mail",
-        "*.msg",
-        "*.ics",
-        "*.png",
-        "*.jpg",
-        "*.gif",
-        "*.svg",
-        "*.ico",
-        "*.pdf",
-        "*.pem",
-        "*.p12",
-        "*.jks",
-        "*.crt",
-        "*src/test/resources/*.txt",
-        "*src/test/resources/*.html",
-        "src/site/resources/js/*",
-        "src/site/resources/model-eclipse-modeler/*"
-      ]
+      "include_files": "",
+      "exclude_files": "*.eml,*.mail,*.msg,*.ics,*.png,*.jpg,*.gif,*.svg,*.ico,*.pdf,*.pem,*.p12,*.jks,*.crt,*src/test/resources/*.txt,*src/test/resources/*.html,src/site/resources/js/*,src/site/resources/model-eclipse-modeler/*"
     }
   }
 }
