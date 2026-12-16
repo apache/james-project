@@ -372,7 +372,8 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
     /**
      * RFC 4978 section 3: the bytes following COMPRESS DEFLATE are compressed, the inflater is only installed once the
      * command is answered. Thus nothing is read until then: the connection is closed when data follows COMPRESS
-     * before its answer, in its segment (whether framed or not) or later.
+     * before its answer, in its segment (whether framed or not) or later. Unless COMPRESS is pipelined behind a running
+     * request: it is then answered NO, see {@link NettyImapSession#startCompression}.
      */
     private void checkNothingPipelinedAfterCompress(ChannelHandlerContext ctx, ByteBuf in, CompressRequest compress) {
         ImapSession session = ctx.channel().attr(IMAP_SESSION_ATTRIBUTE_KEY).get();
@@ -381,6 +382,11 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
             return;
         }
         if (in.isReadable() || !pending.isEmpty() || framerHoldsData(ctx)) {
+            if (ImapChannelUpstreamHandler.isExecutingRequest(ctx.channel())) {
+                // Pipelined behind a running request (eg LOGIN): the state it is decoded with depends on when that
+                // request changes it. Not held back, COMPRESS is answered NO and what follows runs uncompressed.
+                return;
+            }
             rejectDataPipelinedAfterCompress(in);
         }
         ctx.channel().attr(COMPRESS_IN_FLIGHT_ATTRIBUTE_KEY).set(true);

@@ -191,7 +191,7 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
     public static final int DEFAULT_MAX_PIPELINED_REQUESTS_BEFORE_CLOSING = 4096;
 
     static class ImapLinerarizer {
-        private final AtomicBoolean isExecutingRequest = new AtomicBoolean(false);
+        final AtomicBoolean isExecutingRequest = new AtomicBoolean(false);
         private final ConcurrentLinkedQueue<Object> throttled = new ConcurrentLinkedQueue<>();
         private final AtomicInteger throttledCount = new AtomicInteger(0);
         private final AtomicBoolean readSuspended = new AtomicBoolean(false);
@@ -237,6 +237,16 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
         if (linearizer.throttledCount.get() < maxPipelinedRequests) {
             resumeReading(ctx.channel());
         }
+    }
+
+    /**
+     * Whether a request of this connection is running: those decoded after it run once it is answered, the session
+     * state they are decoded with may change until then (eg LOGIN). Cleared only after its responses are written.
+     */
+    static boolean isExecutingRequest(Channel channel) {
+        return Optional.ofNullable(channel.attr(LINEARIZER_ATTRIBUTE_KEY).get())
+            .map(linearizer -> linearizer.isExecutingRequest.get())
+            .orElse(false);
     }
 
     /**
