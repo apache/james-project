@@ -38,7 +38,7 @@ import org.apache.james.events.Group;
 import org.apache.james.mailbox.events.MailboxEvents;
 import org.apache.james.mailbox.events.MailboxEvents.Expunged;
 import org.apache.james.mailbox.events.MailboxEvents.MailboxDeletion;
-import org.apache.james.mailbox.events.MailboxEvents.MessageDeletedEvent;
+import org.apache.james.mailbox.events.MailboxEvents.MessageUnreferencedEvent;
 import org.apache.james.mailbox.model.MailboxACL;
 import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.MailboxPath;
@@ -162,7 +162,7 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
                     .then(deleteAttachmentIfEnabled(msgId, attachmentDAO))
                     .then(threadDAO.deleteSome(owner, msgId))
                     .then(postgresMessageDAO.deleteByMessageId(msgId))
-                    .then(releaseDeferredBlobs(mailboxId, owner, tuple.getT2(), flags, tuple.getT1(), mailboxPath))));
+                    .then(dispatchMessageUnreferencedEvent(mailboxId, owner, tuple.getT2(), flags, tuple.getT1(), mailboxPath))));
     }
 
     private Mono<Void> handleMessageDeletion(PostgresMessageDAO postgresMessageDAO,
@@ -182,7 +182,7 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
                     .then(deleteAttachmentIfEnabled(messageId, attachmentDAO))
                     .then(threadDAO.deleteSome(owner, messageId))
                     .then(postgresMessageDAO.deleteByMessageId(messageId))
-                    .then(releaseDeferredBlobs(mailboxId, owner, mailboxACL, flags, messageRepresentation, mailboxPath))));
+                    .then(dispatchMessageUnreferencedEvent(mailboxId, owner, mailboxACL, flags, messageRepresentation, mailboxPath))));
     }
 
     /**
@@ -211,17 +211,17 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
     }
 
     /**
-     * Sent once the message is deleted, when the content deletion listeners delete the body blob: no mailbox references the
-     * message any more (the message_mailbox foreign key forbids deleting a referenced message), and nothing can read it to copy
-     * it. A failure here leaves the blob, never a message without content.
+     * Sent after the message metadata is deleted (the message_mailbox foreign key forbids deleting a referenced message), so
+     * no mailbox can reference the message again. Only in ASYNCHRONOUS mode, where the body blob is still stored. A failure
+     * here leaves the blob, never a message without content.
      */
-    private Mono<Void> releaseDeferredBlobs(MailboxId mailboxId, Username owner, MailboxACL mailboxACL, Flags flags, MessageRepresentation message, MailboxPath mailboxPath) {
+    private Mono<Void> dispatchMessageUnreferencedEvent(MailboxId mailboxId, Username owner, MailboxACL mailboxACL, Flags flags, MessageRepresentation message, MailboxPath mailboxPath) {
         if (blobDeletionMode != MailboxBlobDeletionMode.ASYNCHRONOUS) {
             return Mono.empty();
         }
         return headerContent(message)
             .flatMap(headerContent -> Mono.from(contentDeletionEventBus.dispatch(
-                new MessageDeletedEvent(Event.EventId.random(), messageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, message, headerContent, mailboxPath)),
+                new MessageUnreferencedEvent(Event.EventId.random(), messageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, message, headerContent, mailboxPath)),
                 ImmutableSet.of())));
     }
 

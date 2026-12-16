@@ -55,7 +55,7 @@ import org.apache.james.mailbox.cassandra.ids.CassandraMessageId;
 import org.apache.james.mailbox.cassandra.mail.CassandraMessageDAOV3;
 import org.apache.james.mailbox.cassandra.mail.MailboxAggregateModule;
 import org.apache.james.mailbox.events.MailboxEvents.MessageContentDeletionEvent;
-import org.apache.james.mailbox.events.MailboxEvents.MessageDeletedEvent;
+import org.apache.james.mailbox.events.MailboxEvents.MessageUnreferencedEvent;
 import org.apache.james.mailbox.model.FetchGroup;
 import org.apache.james.mailbox.model.Mailbox;
 import org.apache.james.mailbox.model.MailboxId;
@@ -192,7 +192,7 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
         Queue<Pair<Boolean, Boolean>> deletedAndStoredWhenHandled = new ConcurrentLinkedQueue<>();
         contentDeletionEventBus.register(new ContentDeletionListener(event -> messageDAO(cassandraCluster).retrieveMessage(messageId, MessageMapper.FetchType.METADATA)
             .hasElement()
-            .doOnNext(stored -> deletedAndStoredWhenHandled.add(Pair.of(event instanceof MessageDeletedEvent, stored)))
+            .doOnNext(stored -> deletedAndStoredWhenHandled.add(Pair.of(event instanceof MessageUnreferencedEvent, stored)))
             .then()));
         return deletedAndStoredWhenHandled;
     }
@@ -231,7 +231,7 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
 
         @Override
         public boolean isHandling(Event event) {
-            return event instanceof MessageContentDeletionEvent || event instanceof MessageDeletedEvent;
+            return event instanceof MessageContentDeletionEvent || event instanceof MessageUnreferencedEvent;
         }
 
         @Override

@@ -590,10 +590,12 @@ public interface MailboxEvents {
     }
 
     /**
-     * Sent once the mailbox deleted a message it left the header and body blobs of: no mailbox references the message
-     * any more.
+     * No mailbox references the message any more, and its metadata is deleted: nothing can read or copy it again. Its header
+     * and body blobs are still stored: the mailbox sends this event only when it does not delete them itself.
+     *
+     * @param contentDeletion the {@link MessageContentDeletionEvent} of the mailbox that held the last reference
      */
-    record MessageDeletedEvent(EventId eventId, MessageContentDeletionEvent deletion) implements Event {
+    record MessageUnreferencedEvent(EventId eventId, MessageContentDeletionEvent contentDeletion) implements Event {
         @Override
         public EventId getEventId() {
             return eventId;
@@ -601,7 +603,7 @@ public interface MailboxEvents {
 
         @Override
         public Username getUsername() {
-            return deletion.username();
+            return contentDeletion.username();
         }
 
         @Override

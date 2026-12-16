@@ -50,6 +50,7 @@ public class MetadataDAO {
     private final PreparedStatement removeAllStatement;
     private final PreparedStatement readStatement;
     private final PreparedStatement readMessageIdStatement;
+    private final PreparedStatement readOneMessageIdStatement;
     private final MessageId.Factory messageIdFactory;
     private final MetadataSerializer metadataSerializer;
 
@@ -61,6 +62,7 @@ public class MetadataDAO {
         this.removeAllStatement = prepareRemoveAll(session);
         this.readStatement = prepareRead(session, PAYLOAD);
         this.readMessageIdStatement = prepareRead(session, MESSAGE_ID);
+        this.readOneMessageIdStatement = prepareReadOne(session);
         this.messageIdFactory = messageIdFactory;
         this.metadataSerializer = metadataSerializer;
     }
@@ -70,6 +72,15 @@ public class MetadataDAO {
             .columns(fieldName)
             .whereColumn(BUCKET_NAME).isEqualTo(bindMarker(BUCKET_NAME))
             .whereColumn(OWNER).isEqualTo(bindMarker(OWNER))
+            .build());
+    }
+
+    private PreparedStatement prepareReadOne(CqlSession session) {
+        return session.prepare(selectFrom(TABLE)
+            .column(MESSAGE_ID)
+            .whereColumn(BUCKET_NAME).isEqualTo(bindMarker(BUCKET_NAME))
+            .whereColumn(OWNER).isEqualTo(bindMarker(OWNER))
+            .whereColumn(MESSAGE_ID).isEqualTo(bindMarker(MESSAGE_ID))
             .build());
     }
 
@@ -125,6 +136,13 @@ public class MetadataDAO {
                 .setString(OWNER, username.asString()))
             .map(row -> row.getString(MESSAGE_ID))
             .map(messageIdFactory::fromString);
+    }
+
+    Mono<Boolean> isStored(BucketName bucketName, Username username, MessageId messageId) {
+        return cassandraAsyncExecutor.executeReturnExists(readOneMessageIdStatement.bind()
+            .setString(BUCKET_NAME, bucketName.asString())
+            .setString(OWNER, username.asString())
+            .setString(MESSAGE_ID, messageId.serialize()));
     }
 
     Mono<Void> deleteMessage(BucketName bucketName, Username username, MessageId messageId) {

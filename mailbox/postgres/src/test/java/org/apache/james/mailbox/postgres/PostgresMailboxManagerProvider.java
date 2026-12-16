@@ -21,12 +21,15 @@ package org.apache.james.mailbox.postgres;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Optional;
 
 import org.apache.james.backends.postgres.PostgresExtension;
 import org.apache.james.blob.api.BlobId;
+import org.apache.james.blob.api.BlobStore;
 import org.apache.james.blob.api.BucketName;
 import org.apache.james.blob.api.PlainBlobId;
 import org.apache.james.blob.memory.MemoryBlobStoreDAO;
+import org.apache.james.events.EventBus;
 import org.apache.james.events.EventBusTestFixture;
 import org.apache.james.events.InVMEventBus;
 import org.apache.james.events.MemoryEventDeadLetters;
@@ -36,6 +39,7 @@ import org.apache.james.mailbox.Authorizator;
 import org.apache.james.mailbox.StringBackedAttachmentIdFactory;
 import org.apache.james.mailbox.acl.MailboxACLResolver;
 import org.apache.james.mailbox.acl.UnionMailboxACLResolver;
+import org.apache.james.mailbox.store.MailboxBlobDeletionMode;
 import org.apache.james.mailbox.store.PreDeletionHooks;
 import org.apache.james.mailbox.store.SessionProviderImpl;
 import org.apache.james.mailbox.store.StoreMailboxAnnotationManager;
@@ -62,6 +66,24 @@ public class PostgresMailboxManagerProvider {
         DeDuplicationBlobStore blobStore = new DeDuplicationBlobStore(new MemoryBlobStoreDAO(), BucketName.DEFAULT, BLOB_ID_FACTORY);
         PostgresMailboxSessionMapperFactory mapperFactory = provideMailboxSessionMapperFactory(postgresExtension, BLOB_ID_FACTORY, blobStore);
 
+        return provideMailboxManager(mapperFactory, preDeletionHooks, Optional.empty(), MailboxBlobDeletionMode.SYNCHRONOUS);
+    }
+
+    public static PostgresMailboxManager provideMailboxManager(PostgresExtension postgresExtension, BlobStore blobStore,
+                                                               EventBus contentDeletionEventBus, MailboxBlobDeletionMode blobDeletionMode) {
+        PostgresMailboxSessionMapperFactory mapperFactory = new PostgresMailboxSessionMapperFactory(
+            postgresExtension.getExecutorFactory(),
+            Clock.systemUTC(),
+            blobStore,
+            BLOB_ID_FACTORY,
+            postgresExtension.getPostgresConfiguration(),
+            new AttachmentIdAssignationStrategy.Default(new StringBackedAttachmentIdFactory()));
+
+        return provideMailboxManager(mapperFactory, PreDeletionHooks.NO_PRE_DELETION_HOOK, Optional.of(contentDeletionEventBus), blobDeletionMode);
+    }
+
+    private static PostgresMailboxManager provideMailboxManager(PostgresMailboxSessionMapperFactory mapperFactory, PreDeletionHooks preDeletionHooks,
+                                                                Optional<EventBus> contentDeletionEventBus, MailboxBlobDeletionMode blobDeletionMode) {
         MailboxACLResolver aclResolver = new UnionMailboxACLResolver();
         MessageParserImpl messageParser = new MessageParserImpl();
 
@@ -76,7 +98,7 @@ public class PostgresMailboxManagerProvider {
         QuotaComponents quotaComponents = QuotaComponents.disabled(sessionProvider, mapperFactory);
         MessageSearchIndex index = new SimpleMessageSearchIndex(mapperFactory, mapperFactory, new DefaultTextExtractor(), new UnsupportAttachmentContentLoader());
 
-        eventBus.register(mapperFactory.deleteMessageListener(eventBus));
+        eventBus.register(mapperFactory.deleteMessageListener(contentDeletionEventBus.orElse(eventBus), blobDeletionMode));
 
         return new PostgresMailboxManager(mapperFactory, sessionProvider,
             messageParser, new PostgresMessageId.Factory(),
