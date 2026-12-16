@@ -23,7 +23,7 @@ Reference: https://github.com/redis/lettuce/wiki/Redis-URI-and-connection-detail
 Reference: https://github.com/redis/lettuce/wiki/ReadFrom-Settings
 
 | redis.topologyRefreshPeriod
-| Only for the cluster topology. How often James reloads the cluster topology to follow a failover. Defaults to 30 seconds. Units: ms, s, m (seconds when no unit is given). Keep the `timeout` of `redisURL` below it, read the "Redis cluster failover" section.
+| Only for the cluster topology. How often James reloads the cluster topology to follow a failover. Defaults to 30 seconds. Units: ms, s, m (seconds when no unit is given). Keep the `timeout` of `redisURL` below it. See the "Redis cluster failover" section.
 
 | redis.sentinelPassword
 | Redis sentinel password. If not specified, the redis driver will not set password for sentinel.
@@ -40,13 +40,16 @@ Reference: https://github.com/redis/lettuce/wiki/ReadFrom-Settings
 
 == Redis cluster failover
 
-When a cluster master crashes, James notices at once and reloads the topology. When a master hangs (frozen process,
-network black hole) its connections stay open, so James only learns about the promoted replica at the next periodic
-topology reload. Commands sent to the hung master wait for the command timeout.
+When a cluster master crashes, its connections drop and James reloads the topology after a few failed reconnections.
+These reloads are limited to one every 30 seconds, so the periodic reload can come first. When a master hangs (frozen
+process, network black hole) its connections stay open, so James only learns about the promoted replica at the next
+periodic topology reload. Commands sent to the hung master wait for the command timeout.
 
-The command timeout is the `timeout` query parameter of `redisURL`, 60 seconds by default. It also bounds each topology
-reload, which waits for every node, the hung one included. After the cluster promoted a replica, writes to the lost
-slots recover within about `redis.topologyRefreshPeriod` + `timeout`. While a reload still waits on the hung node, the next periodic reload is skipped.
+The command timeout is the `timeout` query parameter of `redisURL`, 60 seconds by default. A topology reload connects
+to every node, the hung one included, and waits for all of them: up to the `timeout` for a frozen process, which still
+accepts connections, and up to the `timeout` plus the socket connect timeout (10 seconds by default) for a network
+black hole. While a reload still waits, the next periodic reload is skipped. For a frozen master, writes to its slots
+recover within about `redis.topologyRefreshPeriod` + `timeout` after the cluster promoted its replica.
 
 To survive a hung master within seconds, set a short timeout on every URI and a period longer than it, for example:
 ....
@@ -54,7 +57,8 @@ redisURL=redis://redis1:6379?timeout=2s,redis://redis2:6379?timeout=2s,redis://r
 redis.topology=cluster
 redis.topologyRefreshPeriod=4s
 ....
-A short timeout also fails slow commands. Each reload opens one connection to every cluster node and runs `CLUSTER NODES` and `INFO` there, so a short period costs a few commands per node and per James instance each period.
+A short timeout also fails slow commands. Each reload opens one connection to every cluster node and runs
+`CLUSTER NODES` and `INFO` there, so a short period costs a few commands per node and per James instance each period.
 
 == Enabling Multithreading in Redis
 
