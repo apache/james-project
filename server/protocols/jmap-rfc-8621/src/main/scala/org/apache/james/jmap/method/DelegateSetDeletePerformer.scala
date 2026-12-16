@@ -46,7 +46,7 @@ object DelegateSetDeletePerformer {
     def asSetError: SetError = exception match {
       case e: UnresolvedReferenceException =>
         LOGGER.info("Delegate/set destroy failed: {}", e.getMessage)
-        SetError.invalidArguments(SetErrorDescription(e.getMessage))
+        e.asSetError
       case e: IllegalArgumentException =>
         LOGGER.info("Illegal arguments while deleting a delegation", exception)
         SetError.invalidArguments(SetErrorDescription(s"${unparsedDelegateId.id} is not a DelegationId: ${e.getMessage}"))
@@ -73,11 +73,9 @@ object DelegateSetDeletePerformer {
 
 class DelegateSetDeletePerformer @Inject()(delegationStore: DelegationStore, delegatedSendAs: DelegatedSendAs) {
   def delete(request: DelegateSetRequest, mailboxSession: MailboxSession, processingContext: ProcessingContext): SMono[DelegateDeletionResults] =
-    SFlux.fromIterable(SetTargetResolver.destroys(request.destroy.getOrElse(Seq()), DelegateSetDeletePerformer.targetKeys, processingContext))
-      .flatMap(target => target.resolution.fold(SMono.error[DelegateDeletionResult], _ => delete(target.errorKey, mailboxSession.getUser))
-        .onErrorRecover(e => DelegateDeletionFailure(target.errorKey, e)),
-        maxConcurrency = ReactorUtils.DEFAULT_CONCURRENCY)
-      .collectSeq()
+    SetTargetResolver.destroyEach(request.destroy.getOrElse(Seq()), DelegateSetDeletePerformer.targetKeys, processingContext,
+        maxConcurrency = ReactorUtils.DEFAULT_CONCURRENCY)(
+        delete(_, mailboxSession.getUser), (id, e) => DelegateDeletionFailure(id, e))
       .map(DelegateDeletionResults)
 
   private def delete(unparsedId: UnparsedDelegateId, baseUser: Username): SMono[DelegateDeletionResult] =

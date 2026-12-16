@@ -29,7 +29,7 @@ import org.apache.james.jmap.method.SetTargetResolver.UnresolvedReferenceExcepti
 import org.apache.james.jmap.routes.ProcessingContext
 import org.apache.james.mailbox.MailboxSession
 import org.slf4j.LoggerFactory
-import reactor.core.scala.publisher.{SFlux, SMono}
+import reactor.core.scala.publisher.SMono
 
 object PushSubscriptionSetDeletePerformer {
   private val LOGGER = LoggerFactory.getLogger(classOf[PushSubscriptionSetDeletePerformer])
@@ -39,7 +39,7 @@ object PushSubscriptionSetDeletePerformer {
     def asPushSubscriptionSetError: SetError = exception match {
       case e: UnresolvedReferenceException =>
         LOGGER.info("PushSubscription/set destroy failed: {}", e.getMessage)
-        SetError.invalidArguments(SetErrorDescription(e.getMessage))
+        e.asSetError
       case e: IllegalArgumentException =>
         LOGGER.info("Illegal argument in PushSubscription/set delete", e)
         SetError.invalidArguments(SetErrorDescription(s"${PushSubscriptionId.id} is not a PushSubscriptionId: ${e.getMessage}"))
@@ -67,11 +67,8 @@ object PushSubscriptionSetDeletePerformer {
 class PushSubscriptionSetDeletePerformer @Inject()(pushSubscriptionRepository: PushSubscriptionRepository) {
   def deletePushSubscriptions(pushSubscriptionSetRequest: PushSubscriptionSetRequest, mailboxSession: MailboxSession,
                               processingContext: ProcessingContext): SMono[PushSubscriptionDeletionResults] =
-    SFlux.fromIterable(SetTargetResolver.destroys(pushSubscriptionSetRequest.destroy.getOrElse(Seq()), PushSubscriptionTargets.keys, processingContext))
-      .flatMap(target => target.resolution.fold(SMono.error[PushSubscriptionDeletionResult], _ => delete(target.errorKey, mailboxSession))
-        .onErrorRecover(e => PushSubscriptionDeletionFailure(target.errorKey, e)),
-        maxConcurrency = 5)
-      .collectSeq()
+    SetTargetResolver.destroyEach(pushSubscriptionSetRequest.destroy.getOrElse(Seq()), PushSubscriptionTargets.keys, processingContext, maxConcurrency = 5)(
+        delete(_, mailboxSession), (id, e) => PushSubscriptionDeletionFailure(id, e))
       .map(PushSubscriptionDeletionResults)
 
   private def delete(unparsedId: UnparsedPushSubscriptionId, mailboxSession: MailboxSession): SMono[PushSubscriptionDeletionResult] =
