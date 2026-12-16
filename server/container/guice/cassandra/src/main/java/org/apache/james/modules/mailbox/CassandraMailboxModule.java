@@ -53,7 +53,6 @@ import org.apache.james.jmap.cassandra.change.CassandraMailboxChangeRepository;
 import org.apache.james.jmap.cassandra.change.CassandraStateFactory;
 import org.apache.james.jmap.cassandra.change.EmailChangeRepositoryDAO;
 import org.apache.james.jmap.cassandra.change.MailboxChangeRepositoryDAO;
-import org.apache.james.lifecycle.api.StartUpCheck;
 import org.apache.james.mailbox.AttachmentContentLoader;
 import org.apache.james.mailbox.AttachmentIdFactory;
 import org.apache.james.mailbox.AttachmentManager;
@@ -134,7 +133,6 @@ import org.apache.james.mailbox.store.mail.UidProvider;
 import org.apache.james.mailbox.store.mail.model.impl.MessageParser;
 import org.apache.james.mailbox.store.mail.model.impl.MessageParserImpl;
 import org.apache.james.mailbox.store.user.SubscriptionMapperFactory;
-import org.apache.james.modules.vault.DeferredBlobDeletionStartUpCheck;
 import org.apache.james.user.api.DeleteUserDataTaskStep;
 import org.apache.james.user.api.UsernameChangeTaskStep;
 import org.apache.james.utils.MailboxManagerDefinition;
@@ -266,9 +264,6 @@ public class CassandraMailboxModule extends AbstractModule {
         // Overridden by the deleted message vault, which then deletes the header and body blobs.
         OptionalBinder.newOptionalBinder(binder(), MailboxBlobDeletionMode.class)
             .setDefault().toInstance(MailboxBlobDeletionMode.SYNCHRONOUS);
-        Multibinder.newSetBinder(binder(), EventListener.ReactiveGroupEventListener.class, Names.named(DeleteMessageListener.CONTENT_DELETION));
-        Multibinder.newSetBinder(binder(), StartUpCheck.class)
-            .addBinding().to(DeferredBlobDeletionStartUpCheck.class);
 
         bind(MailboxManager.class).annotatedWith(Names.named(MAILBOXMANAGER_NAME)).to(MailboxManager.class);
 

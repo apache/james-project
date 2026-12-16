@@ -260,7 +260,7 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
             .bodyBlobId(message.getBodyId().asString())
             .headerBlobId(message.getHeaderId().asString())
             .mailboxPath(mailboxPath.asString())
-            .deferredBlobDeletion(unreferenced && blobDeletionMode.defersBlobDeletion())
+            .unreferenced(unreferenced)
             .build(),
             ImmutableSet.of()));
     }

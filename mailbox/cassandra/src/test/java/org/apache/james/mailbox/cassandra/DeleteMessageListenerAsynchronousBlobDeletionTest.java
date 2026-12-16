@@ -92,7 +92,7 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
 
         MessageContentDeletionEvent event = singleContentDeletionEvent();
         assertSoftly(softly -> {
-            softly.assertThat(event.deferredBlobDeletion()).isTrue();
+            softly.assertThat(event.unreferenced()).isTrue();
             softly.assertThat(storedBlobIds(cassandraCluster)).containsOnly(event.headerBlobId().get(), event.bodyBlobId());
             softly.assertThat(messageDAO(cassandraCluster).retrieveMessage((CassandraMessageId) appendResult.getId().getMessageId(), MessageMapper.FetchType.METADATA)
                 .blockOptional()).isEmpty();
@@ -107,19 +107,19 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
 
         MessageContentDeletionEvent event = singleContentDeletionEvent();
         assertSoftly(softly -> {
-            softly.assertThat(event.deferredBlobDeletion()).isTrue();
+            softly.assertThat(event.unreferenced()).isTrue();
             softly.assertThat(storedBlobIds(cassandraCluster)).containsOnly(event.headerBlobId().get(), event.bodyBlobId());
         });
     }
 
     @Test
-    void deleteReferencedMessageShouldNotDeferBlobDeletion() throws Exception {
+    void deleteReferencedMessageShouldNotMarkItUnreferenced() throws Exception {
         MessageManager.AppendResult appendResult = appendMessage();
         mailboxManager.copyMessages(MessageRange.all(), inboxManager.getId(), otherBoxManager.getId(), session);
 
         inboxManager.delete(ImmutableList.of(appendResult.getId().getUid()), session);
 
-        assertThat(singleContentDeletionEvent().deferredBlobDeletion()).isFalse();
+        assertThat(singleContentDeletionEvent().unreferenced()).isFalse();
     }
 
     private MessageManager.AppendResult appendMessage() throws Exception {

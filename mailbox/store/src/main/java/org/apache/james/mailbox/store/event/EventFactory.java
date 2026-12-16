@@ -562,7 +562,7 @@ public class EventFactory {
         private Optional<String> headerBlobId;
         private Optional<String> headerContent;
         private Optional<String> mailboxPath;
-        private boolean deferredBlobDeletion;
+        private boolean unreferenced;
 
         MessageContentDeletionFinalStage(Event.EventId eventId,
                                          Username username,
@@ -604,8 +604,8 @@ public class EventFactory {
             return this;
         }
 
-        public MessageContentDeletionFinalStage deferredBlobDeletion(boolean deferredBlobDeletion) {
-            this.deferredBlobDeletion = deferredBlobDeletion;
+        public MessageContentDeletionFinalStage unreferenced(boolean unreferenced) {
+            this.unreferenced = unreferenced;
             return this;
         }
 
@@ -634,7 +634,7 @@ public class EventFactory {
                 headerContent,
                 bodyBlobId,
                 mailboxPath,
-                deferredBlobDeletion);
+                unreferenced);
         }
     }
 

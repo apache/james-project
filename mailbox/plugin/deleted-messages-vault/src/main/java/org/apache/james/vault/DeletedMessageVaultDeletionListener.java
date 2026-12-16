@@ -45,6 +45,7 @@ import org.apache.james.mailbox.MessageIdManager;
 import org.apache.james.mailbox.SessionProvider;
 import org.apache.james.mailbox.events.MailboxEvents.MessageContentDeletionEvent;
 import org.apache.james.mailbox.model.MessageId;
+import org.apache.james.mailbox.store.MailboxBlobDeletionMode;
 import org.apache.james.mime4j.MimeIOException;
 import org.apache.james.mime4j.codec.DecodeMonitor;
 import org.apache.james.mime4j.dom.Message;
@@ -75,17 +76,19 @@ public class DeletedMessageVaultDeletionListener implements EventListener.Reacti
     private final Clock clock;
     private final MessageIdManager messageIdManager;
     private final SessionProvider sessionProvider;
+    private final MailboxBlobDeletionMode blobDeletionMode;
 
     @Inject
     public DeletedMessageVaultDeletionListener(BlobId.Factory blobIdFactory, DeletedMessageVault deletedMessageVault,
                                                BlobStore blobStore, Clock clock, MessageIdManager messageIdManager,
-                                               SessionProvider sessionProvider) {
+                                               SessionProvider sessionProvider, MailboxBlobDeletionMode blobDeletionMode) {
         this.blobIdFactory = blobIdFactory;
         this.deletedMessageVault = deletedMessageVault;
         this.blobStore = blobStore;
         this.clock = clock;
         this.messageIdManager = messageIdManager;
         this.sessionProvider = sessionProvider;
+        this.blobDeletionMode = blobDeletionMode;
     }
 
     @Override
@@ -99,12 +102,12 @@ public class DeletedMessageVaultDeletionListener implements EventListener.Reacti
     }
 
     /**
-     * Subclasses overriding this method must keep the deletion of deferred blobs.
+     * Subclasses overriding this method must keep the deletion of the blobs the mailbox leaves to this listener.
      */
     @Override
     public Publisher<Void> reactiveEvent(Event event) {
         if (event instanceof MessageContentDeletionEvent contentDeletionEvent) {
-            if (contentDeletionEvent.deferredBlobDeletion()) {
+            if (blobDeletionMode.defersBlobDeletion() && contentDeletionEvent.unreferenced()) {
                 return forMessage(contentDeletionEvent)
                     .onErrorResume(ObjectNotFoundException.class, e -> {
                         LOGGER.info("Blobs of message {} are already deleted, skipping its copy to the deleted message vault", contentDeletionEvent.messageId());
