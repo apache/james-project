@@ -269,12 +269,11 @@ public class PostgresUsersDAO implements UsersDAO {
     public Mono<Void> removeAllAuthorizedUsers(Username baseUser) {
         return getAuthorizedUsers(baseUser)
             .collect(ImmutableList.toImmutableList())
-            .flatMap(usernames -> inTransaction(dslContext -> inRowOrder(Stream.concat(
-                    usernames.stream()
-                        .map(username -> new RowUpdate(username, createQueryRemoveUserFromList(dslContext, DELEGATED_USERS, username, baseUser))),
-                    Stream.of(new RowUpdate(baseUser, dslContext.update(TABLE_NAME)
-                        .setNull(AUTHORIZED_USERS)
-                        .where(USERNAME.eq(baseUser.asString())))))
+            // Only the users read are removed: one added since, after this read, keeps both its entries
+            .flatMap(usernames -> inTransaction(dslContext -> inRowOrder(usernames.stream()
+                .flatMap(username -> Stream.of(
+                    new RowUpdate(username, createQueryRemoveUserFromList(dslContext, DELEGATED_USERS, username, baseUser)),
+                    new RowUpdate(baseUser, createQueryRemoveUserFromList(dslContext, AUTHORIZED_USERS, baseUser, username))))
                 .toArray(RowUpdate[]::new))));
     }
 

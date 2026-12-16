@@ -22,6 +22,8 @@ package org.apache.james.user.postgres;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.concurrent.CompletableFuture;
+
 import org.apache.james.backends.postgres.PostgresExtension;
 import org.apache.james.core.Username;
 import org.apache.james.user.api.DelegationStore;
@@ -147,6 +149,34 @@ public class PostgresDelegationStoreTest implements DelegationStoreContract {
             .containsOnly(BOB);
         assertThat(Flux.from(testee().authorizedUsers(BOB)).collectList().block())
             .containsOnly(ALICE);
+    }
+
+    @Test
+    void clearShouldNotBreakADelegationAddedConcurrently() throws Exception {
+        addUser(ALICE);
+        addUser(BOB);
+        addUser(CEDRIC);
+        Mono.from(testee().addAuthorizedUser(ALICE).forUser(BOB)).block();
+
+        // Once BOB's authorized users are read, his transaction waits while CEDRIC is authorized
+        executeSql("CREATE OR REPLACE FUNCTION slow_update() RETURNS trigger AS $$ BEGIN PERFORM pg_sleep(1); RETURN NEW; END $$ LANGUAGE plpgsql");
+        executeSql("CREATE TRIGGER slow_users_update BEFORE UPDATE ON users FOR EACH ROW WHEN (OLD.username = 'alice') EXECUTE FUNCTION slow_update()");
+        try {
+            CompletableFuture<Void> removeAll = Mono.from(testee().clear(BOB)).toFuture();
+            Thread.sleep(300);
+            Mono.from(testee().addAuthorizedUser(CEDRIC).forUser(BOB)).block();
+            removeAll.get();
+        } finally {
+            executeSql("DROP TRIGGER IF EXISTS slow_users_update ON users");
+            executeSql("DROP FUNCTION IF EXISTS slow_update()");
+        }
+
+        assertThat(Flux.from(testee().authorizedUsers(BOB)).collectList().block())
+            .containsOnly(CEDRIC);
+        assertThat(Flux.from(testee().delegatedUsers(CEDRIC)).collectList().block())
+            .containsOnly(BOB);
+        assertThat(Flux.from(testee().delegatedUsers(ALICE)).collectList().block())
+            .isEmpty();
     }
 
     private void slowDownUpdatesOfUsers() {
