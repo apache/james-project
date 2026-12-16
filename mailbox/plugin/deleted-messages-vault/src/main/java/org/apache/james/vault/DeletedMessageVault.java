@@ -21,16 +21,28 @@ package org.apache.james.vault;
 
 import java.io.InputStream;
 
+import org.apache.commons.io.IOUtils;
 import org.apache.james.core.Username;
 import org.apache.james.mailbox.model.MessageId;
 import org.apache.james.task.Task;
 import org.apache.james.vault.search.Query;
 import org.reactivestreams.Publisher;
 
+import reactor.core.publisher.Mono;
+
 public interface DeletedMessageVault {
     Publisher<Void> append(DeletedMessage deletedMessage, InputStream mimeMessage);
 
     Publisher<InputStream> loadMimeMessage(Username username, MessageId messageId);
+
+    default Publisher<Boolean> contains(Username username, MessageId messageId) {
+        return Mono.from(loadMimeMessage(username, messageId))
+            .map(mimeMessage -> {
+                IOUtils.closeQuietly(mimeMessage);
+                return true;
+            })
+            .defaultIfEmpty(false);
+    }
 
     Publisher<Void> delete(Username username, MessageId messageId);
 

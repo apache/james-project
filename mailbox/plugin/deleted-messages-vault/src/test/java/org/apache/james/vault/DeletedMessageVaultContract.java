@@ -189,6 +189,30 @@ public interface DeletedMessageVaultContract {
     }
 
     @Test
+    default void containsShouldReturnFalseWhenNone() {
+        assertThat(Mono.from(getVault().contains(USERNAME, MESSAGE_ID)).block())
+            .isFalse();
+    }
+
+    @Test
+    default void containsShouldReturnTrueWhenStored() {
+        Mono.from(getVault().append(DELETED_MESSAGE, new ByteArrayInputStream(CONTENT))).block();
+
+        assertThat(Mono.from(getVault().contains(USERNAME, MESSAGE_ID)).block())
+            .isTrue();
+    }
+
+    @Test
+    default void containsShouldReturnFalseWhenDeleted() {
+        Mono.from(getVault().append(DELETED_MESSAGE, new ByteArrayInputStream(CONTENT))).block();
+
+        Mono.from(getVault().delete(USERNAME, MESSAGE_ID)).block();
+
+        assertThat(Mono.from(getVault().contains(USERNAME, MESSAGE_ID)).block())
+            .isFalse();
+    }
+
+    @Test
     default void loadMimeMessageShouldReturnEmptyWhenDeleted() {
         Mono.from(getVault().append(DELETED_MESSAGE, new ByteArrayInputStream(CONTENT))).block();
 

@@ -109,7 +109,7 @@ class MessageContentDeletionSerializationTest {
         }
         """;
 
-    private static final MessageContentDeletionEvent EVENT_WITH_UNREFERENCED = new MessageContentDeletionEvent(
+    private static final MessageContentDeletionEvent EVENT_WITH_MESSAGE_DELETED = new MessageContentDeletionEvent(
         EVENT_ID,
         USERNAME,
         MAILBOX_ID,
@@ -125,7 +125,7 @@ class MessageContentDeletionSerializationTest {
         Optional.empty(),
         true);
 
-    private static final String JSON_WITH_UNREFERENCED = """
+    private static final String JSON_WITH_MESSAGE_DELETED = """
         {
             "MessageContentDeletionEvent": {
                 "eventId": "6e0dd59d-660e-4d9b-b22f-0354479f47b4",
@@ -147,7 +147,7 @@ class MessageContentDeletionSerializationTest {
                 "messageId": "42",
                 "bodyBlobId": "body-blob-id",
                 "headerContent": "Header: value",
-                "unreferenced": true
+                "messageDeleted": true
             }
         }
         """;
@@ -298,20 +298,20 @@ class MessageContentDeletionSerializationTest {
     }
 
     @Test
-    void messageContentDeletionEventWithUnreferencedShouldBeWellSerialized() {
-        assertThatJson(EVENT_SERIALIZER.toJson(EVENT_WITH_UNREFERENCED).json()).isEqualTo(JSON_WITH_UNREFERENCED);
+    void messageContentDeletionEventWithMessageDeletedShouldBeWellSerialized() {
+        assertThatJson(EVENT_SERIALIZER.toJson(EVENT_WITH_MESSAGE_DELETED).json()).isEqualTo(JSON_WITH_MESSAGE_DELETED);
     }
 
     @Test
-    void messageContentDeletionEventWithUnreferencedShouldBeWellDeserialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(JSON_WITH_UNREFERENCED).get()).isEqualTo(EVENT_WITH_UNREFERENCED);
+    void messageContentDeletionEventWithMessageDeletedShouldBeWellDeserialized() {
+        assertThat(EVENT_SERIALIZER.fromJson(JSON_WITH_MESSAGE_DELETED).get()).isEqualTo(EVENT_WITH_MESSAGE_DELETED);
     }
 
     @Test
-    void messageContentDeletionEventWithoutUnreferencedShouldBeReferenced() {
+    void messageContentDeletionEventWithoutMessageDeletedShouldNotBeDeleted() {
         MessageContentDeletionEvent event = (MessageContentDeletionEvent) EVENT_SERIALIZER.fromJson(JSON).get();
 
-        assertThat(event.unreferenced()).isFalse();
+        assertThat(event.messageDeleted()).isFalse();
     }
 
     @Test

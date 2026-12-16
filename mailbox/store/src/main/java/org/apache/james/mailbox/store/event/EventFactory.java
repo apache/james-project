@@ -562,7 +562,7 @@ public class EventFactory {
         private Optional<String> headerBlobId;
         private Optional<String> headerContent;
         private Optional<String> mailboxPath;
-        private boolean unreferenced;
+        private boolean messageDeleted;
 
         MessageContentDeletionFinalStage(Event.EventId eventId,
                                          Username username,
@@ -604,8 +604,8 @@ public class EventFactory {
             return this;
         }
 
-        public MessageContentDeletionFinalStage unreferenced(boolean unreferenced) {
-            this.unreferenced = unreferenced;
+        public MessageContentDeletionFinalStage messageDeleted(boolean messageDeleted) {
+            this.messageDeleted = messageDeleted;
             return this;
         }
 
@@ -634,7 +634,7 @@ public class EventFactory {
                 headerContent,
                 bodyBlobId,
                 mailboxPath,
-                unreferenced);
+                messageDeleted);
         }
     }
 
