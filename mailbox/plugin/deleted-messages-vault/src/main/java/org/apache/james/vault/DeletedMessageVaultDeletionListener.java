@@ -102,20 +102,25 @@ public class DeletedMessageVaultDeletionListener implements EventListener.Reacti
     }
 
     /**
-     * Subclasses overriding this method must keep the deletion of the blobs the mailbox leaves to this listener.
+     * With {@link MailboxBlobDeletionMode#ASYNCHRONOUS}, the mailbox sends a second event, flagged {@code messageDeleted}, once
+     * it deleted the message: this listener then deletes its header and body blobs. Subclasses overriding this method must
+     * keep that deletion.
      */
     @Override
     public Publisher<Void> reactiveEvent(Event event) {
         if (event instanceof MessageContentDeletionEvent contentDeletionEvent) {
-            if (blobDeletionMode.defersBlobDeletion() && contentDeletionEvent.unreferenced()) {
-                return forMessage(contentDeletionEvent)
-                    .onErrorResume(ObjectNotFoundException.class, e -> {
-                        LOGGER.info("Blobs of message {} are already deleted, skipping its copy to the deleted message vault", contentDeletionEvent.messageId());
-                        return Mono.empty();
-                    })
-                    .then(deleteDeferredBlobs(contentDeletionEvent));
+            if (!blobDeletionMode.defersBlobDeletion()) {
+                return forMessage(contentDeletionEvent);
             }
-            return forMessage(contentDeletionEvent);
+            Mono<Void> copy = forMessage(contentDeletionEvent)
+                .onErrorResume(ObjectNotFoundException.class, e -> {
+                    LOGGER.info("Blobs of message {} are already deleted, the event sent once it was deleted copied it to the deleted message vault", contentDeletionEvent.messageId());
+                    return Mono.empty();
+                });
+            if (contentDeletionEvent.messageDeleted()) {
+                return copy.then(deleteDeferredBlobs(contentDeletionEvent));
+            }
+            return copy;
         }
 
         return Mono.empty();
@@ -132,6 +137,7 @@ public class DeletedMessageVaultDeletionListener implements EventListener.Reacti
     public Mono<Void> forMessage(MessageContentDeletionEvent messageContentDeletionEvent) {
         return hasLostAccess(messageContentDeletionEvent)
             .filter(Boolean::booleanValue)
+            .filterWhen(any -> isNotInTheVaultYet(messageContentDeletionEvent))
             .flatMap(any -> fetchMessageHeaderBytes(messageContentDeletionEvent))
             .flatMap(bytes -> {
                 Optional<Message> mimeMessage = parseMessage(new ByteArrayInputStream(bytes), messageContentDeletionEvent.messageId());
@@ -153,6 +159,17 @@ public class DeletedMessageVaultDeletionListener implements EventListener.Reacti
                     .flatMap(bodyStream -> Mono.from(deletedMessageVault.append(deletedMessage, bodyStream)));
             })
             .then();
+    }
+
+    /**
+     * With {@link MailboxBlobDeletionMode#ASYNCHRONOUS}, both events of a deleted message ask for its copy.
+     */
+    private Mono<Boolean> isNotInTheVaultYet(MessageContentDeletionEvent messageContentDeletionEvent) {
+        if (!blobDeletionMode.defersBlobDeletion()) {
+            return Mono.just(true);
+        }
+        return Mono.from(deletedMessageVault.contains(messageContentDeletionEvent.getUsername(), messageContentDeletionEvent.messageId()))
+            .map(contained -> !contained);
     }
 
     private Mono<Boolean> hasLostAccess(MessageContentDeletionEvent messageContentDeletionEvent) {

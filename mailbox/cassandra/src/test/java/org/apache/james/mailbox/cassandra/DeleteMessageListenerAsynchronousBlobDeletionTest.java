@@ -24,8 +24,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.Mockito.mock;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 
+import org.apache.commons.lang3.tuple.Pair;
 import org.apache.james.backends.cassandra.CassandraCluster;
 import org.apache.james.backends.cassandra.CassandraClusterExtension;
 import org.apache.james.backends.cassandra.init.configuration.CassandraConfiguration;
@@ -35,8 +41,11 @@ import org.apache.james.blob.api.BlobStoreDAO;
 import org.apache.james.blob.api.PlainBlobId;
 import org.apache.james.blob.cassandra.BlobTables;
 import org.apache.james.core.Username;
+import org.apache.james.events.Event;
 import org.apache.james.events.EventBusTestFixture;
 import org.apache.james.events.EventCollector;
+import org.apache.james.events.EventListener;
+import org.apache.james.events.Group;
 import org.apache.james.events.InVMEventBus;
 import org.apache.james.events.MemoryEventDeadLetters;
 import org.apache.james.events.delivery.InVmEventDelivery;
@@ -46,18 +55,29 @@ import org.apache.james.mailbox.cassandra.ids.CassandraMessageId;
 import org.apache.james.mailbox.cassandra.mail.CassandraMessageDAOV3;
 import org.apache.james.mailbox.cassandra.mail.MailboxAggregateModule;
 import org.apache.james.mailbox.events.MailboxEvents.MessageContentDeletionEvent;
+import org.apache.james.mailbox.model.FetchGroup;
+import org.apache.james.mailbox.model.Mailbox;
 import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.MailboxPath;
+import org.apache.james.mailbox.model.MessageId;
 import org.apache.james.mailbox.model.MessageRange;
+import org.apache.james.mailbox.model.MessageResult;
 import org.apache.james.mailbox.store.MailboxBlobDeletionMode;
+import org.apache.james.mailbox.store.MailboxSessionMapperFactory;
 import org.apache.james.mailbox.store.mail.MessageMapper;
+import org.apache.james.mailbox.store.mail.model.MailboxMessage;
 import org.apache.james.metrics.tests.RecordingMetricFactory;
 import org.apache.james.util.ClassLoaderUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.reactivestreams.Publisher;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.Iterables;
+import com.google.common.collect.Iterators;
+
+import reactor.core.publisher.Mono;
 
 class DeleteMessageListenerAsynchronousBlobDeletionTest {
     @RegisterExtension
@@ -65,13 +85,14 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
 
     private CassandraMailboxManager mailboxManager;
     private EventCollector contentDeletionEvents;
+    private InVMEventBus contentDeletionEventBus;
     private MailboxSession session;
     private MessageManager inboxManager;
     private MessageManager otherBoxManager;
 
     @BeforeEach
     void setUp() throws Exception {
-        InVMEventBus contentDeletionEventBus = new InVMEventBus(new InVmEventDelivery(new RecordingMetricFactory()), EventBusTestFixture.RETRY_BACKOFF_CONFIGURATION, new MemoryEventDeadLetters());
+        contentDeletionEventBus = new InVMEventBus(new InVmEventDelivery(new RecordingMetricFactory()), EventBusTestFixture.RETRY_BACKOFF_CONFIGURATION, new MemoryEventDeadLetters());
         contentDeletionEvents = new EventCollector();
         contentDeletionEventBus.register(contentDeletionEvents);
         mailboxManager = CassandraMailboxManagerProvider.provideMailboxManager(cassandra.getCassandraCluster(), contentDeletionEventBus,
@@ -85,41 +106,63 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
     }
 
     @Test
-    void deleteUnreferencedMessageShouldLeaveHeaderAndBodyBlobsToTheContentDeletionListener(CassandraCluster cassandraCluster) throws Exception {
+    void deleteUnreferencedMessageShouldSendASecondEventOnceTheMessageIsDeleted(CassandraCluster cassandraCluster) throws Exception {
         MessageManager.AppendResult appendResult = appendMessage();
+        CassandraMessageId messageId = (CassandraMessageId) appendResult.getId().getMessageId();
+        Queue<Pair<Boolean, Boolean>> deletedAndStoredWhenHandled = recordContentDeletions(cassandraCluster, messageId);
 
         inboxManager.delete(ImmutableList.of(appendResult.getId().getUid()), session);
 
-        MessageContentDeletionEvent event = singleContentDeletionEvent();
+        MessageContentDeletionEvent event = lastContentDeletionEvent();
         assertSoftly(softly -> {
-            softly.assertThat(event.unreferenced()).isTrue();
+            softly.assertThat(deletedAndStoredWhenHandled).containsExactly(Pair.of(false, true), Pair.of(true, false));
             softly.assertThat(storedBlobIds(cassandraCluster)).containsOnly(event.headerBlobId().get(), event.bodyBlobId());
-            softly.assertThat(messageDAO(cassandraCluster).retrieveMessage((CassandraMessageId) appendResult.getId().getMessageId(), MessageMapper.FetchType.METADATA)
-                .blockOptional()).isEmpty();
         });
     }
 
     @Test
-    void deleteMailboxShouldLeaveHeaderAndBodyBlobsOfUnreferencedMessagesToTheContentDeletionListener(CassandraCluster cassandraCluster) throws Exception {
-        appendMessage();
+    void deleteMailboxShouldSendASecondEventOnceItsUnreferencedMessagesAreDeleted(CassandraCluster cassandraCluster) throws Exception {
+        MessageManager.AppendResult appendResult = appendMessage();
+        CassandraMessageId messageId = (CassandraMessageId) appendResult.getId().getMessageId();
+        Queue<Pair<Boolean, Boolean>> deletedAndStoredWhenHandled = recordContentDeletions(cassandraCluster, messageId);
 
         mailboxManager.deleteMailbox(inboxManager.getId(), session);
 
-        MessageContentDeletionEvent event = singleContentDeletionEvent();
+        MessageContentDeletionEvent event = lastContentDeletionEvent();
         assertSoftly(softly -> {
-            softly.assertThat(event.unreferenced()).isTrue();
+            softly.assertThat(deletedAndStoredWhenHandled).containsExactly(Pair.of(false, true), Pair.of(true, false));
             softly.assertThat(storedBlobIds(cassandraCluster)).containsOnly(event.headerBlobId().get(), event.bodyBlobId());
         });
     }
 
     @Test
-    void deleteReferencedMessageShouldNotMarkItUnreferenced() throws Exception {
+    void deleteReferencedMessageShouldNotSendTheSecondEvent() throws Exception {
         MessageManager.AppendResult appendResult = appendMessage();
         mailboxManager.copyMessages(MessageRange.all(), inboxManager.getId(), otherBoxManager.getId(), session);
 
         inboxManager.delete(ImmutableList.of(appendResult.getId().getUid()), session);
 
-        assertThat(singleContentDeletionEvent().unreferenced()).isFalse();
+        assertThat(contentDeletionEvents.getEvents())
+            .extracting(event -> ((MessageContentDeletionEvent) event).messageDeleted())
+            .containsExactly(false);
+    }
+
+    @Test
+    void copyMadeWhileTheContentDeletionEventIsDispatchedShouldKeepTheMessageAndItsBlobs(CassandraCluster cassandraCluster) throws Exception {
+        MessageManager.AppendResult appendResult = appendMessage();
+        copyWhileTheFirstContentDeletionEventIsHandled(appendResult.getId().getMessageId());
+
+        inboxManager.delete(ImmutableList.of(appendResult.getId().getUid()), session);
+
+        MessageContentDeletionEvent event = lastContentDeletionEvent();
+        String copyContent = fullContentInOtherBox();
+        assertSoftly(softly -> {
+            softly.assertThat(contentDeletionEvents.getEvents())
+                .extracting(contentDeletionEvent -> ((MessageContentDeletionEvent) contentDeletionEvent).messageDeleted())
+                .containsExactly(false);
+            softly.assertThat(storedBlobIds(cassandraCluster)).contains(event.headerBlobId().get(), event.bodyBlobId());
+            softly.assertThat(copyContent).isEqualTo(new String(emlContent(), StandardCharsets.UTF_8));
+        });
     }
 
     private MessageManager.AppendResult appendMessage() throws Exception {
@@ -127,9 +170,73 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
             .build(ClassLoaderUtils.getSystemResourceAsByteArray("eml/emailWithOnlyAttachment.eml")), session);
     }
 
-    private MessageContentDeletionEvent singleContentDeletionEvent() {
-        assertThat(contentDeletionEvents.getEvents()).hasSize(1);
-        return (MessageContentDeletionEvent) contentDeletionEvents.getEvents().iterator().next();
+    private byte[] emlContent() {
+        return ClassLoaderUtils.getSystemResourceAsByteArray("eml/emailWithOnlyAttachment.eml");
+    }
+
+    private MessageContentDeletionEvent lastContentDeletionEvent() {
+        return (MessageContentDeletionEvent) Iterables.getLast(contentDeletionEvents.getEvents());
+    }
+
+    private String fullContentInOtherBox() throws Exception {
+        MessageResult copy = Iterators.getOnlyElement(otherBoxManager.getMessages(MessageRange.all(), FetchGroup.FULL_CONTENT, session));
+        return new String(copy.getFullContent().getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Records, for each content deletion event of the message, whether it says the message is deleted, and whether the
+     * message is still stored when the event gets handled.
+     */
+    private Queue<Pair<Boolean, Boolean>> recordContentDeletions(CassandraCluster cassandraCluster, CassandraMessageId messageId) {
+        Queue<Pair<Boolean, Boolean>> deletedAndStoredWhenHandled = new ConcurrentLinkedQueue<>();
+        contentDeletionEventBus.register(new ContentDeletionListener(event -> messageDAO(cassandraCluster).retrieveMessage(messageId, MessageMapper.FetchType.METADATA)
+            .hasElement()
+            .doOnNext(stored -> deletedAndStoredWhenHandled.add(Pair.of(event.messageDeleted(), stored)))
+            .then()));
+        return deletedAndStoredWhenHandled;
+    }
+
+    /**
+     * Copies the message into the other mailbox while the first content deletion event is handled: like a copy that read
+     * the message before its expunge, and lands after the first reference check.
+     */
+    private void copyWhileTheFirstContentDeletionEventIsHandled(MessageId messageId) throws Exception {
+        MailboxSessionMapperFactory mapperFactory = mailboxManager.getMapperFactory();
+        Mailbox otherMailbox = mapperFactory.getMailboxMapper(session).findMailboxById(otherBoxManager.getId()).block();
+        MailboxMessage copy = Iterables.getOnlyElement(mapperFactory.getMessageIdMapper(session)
+            .find(ImmutableList.of(messageId), MessageMapper.FetchType.FULL))
+            .copy(otherMailbox);
+        copy.setUid(mapperFactory.getUidProvider(session).nextUid(otherMailbox));
+        copy.setModSeq(mapperFactory.getModSeqProvider(session).nextModSeq(otherMailbox));
+        AtomicBoolean copied = new AtomicBoolean(false);
+
+        contentDeletionEventBus.register(new ContentDeletionListener(event -> {
+            if (copied.getAndSet(true)) {
+                return Mono.empty();
+            }
+            return mapperFactory.getMessageIdMapper(session).copyInMailboxReactive(copy, otherMailbox);
+        }));
+    }
+
+    private static class ContentDeletionListenerGroup extends Group {
+
+    }
+
+    private record ContentDeletionListener(Function<MessageContentDeletionEvent, Mono<Void>> onEvent) implements EventListener.ReactiveGroupEventListener {
+        @Override
+        public Group getDefaultGroup() {
+            return new ContentDeletionListenerGroup();
+        }
+
+        @Override
+        public boolean isHandling(Event event) {
+            return event instanceof MessageContentDeletionEvent;
+        }
+
+        @Override
+        public Publisher<Void> reactiveEvent(Event event) {
+            return onEvent.apply((MessageContentDeletionEvent) event);
+        }
     }
 
     private List<String> storedBlobIds(CassandraCluster cassandraCluster) {

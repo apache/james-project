@@ -28,8 +28,9 @@ public enum MailboxBlobDeletionMode {
      */
     SYNCHRONOUS,
     /**
-     * The mailbox leaves them. The listener of the content deletion event bus that reads them (the deleted message
-     * vault) deletes them once done, for the MessageContentDeletionEvent flagged {@code unreferenced}.
+     * The mailbox leaves them. Once it deleted the message, it sends a second MessageContentDeletionEvent flagged
+     * {@code messageDeleted}: the listener of the content deletion event bus that reads them (the deleted message vault)
+     * copies the message if needed, then deletes them.
      */
     ASYNCHRONOUS;
 
