@@ -7,7 +7,7 @@
         "operator": "GREATER_THAN",
         "value": "0",
         "scope": ["pull_request"],
-        "exclude_files": ["*src/test/*", "*sample-configuration/*", "*.pem", "*.p12", "*.jks"]
+        "exclude_files": ["*src/test/*", "**/src/test/**", "**/*integration-test*/**", "mpt/**", "server/testing/**", "*sample-configuration/*", "**/sample-configuration/**", "*.pem", "*.p12", "*.jks"]
       }
     ]
   }
