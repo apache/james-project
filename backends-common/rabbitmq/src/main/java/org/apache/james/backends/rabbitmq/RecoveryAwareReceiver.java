@@ -53,13 +53,14 @@ public class RecoveryAwareReceiver extends Receiver {
     @Override
     public Flux<AcknowledgableDelivery> consumeManualAck(String queue, ConsumeOptions options) {
         AtomicReference<Channel> channel = new AtomicReference<>();
-        return super.consumeManualAck(queue, recordingChannel(options, channel))
+        return super.consumeManualAck(queue, withChannelRecorder(options, channel))
             .doFinally(signal -> Optional.ofNullable(channel.get())
                 .filter(consumerChannel -> !consumerChannel.isOpen())
                 .ifPresent(this::abort));
     }
 
-    private ConsumeOptions recordingChannel(ConsumeOptions options, AtomicReference<Channel> channel) {
+    private ConsumeOptions withChannelRecorder(ConsumeOptions options, AtomicReference<Channel> channel) {
+        // ConsumeOptions has no copy method: this list follows its fields
         return new ConsumeOptions()
             .qos(options.getQos())
             .consumerTag(options.getConsumerTag())
