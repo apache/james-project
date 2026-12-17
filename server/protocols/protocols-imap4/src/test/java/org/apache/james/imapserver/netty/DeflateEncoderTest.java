@@ -29,12 +29,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Random;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.DataFormatException;
-import java.util.zip.Deflater;
 import java.util.zip.Inflater;
 
 import org.apache.james.imap.message.Literal;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -44,68 +44,180 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.stream.ChunkedWriteHandler;
 
 class DeflateEncoderTest {
-    static class TrackingDeflater extends Deflater {
-        final AtomicBoolean ended = new AtomicBoolean(false);
+    private static final byte[] FETCH = "* 1 FETCH (UID 42 FLAGS (\\Seen) ENVELOPE (\"Thu, 17 Dec 2026 10:00:00 +0100\" \"Weekly meeting notes\"))\r\n"
+        .getBytes(StandardCharsets.US_ASCII);
 
-        TrackingDeflater() {
-            super(5, true);
-        }
+    private DeflaterPool pool;
+    private Inflater inflater;
 
-        @Override
-        public void end() {
-            ended.set(true);
-            super.end();
-        }
+    @BeforeEach
+    void setUp() {
+        // Embedded channels run on the test thread: they share the compressors of that thread, as the connections
+        // of an event loop do
+        pool = new DeflaterPool(5, 2);
+        inflater = new Inflater(true);
+    }
+
+    @AfterEach
+    void tearDown() {
+        inflater.end();
     }
 
     @Test
     void eachWriteShouldBeDecodableOnItsOwn() throws Exception {
-        EmbeddedChannel channel = new EmbeddedChannel(new DeflateEncoder(5));
-        Inflater inflater = new Inflater(true);
+        EmbeddedChannel channel = new EmbeddedChannel(new DeflateEncoder(pool));
 
-        assertThat(writeAndInflate(channel, inflater, "* 1 FETCH (FLAGS (\\Seen))\r\n".getBytes(StandardCharsets.US_ASCII)))
+        assertThat(inflate(inflater, writeAndRead(channel, "* 1 FETCH (FLAGS (\\Seen))\r\n".getBytes(StandardCharsets.US_ASCII))))
             .isEqualTo("* 1 FETCH (FLAGS (\\Seen))\r\n");
-        assertThat(writeAndInflate(channel, inflater, "A1 OK FETCH completed.\r\n".getBytes(StandardCharsets.US_ASCII)))
+        assertThat(inflate(inflater, writeAndRead(channel, "A1 OK FETCH completed.\r\n".getBytes(StandardCharsets.US_ASCII))))
             .isEqualTo("A1 OK FETCH completed.\r\n");
 
-        inflater.end();
         channel.finishAndReleaseAll();
     }
 
     @Test
     void incompressibleWritesLargerThanTheOutputEstimateShouldBeEncodedEntirely() throws Exception {
-        EmbeddedChannel channel = new EmbeddedChannel(new DeflateEncoder(5));
-        Inflater inflater = new Inflater(true);
+        EmbeddedChannel channel = new EmbeddedChannel(new DeflateEncoder(pool));
         byte[] random = new byte[1024 * 1024];
         new Random(42).nextBytes(random);
 
-        assertThat(writeAndInflate(channel, inflater, random))
+        assertThat(inflate(inflater, writeAndRead(channel, random)))
             .isEqualTo(new String(random, StandardCharsets.ISO_8859_1));
 
-        inflater.end();
         channel.finishAndReleaseAll();
     }
 
     @Test
-    void closingTheConnectionShouldReleaseTheDeflater() {
-        TrackingDeflater deflater = new TrackingDeflater();
-        EmbeddedChannel channel = new EmbeddedChannel(new DeflateEncoder(deflater));
-        channel.writeOutbound(Unpooled.copiedBuffer("* OK\r\n", StandardCharsets.US_ASCII));
+    void compressorShouldBeGivenBackAtFlushOutsideOfAResponse() {
+        DeflateEncoder encoder = new DeflateEncoder(pool);
+        EmbeddedChannel channel = new EmbeddedChannel(encoder);
+
+        writeAndRead(channel, FETCH);
+
+        assertThat(encoder.holdsCompressor()).isFalse();
+        assertThat(pool.idleCount()).isEqualTo(1);
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void compressorShouldBeKeptAcrossTheFlushesOfAResponse() {
+        DeflateEncoder encoder = new DeflateEncoder(pool);
+        EmbeddedChannel channel = new EmbeddedChannel(encoder);
+        DeflateEncoder.startResponse(channel);
+
+        writeAndRead(channel, FETCH);
+        writeAndRead(channel, FETCH);
+
+        assertThat(encoder.holdsCompressor()).isTrue();
+        assertThat(pool.idleCount()).isZero();
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void endingTheResponseShouldGiveTheCompressorBack() {
+        DeflateEncoder encoder = new DeflateEncoder(pool);
+        EmbeddedChannel channel = new EmbeddedChannel(encoder);
+        DeflateEncoder.startResponse(channel);
+        writeAndRead(channel, FETCH);
+
+        DeflateEncoder.endResponse(channel);
+
+        assertThat(encoder.holdsCompressor()).isFalse();
+        assertThat(pool.idleCount()).isEqualTo(1);
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void closingTheConnectionDuringAResponseShouldGiveTheCompressorBack() {
+        EmbeddedChannel channel = new EmbeddedChannel(new DeflateEncoder(pool));
+        DeflateEncoder.startResponse(channel);
+        writeAndRead(channel, FETCH);
 
         channel.finishAndReleaseAll();
 
-        assertThat(deflater.ended).isTrue();
+        assertThat(pool.idleCount()).isEqualTo(1);
+    }
+
+    @Test
+    void poolShouldKeepABoundedNumberOfIdleCompressors() {
+        EmbeddedChannel channel1 = new EmbeddedChannel(new DeflateEncoder(pool));
+        EmbeddedChannel channel2 = new EmbeddedChannel(new DeflateEncoder(pool));
+        EmbeddedChannel channel3 = new EmbeddedChannel(new DeflateEncoder(pool));
+        for (EmbeddedChannel channel : new EmbeddedChannel[] {channel1, channel2, channel3}) {
+            DeflateEncoder.startResponse(channel);
+            writeAndRead(channel, FETCH);
+        }
+
+        for (EmbeddedChannel channel : new EmbeddedChannel[] {channel1, channel2, channel3}) {
+            DeflateEncoder.endResponse(channel);
+        }
+
+        assertThat(pool.idleCount()).isEqualTo(2);
+        channel1.finishAndReleaseAll();
+        channel2.finishAndReleaseAll();
+        channel3.finishAndReleaseAll();
+    }
+
+    @Test
+    void interleavedResponsesOfConnectionsSharingAThreadShouldBeDecodable() throws Exception {
+        EmbeddedChannel alice = new EmbeddedChannel(new DeflateEncoder(pool));
+        EmbeddedChannel bob = new EmbeddedChannel(new DeflateEncoder(pool));
+        Inflater bobInflater = new Inflater(true);
+        DeflateEncoder.startResponse(alice);
+        DeflateEncoder.startResponse(bob);
+
+        for (int i = 0; i < 20; i++) {
+            String toAlice = "* " + i + " FETCH (UID " + i + " BODY[] {5}\r\nalice)\r\n";
+            String toBob = "* " + i + " FETCH (UID " + i + " BODY[] {3}\r\nbob)\r\n";
+            assertThat(inflate(inflater, writeAndRead(alice, toAlice.getBytes(StandardCharsets.US_ASCII)))).isEqualTo(toAlice);
+            assertThat(inflate(bobInflater, writeAndRead(bob, toBob.getBytes(StandardCharsets.US_ASCII)))).isEqualTo(toBob);
+            if (i % 5 == 4) {
+                // Responses ending at different times: the compressors given back are leased by the other connection
+                DeflateEncoder.endResponse(i % 2 == 0 ? alice : bob);
+                DeflateEncoder.startResponse(i % 2 == 0 ? alice : bob);
+            }
+        }
+
+        bobInflater.end();
+        alice.finishAndReleaseAll();
+        bob.finishAndReleaseAll();
+    }
+
+    @Test
+    void writesOfAResponseShouldBeCompressedAgainstEachOther() {
+        EmbeddedChannel channel = new EmbeddedChannel(new DeflateEncoder(pool));
+        DeflateEncoder.startResponse(channel);
+
+        byte[] first = writeAndRead(channel, FETCH);
+        byte[] second = writeAndRead(channel, FETCH);
+
+        assertThat(second.length).isLessThan(first.length / 2);
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void responsesShouldNotReferenceThePreviousOnes() throws Exception {
+        EmbeddedChannel channel = new EmbeddedChannel(new DeflateEncoder(pool));
+        DeflateEncoder.startResponse(channel);
+        byte[] first = writeAndRead(channel, FETCH);
+        DeflateEncoder.endResponse(channel);
+
+        DeflateEncoder.startResponse(channel);
+        byte[] second = writeAndRead(channel, FETCH);
+
+        assertThat(second).isEqualTo(first);
+        assertThat(inflate(inflater, first)).isEqualTo(inflate(inflater, second));
+        channel.finishAndReleaseAll();
     }
 
     @Test
     void fileBackedLiteralsShouldGoThroughTheCompressor(@TempDir Path tempDir) throws Exception {
         // Zero-copy would bypass the compressor: the client would get the file in clear in the compressed stream
-        EmbeddedChannel channel = new EmbeddedChannel(new DeflateEncoder(5), new ChunkedWriteHandler());
+        EmbeddedChannel channel = new EmbeddedChannel(new DeflateEncoder(pool), new ChunkedWriteHandler());
         ChannelImapResponseWriter writer = new ChannelImapResponseWriter(channel, true);
         byte[] content = new byte[64 * 1024];
         new Random(42).nextBytes(content);
         Path file = Files.write(tempDir.resolve("literal"), content);
-        Inflater inflater = new Inflater(true);
 
         writer.write(new Literal() {
             @Override
@@ -120,19 +232,18 @@ class DeflateEncoderTest {
         });
         channel.runPendingTasks();
 
-        assertThat(inflate(channel, inflater))
+        assertThat(inflate(inflater, readCompressed(channel)))
             .isEqualTo(new String(content, StandardCharsets.ISO_8859_1));
 
-        inflater.end();
         channel.finishAndReleaseAll();
     }
 
-    private String writeAndInflate(EmbeddedChannel channel, Inflater inflater, byte[] data) throws DataFormatException {
+    private byte[] writeAndRead(EmbeddedChannel channel, byte[] data) {
         channel.writeOutbound(Unpooled.wrappedBuffer(data));
-        return inflate(channel, inflater);
+        return readCompressed(channel);
     }
 
-    private String inflate(EmbeddedChannel channel, Inflater inflater) throws DataFormatException {
+    private byte[] readCompressed(EmbeddedChannel channel) {
         ByteArrayOutputStream compressed = new ByteArrayOutputStream();
         Object message;
         while ((message = channel.readOutbound()) != null) {
@@ -143,8 +254,11 @@ class DeflateEncoderTest {
             compressed.write(bytes, 0, bytes.length);
             out.release();
         }
+        return compressed.toByteArray();
+    }
 
-        inflater.setInput(compressed.toByteArray());
+    private String inflate(Inflater inflater, byte[] compressed) throws DataFormatException {
+        inflater.setInput(compressed);
         ByteArrayOutputStream inflated = new ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
         int read;

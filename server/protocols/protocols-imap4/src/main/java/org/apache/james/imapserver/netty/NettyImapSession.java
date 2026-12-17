@@ -301,7 +301,7 @@ public class NettyImapSession implements ImapSession, NettyConstants {
         executeSafely(() -> {
             runnable.run();
             ZlibDecoder decoder = new JdkZlibDecoder(ZlibWrapper.NONE);
-            DeflateEncoder encoder = new DeflateEncoder(5);
+            DeflateEncoder encoder = new DeflateEncoder(DeflaterPool.DEFAULT);
 
             // Check if we have the SslHandler in the pipeline already
             // if so we need to move the compress encoder and decoder
@@ -326,6 +326,8 @@ public class NettyImapSession implements ImapSession, NettyConstants {
         handler.pushLineHandler(new ImapLineHandlerAdapter(this, lineHandler));
         // The request in flight now waits for client input (IDLE DONE, AUTHENTICATE continuation...): read it
         ImapChannelUpstreamHandler.resumeReading(channel);
+        // Nothing more to compress until the client answers: do not hold a compressor meanwhile (eg for a whole IDLE)
+        DeflateEncoder.endResponse(channel);
     }
 
     @Override
