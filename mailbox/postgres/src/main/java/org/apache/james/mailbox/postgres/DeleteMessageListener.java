@@ -20,6 +20,7 @@
 package org.apache.james.mailbox.postgres;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
@@ -52,15 +53,21 @@ import org.apache.james.mailbox.store.event.EventFactory;
 import org.apache.james.util.FunctionalUtils;
 import org.apache.james.util.ReactorUtils;
 import org.reactivestreams.Publisher;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.google.common.collect.ImmutableSet;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.util.retry.Retry;
 
 public class DeleteMessageListener implements EventListener.ReactiveGroupEventListener {
     public static class DeleteMessageListenerGroup extends Group {
     }
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(DeleteMessageListener.class);
+    private static final Retry UNREFERENCED_EVENT_DISPATCH_RETRY = Retry.backoff(3, Duration.ofMillis(100)).maxBackoff(Duration.ofSeconds(1));
 
     public static final int LOW_CONCURRENCY = 4;
     public static final String CONTENT_DELETION = "contentDeletion";
@@ -215,17 +222,24 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
 
     /**
      * Sent after the message metadata is deleted (the message_mailbox foreign key forbids deleting a referenced message), so
-     * no mailbox can reference the message again. Only in ASYNCHRONOUS mode, where the body blob is still stored. A failure
-     * here leaves the blob, never a message without content.
+     * no mailbox can reference the message again. Only in ASYNCHRONOUS mode, where the body blob is still stored.
+     *
+     * A retry of the mailbox event cannot send it again, as the message can not be read any more: the send is retried here.
+     * When it still fails, the blob is left, never a message without content, and its id is logged for a manual cleanup.
      */
     private Mono<Void> dispatchMessageUnreferencedEvent(MailboxId mailboxId, Username owner, MailboxACL mailboxACL, Flags flags, MessageRepresentation message, MailboxPath mailboxPath) {
         if (blobDeletionMode != MailboxBlobDeletionMode.ASYNCHRONOUS) {
             return Mono.empty();
         }
         return headerContent(message)
-            .flatMap(headerContent -> Mono.from(contentDeletionEventBus.dispatch(
-                messageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, message, headerContent, mailboxPath, false),
-                ImmutableSet.of())));
+            .map(headerContent -> messageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, message, headerContent, mailboxPath, false))
+            .flatMap(event -> Mono.defer(() -> Mono.from(contentDeletionEventBus.dispatch(event, ImmutableSet.of())))
+                .retryWhen(UNREFERENCED_EVENT_DISPATCH_RETRY))
+            .onErrorResume(e -> {
+                LOGGER.error("Could not send the content deletion event of unreferenced message {} of {}: its body blob {} is left in the blob store",
+                    message.getMessageId().serialize(), owner.asString(), message.getBodyBlobId().asString(), e);
+                return Mono.empty();
+            });
     }
 
     private Mono<String> headerContent(MessageRepresentation message) {

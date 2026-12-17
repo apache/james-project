@@ -22,7 +22,11 @@ package org.apache.james.mailbox.cassandra;
 import static com.datastax.oss.driver.api.querybuilder.QueryBuilder.selectFrom;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
+import static org.mockito.ArgumentMatchers.anySet;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -92,7 +96,7 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        contentDeletionEventBus = new InVMEventBus(new InVmEventDelivery(new RecordingMetricFactory()), EventBusTestFixture.RETRY_BACKOFF_CONFIGURATION, new MemoryEventDeadLetters());
+        contentDeletionEventBus = spy(new InVMEventBus(new InVmEventDelivery(new RecordingMetricFactory()), EventBusTestFixture.RETRY_BACKOFF_CONFIGURATION, new MemoryEventDeadLetters()));
         contentDeletionEvents = new EventCollector();
         contentDeletionEventBus.register(contentDeletionEvents);
         mailboxManager = CassandraMailboxManagerProvider.provideMailboxManager(cassandra.getCassandraCluster(), contentDeletionEventBus,
@@ -133,6 +137,21 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
             softly.assertThat(deletedAndStoredWhenHandled).containsExactly(Pair.of(false, true), Pair.of(true, false));
             softly.assertThat(storedBlobIds(cassandraCluster)).containsOnly(event.headerBlobId().get(), event.bodyBlobId());
         });
+    }
+
+    @Test
+    void deleteUnreferencedMessageShouldSendTheSecondEventWhenItsFirstDispatchFails() throws Exception {
+        doReturn(Mono.error(new RuntimeException("dispatch failed")))
+            .doCallRealMethod()
+            .when(contentDeletionEventBus)
+            .dispatch(argThat(event -> event instanceof MessageContentDeletionEvent contentDeletionEvent && !contentDeletionEvent.hasAdditionalReferences()), anySet());
+        MessageManager.AppendResult appendResult = appendMessage();
+
+        inboxManager.delete(ImmutableList.of(appendResult.getId().getUid()), session);
+
+        assertThat(contentDeletionEvents.getEvents())
+            .extracting(event -> ((MessageContentDeletionEvent) event).hasAdditionalReferences())
+            .containsExactly(true, false);
     }
 
     @Test
