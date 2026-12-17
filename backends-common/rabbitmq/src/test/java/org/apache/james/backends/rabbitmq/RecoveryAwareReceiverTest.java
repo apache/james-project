@@ -31,6 +31,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.AfterEach;
@@ -43,6 +44,7 @@ import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Connection;
+import com.rabbitmq.client.impl.recovery.AutorecoveringChannel;
 
 import reactor.core.Disposable;
 import reactor.core.publisher.Mono;
@@ -52,6 +54,8 @@ import reactor.rabbitmq.Receiver;
 class RecoveryAwareReceiverTest {
     private static final String RESTARTED_QUEUE = "restarted-queue";
     private static final String RECOVERED_QUEUE = "recovered-queue";
+    private static final String ENDED_QUEUE = "ended-queue";
+    private static final String ENDED_CONSUMER_TAG = "ended-consumer";
     private static final int PREFETCH = 10;
     private static final int MESSAGE_COUNT = 30;
     private static final Duration NETWORK_RECOVERY_INTERVAL = Duration.ofSeconds(2);
@@ -117,6 +121,7 @@ class RecoveryAwareReceiverTest {
         try (Channel channel = connectionPool.getResilientConnection().block().createChannel()) {
             channel.queueDeclare(RESTARTED_QUEUE, DURABLE, !EXCLUSIVE, !AUTO_DELETE, ImmutableMap.of());
             channel.queueDeclare(RECOVERED_QUEUE, DURABLE, !EXCLUSIVE, !AUTO_DELETE, ImmutableMap.of());
+            channel.queueDeclare(ENDED_QUEUE, DURABLE, !EXCLUSIVE, !AUTO_DELETE, ImmutableMap.of());
         }
         restartedConsumer.start();
         recoveredConsumer.start();
@@ -153,6 +158,27 @@ class RecoveryAwareReceiverTest {
             await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
                 assertThat(recoveredConsumer.received).hasSize(MESSAGE_COUNT));
         }
+    }
+
+    /**
+     * The cancellation fails as when it reaches a recovered channel before the recovery of its consumer: the channel
+     * left open would get the consumer back from the recovery.
+     */
+    @Test
+    void disposedConsumersShouldLeaveNoOpenChannelWhenTheirCancellationFails() throws Exception {
+        AtomicReference<Channel> consumerChannel = new AtomicReference<>();
+        Receiver receiver = new RecoveryAwareReceiver(connectionPool.getResilientConnection());
+        Disposable subscription = receiver.consumeManualAck(ENDED_QUEUE, new ConsumeOptions()
+                .consumerTag(ENDED_CONSUMER_TAG)
+                .channelCallback(consumerChannel::set))
+            .subscribe();
+        await().atMost(Duration.ofSeconds(10)).until(() -> consumerChannel.get() != null && consumerChannel.get().consumerCount(ENDED_QUEUE) == 1);
+        ((AutorecoveringChannel) consumerChannel.get()).getDelegate().basicCancel(ENDED_CONSUMER_TAG);
+
+        subscription.dispose();
+        receiver.close();
+
+        assertThat(consumerChannel.get().isOpen()).isFalse();
     }
 
     /**

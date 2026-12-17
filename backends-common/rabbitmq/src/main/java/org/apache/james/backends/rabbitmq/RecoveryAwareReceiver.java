@@ -39,9 +39,10 @@ import reactor.rabbitmq.ReceiverOptions;
 /**
  * A {@link Receiver} whose consumers, once disposed, do not come back with the automatic recovery of their connection.
  *
- * {@link Receiver} cancels a disposed consumer only when its channel is open. A consumer disposed while its connection
- * is recovering stays recorded for the recovery, which brings it back with no subscriber: it then holds a prefetch of
- * messages that are never acknowledged. Aborting its closed channel removes it from the recovery.
+ * {@link Receiver} leaves a consumer recorded for the automatic recovery of its connection when it cannot cancel it: its
+ * channel is closed while the connection recovers, or the recovered channel does not know the consumer yet. The recovery
+ * then brings it back with no subscriber, and it holds a prefetch of messages that are never acknowledged. Each consumer
+ * has its own channel: aborting it once the consumer ends removes the consumer from the recovery.
  */
 public class RecoveryAwareReceiver extends Receiver {
     private static final Logger LOGGER = LoggerFactory.getLogger(RecoveryAwareReceiver.class);
@@ -54,9 +55,7 @@ public class RecoveryAwareReceiver extends Receiver {
     public Flux<AcknowledgableDelivery> consumeManualAck(String queue, ConsumeOptions options) {
         AtomicReference<Channel> channel = new AtomicReference<>();
         return super.consumeManualAck(queue, withChannelRecorder(options, channel))
-            .doFinally(signal -> Optional.ofNullable(channel.get())
-                .filter(consumerChannel -> !consumerChannel.isOpen())
-                .ifPresent(this::abort));
+            .doFinally(signal -> Optional.ofNullable(channel.get()).ifPresent(this::abort));
     }
 
     private ConsumeOptions withChannelRecorder(ConsumeOptions options, AtomicReference<Channel> channel) {
