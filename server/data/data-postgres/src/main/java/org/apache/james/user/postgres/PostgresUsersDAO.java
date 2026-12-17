@@ -193,10 +193,13 @@ public class PostgresUsersDAO implements UsersDAO {
         postgresExecutor.executeRow(dslContext -> Mono.from(dslContext.insertInto(TABLE_NAME, USERNAME, HASHED_PASSWORD, ALGORITHM)
                 .values(user.getUserName().asString(), user.getHashedPassword(), user.getHashAlgorithm().asString())
                 .onConflictOnConstraint(USERNAME_PRIMARY_KEY)
-                // A row without password only holds delegations (see IS_ACCOUNT): the account takes it over
+                // A row without password only holds delegations (see IS_ACCOUNT): the account takes it over. Its
+                // authorized users are dropped, as removeUser does: a new account must not grant access to anybody.
+                // Its delegated users are kept: the delegators rows are the source of truth of these grants.
                 .doUpdate()
                 .set(HASHED_PASSWORD, user.getHashedPassword())
                 .set(ALGORITHM, user.getHashAlgorithm().asString())
+                .set(AUTHORIZED_USERS, (String[]) null)
                 .where(DSL.field(TABLE.getName() + "." + HASHED_PASSWORD.getName()).isNull())
                 .returning(USERNAME)))
             .switchIfEmpty(Mono.error(new AlreadyExistInUsersRepositoryException("User with username " + username + " already exist!")))

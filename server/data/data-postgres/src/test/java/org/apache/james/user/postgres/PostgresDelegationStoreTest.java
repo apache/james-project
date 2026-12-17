@@ -156,6 +156,19 @@ public class PostgresDelegationStoreTest implements DelegationStoreContract {
     }
 
     @Test
+    void addUserShouldNotInheritAuthorizedUsersOfARowHoldingOnlyDelegations() throws Exception {
+        // ALICE was deleted once found to exist: her row is upserted to hold BOB's access to her account
+        postgresDelegationStore = new PostgresDelegationStore(postgresUsersDAO, any -> Mono.just(true));
+        addUser(BOB);
+        Mono.from(testee().addAuthorizedUser(BOB).forUser(ALICE)).block();
+
+        addUser(ALICE);
+
+        assertThat(Flux.from(testee().authorizedUsers(ALICE)).collectList().block())
+            .isEmpty();
+    }
+
+    @Test
     void crossedDelegationsShouldNotDeadlock() {
         addUser(ALICE);
         addUser(BOB);
