@@ -1,0 +1,9 @@
+From: Notifications <no_reply@example.com>
+To: bob@domain.tld
+Date: Wed, 16 Dec 2026 10:00:00 +0000
+MIME-Version: 1.0
+Subject: Single inline text part
+Content-Type: text/plain; charset=UTF-8
+Content-Disposition: inline
+
+Text body
