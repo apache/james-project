@@ -168,6 +168,23 @@ public class PostgresDelegationStoreTest implements DelegationStoreContract {
 
         assertThat(Flux.from(testee().authorizedUsers(ALICE)).collectList().block())
             .isEmpty();
+        assertThat(Flux.from(testee().delegatedUsers(BOB)).collectList().block())
+            .isEmpty();
+    }
+
+    @Test
+    void addUserShouldNotDropDelegationsOfAnExistingAccount() throws Exception {
+        addUser(BOB);
+        addUser(ALICE);
+        Mono.from(testee().addAuthorizedUser(BOB).forUser(ALICE)).block();
+
+        assertThatThrownBy(() -> addUser(ALICE))
+            .isInstanceOf(Exception.class);
+
+        assertThat(Flux.from(testee().authorizedUsers(ALICE)).collectList().block())
+            .containsOnly(BOB);
+        assertThat(Flux.from(testee().delegatedUsers(BOB)).collectList().block())
+            .containsOnly(ALICE);
     }
 
     @Test

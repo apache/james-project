@@ -56,6 +56,7 @@ import org.jooq.Record;
 import org.jooq.RowCountQuery;
 import org.jooq.UpdateConditionStep;
 import org.jooq.impl.DSL;
+import org.reactivestreams.Publisher;
 
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
@@ -193,20 +194,39 @@ public class PostgresUsersDAO implements UsersDAO {
         DefaultUser user = new DefaultUser(username, algorithm, algorithm);
         user.setPassword(password);
 
-        postgresExecutor.executeRow(dslContext -> Mono.from(dslContext.insertInto(TABLE_NAME, USERNAME, HASHED_PASSWORD, ALGORITHM)
-                .values(user.getUserName().asString(), user.getHashedPassword(), user.getHashAlgorithm().asString())
-                .onConflictOnConstraint(USERNAME_PRIMARY_KEY)
-                // A row without password only holds delegations (see IS_ACCOUNT): the account takes it over. Its
-                // authorized users are dropped, as removeUser does: a new account must not grant access to anybody.
-                // Its delegated users are kept: the delegators rows are the source of truth of these grants.
-                .doUpdate()
-                .set(HASHED_PASSWORD, user.getHashedPassword())
-                .set(ALGORITHM, user.getHashAlgorithm().asString())
-                .set(AUTHORIZED_USERS, (String[]) null)
-                .where(DSL.field(TABLE.getName() + "." + HASHED_PASSWORD.getName()).isNull())
-                .returning(USERNAME)))
-            .switchIfEmpty(Mono.error(new AlreadyExistInUsersRepositoryException("User with username " + username + " already exist!")))
+        // A row without password only holds delegations (see IS_ACCOUNT): the account takes it over. Its authorized
+        // users are dropped, on both rows, as removeUser does: a new account must not grant access to anybody.
+        // Its delegated users are kept: the delegators rows are the source of truth of these grants.
+        getAuthorizedUsers(username)
+            .collect(ImmutableList.toImmutableList())
+            // Only the users read are dropped: one added since, after this read, keeps both its entries
+            .flatMap(authorizedUsers -> inTransaction(dslContext -> inRowOrder(Stream.concat(
+                    Stream.of(new RowUpdate(username, Mono.from(createQueryTakeOverRow(dslContext, user, authorizedUsers))
+                        // The row is an account: the transaction rolls back, delegations included
+                        .filter(updatedRows -> updatedRows > 0)
+                        .switchIfEmpty(Mono.error(new AlreadyExistInUsersRepositoryException("User with username " + username + " already exist!"))))),
+                    authorizedUsers.stream()
+                        .map(authorizedUser -> new RowUpdate(authorizedUser, createQueryRemoveUserFromList(dslContext, DELEGATED_USERS, authorizedUser, username))))
+                .toArray(RowUpdate[]::new))))
             .block();
+    }
+
+    private RowCountQuery createQueryTakeOverRow(DSLContext dslContext, DefaultUser user, ImmutableList<Username> authorizedUsers) {
+        String fullAuthorizedUsersColumnName = TABLE.getName() + "." + AUTHORIZED_USERS.getName();
+        String authorizedUsersLeft = fullAuthorizedUsersColumnName;
+        for (int i = 0; i < authorizedUsers.size(); i++) {
+            authorizedUsersLeft = "array_remove(" + authorizedUsersLeft + ", ?)";
+        }
+
+        return dslContext.insertInto(TABLE_NAME, USERNAME, HASHED_PASSWORD, ALGORITHM)
+            .values(user.getUserName().asString(), user.getHashedPassword(), user.getHashAlgorithm().asString())
+            .onConflictOnConstraint(USERNAME_PRIMARY_KEY)
+            .doUpdate()
+            .set(HASHED_PASSWORD, user.getHashedPassword())
+            .set(ALGORITHM, user.getHashAlgorithm().asString())
+            .set(DSL.field(AUTHORIZED_USERS.getName()),
+                (Object) DSL.field(authorizedUsersLeft, authorizedUsers.stream().map(Username::asString).toArray()))
+            .where(DSL.field(TABLE.getName() + "." + HASHED_PASSWORD.getName()).isNull());
     }
 
     public Mono<Void> addAuthorizedUser(Username baseUser, Username userWithAccess, boolean targetUserExists) {
@@ -255,7 +275,7 @@ public class PostgresUsersDAO implements UsersDAO {
     /**
      * An update of the row of a user: it locks that row until the end of the transaction.
      */
-    private record RowUpdate(Username row, RowCountQuery query) {
+    private record RowUpdate(Username row, Publisher<?> statement) {
     }
 
     /**
@@ -265,7 +285,7 @@ public class PostgresUsersDAO implements UsersDAO {
     private static Mono<Void> inRowOrder(RowUpdate... updates) {
         return Flux.fromStream(Stream.of(updates)
                 .sorted(Comparator.comparing(update -> update.row().asString())))
-            .concatMap(update -> Mono.from(update.query()))
+            .concatMap(update -> Mono.from(update.statement()))
             .then();
     }
 
