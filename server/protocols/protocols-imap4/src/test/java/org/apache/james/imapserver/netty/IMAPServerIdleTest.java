@@ -197,6 +197,19 @@ class IMAPServerIdleTest extends AbstractIMAPServerTest {
     }
 
     @Test
+    void commandsPipelinedBehindARejectedIdleShouldBeAnswered() throws Exception {
+        // Not authenticated: IDLE is rejected and installs no line handler, what follows it is decoded as commands
+        clientConnection.write(ByteBuffer.wrap(("a1 IDLE\r\na2 CAPABILITY\r\n").getBytes(StandardCharsets.UTF_8)));
+
+        List<String> responses = Mono.fromCallable(() -> readStringUntil(clientConnection, s -> s.contains("a2 OK CAPABILITY completed.")))
+            .subscribeOn(Schedulers.boundedElastic())
+            .block(Duration.ofSeconds(5));
+        assertThat(String.join("", responses))
+            .contains("a1 NO IDLE failed.")
+            .doesNotContain("+ Idling");
+    }
+
+    @Test
     void idleResponsesShouldBeOrdered() throws Exception {
         clientConnection.write(ByteBuffer.wrap(String.format("a0 LOGIN %s %s\r\n", USER.asString(), USER_PASS).getBytes(StandardCharsets.UTF_8)));
         readBytes(clientConnection);
