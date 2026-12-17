@@ -47,7 +47,9 @@ import com.rabbitmq.client.Connection;
 import com.rabbitmq.client.impl.recovery.AutorecoveringChannel;
 
 import reactor.core.Disposable;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.rabbitmq.AcknowledgableDelivery;
 import reactor.rabbitmq.ConsumeOptions;
 import reactor.rabbitmq.Receiver;
 
@@ -56,6 +58,7 @@ class RecoveryAwareReceiverTest {
     private static final String RECOVERED_QUEUE = "recovered-queue";
     private static final String ENDED_QUEUE = "ended-queue";
     private static final String ENDED_CONSUMER_TAG = "ended-consumer";
+    private static final String SHARED_QUEUE = "shared-queue";
     private static final int PREFETCH = 10;
     private static final int MESSAGE_COUNT = 30;
     private static final Duration NETWORK_RECOVERY_INTERVAL = Duration.ofSeconds(2);
@@ -122,6 +125,7 @@ class RecoveryAwareReceiverTest {
             channel.queueDeclare(RESTARTED_QUEUE, DURABLE, !EXCLUSIVE, !AUTO_DELETE, ImmutableMap.of());
             channel.queueDeclare(RECOVERED_QUEUE, DURABLE, !EXCLUSIVE, !AUTO_DELETE, ImmutableMap.of());
             channel.queueDeclare(ENDED_QUEUE, DURABLE, !EXCLUSIVE, !AUTO_DELETE, ImmutableMap.of());
+            channel.queueDeclare(SHARED_QUEUE, DURABLE, !EXCLUSIVE, !AUTO_DELETE, ImmutableMap.of());
         }
         restartedConsumer.start();
         recoveredConsumer.start();
@@ -179,6 +183,30 @@ class RecoveryAwareReceiverTest {
         receiver.close();
 
         assertThat(consumerChannel.get().isOpen()).isFalse();
+    }
+
+    @Test
+    void endingASubscriptionShouldNotStopAnotherSubscriptionOfTheSameFlux() throws Exception {
+        Receiver receiver = new RecoveryAwareReceiver(connectionPool.getResilientConnection());
+        Set<String> received = ConcurrentHashMap.newKeySet();
+        Flux<AcknowledgableDelivery> deliveries = receiver.consumeManualAck(SHARED_QUEUE, new ConsumeOptions().qos(PREFETCH));
+        Disposable first = deliveries.subscribe();
+        try (Channel channel = connectionPool.getResilientConnection().block().createChannel()) {
+            await().atMost(Duration.ofSeconds(10)).until(() -> channel.consumerCount(SHARED_QUEUE) == 1);
+            Disposable second = deliveries.subscribe(delivery -> {
+                received.add(new String(delivery.getBody(), UTF_8));
+                delivery.ack();
+            });
+            await().atMost(Duration.ofSeconds(10)).until(() -> channel.consumerCount(SHARED_QUEUE) == 2);
+
+            first.dispose();
+            publish(channel, SHARED_QUEUE);
+
+            await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(received).hasSize(MESSAGE_COUNT));
+            second.dispose();
+        } finally {
+            receiver.close();
+        }
     }
 
     /**

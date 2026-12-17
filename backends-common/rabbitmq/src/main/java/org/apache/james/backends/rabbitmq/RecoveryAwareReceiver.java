@@ -53,9 +53,11 @@ public class RecoveryAwareReceiver extends Receiver {
 
     @Override
     public Flux<AcknowledgableDelivery> consumeManualAck(String queue, ConsumeOptions options) {
-        AtomicReference<Channel> channel = new AtomicReference<>();
-        return super.consumeManualAck(queue, withChannelRecorder(options, channel))
-            .doFinally(signal -> Optional.ofNullable(channel.get()).ifPresent(this::abort));
+        return Flux.defer(() -> {
+            AtomicReference<Channel> channel = new AtomicReference<>();
+            return super.consumeManualAck(queue, withChannelRecorder(options, channel))
+                .doFinally(signal -> Optional.ofNullable(channel.get()).ifPresent(this::abort));
+        });
     }
 
     private ConsumeOptions withChannelRecorder(ConsumeOptions options, AtomicReference<Channel> channel) {
