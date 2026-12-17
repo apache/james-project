@@ -21,6 +21,7 @@ package org.apache.james.imapserver.netty;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -28,6 +29,8 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
@@ -41,6 +44,7 @@ import org.junit.jupiter.api.io.TempDir;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.handler.stream.ChunkedStream;
 import io.netty.handler.stream.ChunkedWriteHandler;
 
 class DeflateEncoderTest {
@@ -220,6 +224,39 @@ class DeflateEncoderTest {
     }
 
     @Test
+    void responseBoundariesShouldApplyAfterTheWritesQueuedBeforeThem() throws Exception {
+        EmbeddedChannel channel = new EmbeddedChannel(new DeflateEncoder(pool), new ChunkedWriteHandler());
+        // The literal repeats the next response: compressed against it, that response would be a back reference
+        byte[] literal = new String(FETCH, StandardCharsets.US_ASCII).repeat(1000).getBytes(StandardCharsets.US_ASCII);
+
+        // A slow client: the chunks of the literal wait in front of the encoder until the channel is writable again
+        channel.unsafe().outboundBuffer().setUserDefinedWritability(1, false);
+        DeflateEncoder.startResponse(channel);
+        channel.writeAndFlush(new ChunkedStream(new ByteArrayInputStream(literal)));
+        DeflateEncoder.endResponse(channel);
+        // The next command already writes its response when the literal gets written
+        DeflateEncoder.startResponse(channel);
+        channel.writeAndFlush(Unpooled.wrappedBuffer(FETCH));
+        channel.unsafe().outboundBuffer().setUserDefinedWritability(1, true);
+        channel.runPendingTasks();
+        DeflateEncoder.endResponse(channel);
+
+        List<byte[]> writes = readCompressedWrites(channel);
+        byte[] lastResponse = writes.removeLast();
+        // A decompressor that never saw the literal decodes the next response: it references no part of the literal
+        Inflater freshInflater = new Inflater(true);
+        try {
+            assertThat(inflate(freshInflater, lastResponse)).isEqualTo(new String(FETCH, StandardCharsets.US_ASCII));
+        } finally {
+            freshInflater.end();
+        }
+        ByteArrayOutputStream literalWrites = new ByteArrayOutputStream();
+        writes.forEach(literalWrites::writeBytes);
+        assertThat(inflate(inflater, literalWrites.toByteArray())).isEqualTo(new String(literal, StandardCharsets.US_ASCII));
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
     void fileBackedLiteralsShouldGoThroughTheCompressor(@TempDir Path tempDir) throws Exception {
         // Zero-copy would bypass the compressor: the client would get the file in clear in the compressed stream
         EmbeddedChannel channel = new EmbeddedChannel(new DeflateEncoder(pool), new ChunkedWriteHandler());
@@ -254,16 +291,22 @@ class DeflateEncoderTest {
 
     private byte[] readCompressed(EmbeddedChannel channel) {
         ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+        readCompressedWrites(channel).forEach(compressed::writeBytes);
+        return compressed.toByteArray();
+    }
+
+    private List<byte[]> readCompressedWrites(EmbeddedChannel channel) {
+        List<byte[]> writes = new ArrayList<>();
         Object message;
         while ((message = channel.readOutbound()) != null) {
             assertThat(message).isInstanceOf(ByteBuf.class);
             ByteBuf out = (ByteBuf) message;
             byte[] bytes = new byte[out.readableBytes()];
             out.readBytes(bytes);
-            compressed.write(bytes, 0, bytes.length);
+            writes.add(bytes);
             out.release();
         }
-        return compressed.toByteArray();
+        return writes;
     }
 
     private String inflate(Inflater inflater, byte[] compressed) throws DataFormatException {

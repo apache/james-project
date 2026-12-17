@@ -28,6 +28,7 @@ import com.google.common.annotations.VisibleForTesting;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelPromise;
 import io.netty.handler.codec.MessageToByteEncoder;
 
 /**
@@ -51,11 +52,15 @@ import io.netty.handler.codec.MessageToByteEncoder;
 public class DeflateEncoder extends MessageToByteEncoder<ByteBuf> {
     private static final int MIN_OUTPUT_CHUNK = 64;
 
+    private static final Object START_OF_RESPONSE = new Object();
+    private static final Object END_OF_RESPONSE = new Object();
+
     /**
      * Keep the compressor of the connection until {@link #endResponse(Channel)}: called when a command starts.
      */
     public static void startResponse(Channel channel) {
-        onEventLoop(channel, encoder -> encoder.responseInProgress = true);
+        // Applied at the next flush, which writes the first response of the command
+        signal(channel, START_OF_RESPONSE, channel::write);
     }
 
     /**
@@ -63,21 +68,14 @@ public class DeflateEncoder extends MessageToByteEncoder<ByteBuf> {
      * the command waits for the client (IDLE...).
      */
     public static void endResponse(Channel channel) {
-        onEventLoop(channel, encoder -> {
-            encoder.responseInProgress = false;
-            encoder.releaseLease();
-        });
+        signal(channel, END_OF_RESPONSE, channel::writeAndFlush);
     }
 
-    private static void onEventLoop(Channel channel, Consumer<DeflateEncoder> action) {
-        DeflateEncoder encoder = channel.pipeline().get(DeflateEncoder.class);
-        if (encoder == null) {
-            return;
-        }
-        if (channel.eventLoop().inEventLoop()) {
-            action.accept(encoder);
-        } else {
-            channel.eventLoop().execute(() -> action.accept(encoder));
+    private static void signal(Channel channel, Object marker, Consumer<Object> write) {
+        if (channel.pipeline().get(DeflateEncoder.class) != null) {
+            // Written through the pipeline rather than applied to the encoder: the writes still queued in front of
+            // the encoder (eg the chunks of a literal a slow client has not read yet) are encoded before the marker
+            write.accept(marker);
         }
     }
 
@@ -118,6 +116,20 @@ public class DeflateEncoder extends MessageToByteEncoder<ByteBuf> {
             out.writerIndex(out.writerIndex() + written);
             outputFull = written == writable;
         } while (outputFull || !leased.needsInput());
+    }
+
+    @Override
+    public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
+        if (msg == START_OF_RESPONSE) {
+            responseInProgress = true;
+            promise.trySuccess();
+        } else if (msg == END_OF_RESPONSE) {
+            responseInProgress = false;
+            releaseLease();
+            promise.trySuccess();
+        } else {
+            super.write(ctx, msg, promise);
+        }
     }
 
     @Override
