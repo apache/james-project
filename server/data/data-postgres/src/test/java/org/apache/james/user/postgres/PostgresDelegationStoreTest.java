@@ -33,6 +33,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import com.github.fge.lambdas.Throwing;
+
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
@@ -220,6 +222,29 @@ public class PostgresDelegationStoreTest implements DelegationStoreContract {
             .containsOnly(BOB);
         assertThat(Flux.from(testee().authorizedUsers(BOB)).collectList().block())
             .containsOnly(ALICE);
+    }
+
+    @Test
+    void crossedUserRemovalsShouldNotDeadlock() {
+        addUser(ALICE);
+        addUser(BOB);
+        Mono.from(testee().addAuthorizedUser(BOB).forUser(ALICE)).block();
+        Mono.from(testee().addAuthorizedUser(ALICE).forUser(BOB)).block();
+
+        // Each removal updates the row of the other user while holding the lock of the row it deletes
+        slowDownUpdatesOfUsers();
+        try {
+            Mono.when(
+                    Mono.fromRunnable(Throwing.runnable(() -> postgresUsersDAO.removeUser(ALICE))).subscribeOn(Schedulers.boundedElastic()),
+                    Mono.fromRunnable(Throwing.runnable(() -> postgresUsersDAO.removeUser(BOB))).subscribeOn(Schedulers.boundedElastic()))
+                .block();
+        } finally {
+            executeSql("DROP TRIGGER IF EXISTS slow_users_update ON users");
+            executeSql("DROP FUNCTION IF EXISTS slow_update()");
+        }
+
+        assertThat(postgresUsersDAO.contains(ALICE)).isFalse();
+        assertThat(postgresUsersDAO.contains(BOB)).isFalse();
     }
 
     private void slowDownUpdatesOfUsers() {

@@ -114,9 +114,16 @@ public class PostgresUsersDAO implements UsersDAO {
     @Override
     public void removeUser(Username name) throws UsersRepositoryException {
         // The removed user must not stay authorized on its delegators accounts: a re-created account would inherit it
-        boolean executed = postgresExecutor.executeTransaction(dslContext -> Mono.from(dslContext.update(TABLE_NAME)
+        Condition rowsToLock = USERNAME.eq(name.asString()).or(AUTHORIZED_USERS.contains(new String[]{name.asString()}));
+        // Rows are locked by username first: two removals locking each other's rows in opposite orders would deadlock
+        boolean executed = postgresExecutor.executeTransaction(dslContext -> Flux.from(dslContext.select(USERNAME)
+                    .from(TABLE_NAME)
+                    .where(rowsToLock)
+                    .orderBy(USERNAME)
+                    .forUpdate())
+                .then(Mono.from(dslContext.update(TABLE_NAME)
                     .set(DSL.field(AUTHORIZED_USERS.getName()), (Object) DSL.field("array_remove(" + AUTHORIZED_USERS.getName() + ", ?)", name.asString()))
-                    .where(AUTHORIZED_USERS.contains(new String[]{name.asString()})))
+                    .where(AUTHORIZED_USERS.contains(new String[]{name.asString()}))))
                 .then(Mono.from(dslContext.deleteFrom(TABLE_NAME)
                     .where(USERNAME.eq(name.asString()))
                     .returning(USERNAME)))
