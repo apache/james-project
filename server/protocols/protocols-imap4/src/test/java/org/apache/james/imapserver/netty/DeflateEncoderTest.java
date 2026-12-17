@@ -209,7 +209,13 @@ class DeflateEncoderTest {
         byte[] second = writeAndRead(channel, FETCH);
 
         assertThat(second).isEqualTo(first);
-        assertThat(inflate(inflater, first)).isEqualTo(inflate(inflater, second));
+        // A decompressor that never saw the first response decodes the second one: it references no earlier data
+        Inflater freshInflater = new Inflater(true);
+        try {
+            assertThat(inflate(freshInflater, second)).isEqualTo(new String(FETCH, StandardCharsets.US_ASCII));
+        } finally {
+            freshInflater.end();
+        }
         channel.finishAndReleaseAll();
     }
 
