@@ -23,6 +23,7 @@ import org.apache.james.jmap.core.{ClientId, Id, ServerId}
 import org.apache.james.jmap.json.MailboxSerializer
 import org.apache.james.jmap.mail.{InvalidUpdateException, MailboxPatchObject, MailboxSetRequest}
 import org.apache.james.jmap.method.MailboxSetReferenceResolver.{ResolvedUpdate, TargetResolution, UnresolvedMailboxReferenceException}
+import org.apache.james.jmap.method.SetTargetResolver.ConflictingUpdateTargetsException
 import org.apache.james.jmap.routes.ProcessingContext
 import org.apache.james.mailbox.inmemory.InMemoryId
 import org.apache.james.mailbox.model.TestId
@@ -53,7 +54,7 @@ class MailboxSetReferenceResolverTest {
       case Seq(TargetResolution(conflictKey, Left(conflict)), independentUpdate) =>
         assertSoftly(softly => {
           softly.assertThat(conflictKey.id.value).isEqualTo("1")
-          softly.assertThat(conflict).isExactlyInstanceOf(classOf[IllegalArgumentException])
+          softly.assertThat(conflict).isExactlyInstanceOf(classOf[ConflictingUpdateTargetsException])
             .hasMessage("Multiple update keys resolve to the same mailbox: '#mailboxAlias', '1'")
           softly.assertThat(independentUpdate.errorKey.id.value).isEqualTo("3")
           softly.assertThat(independentUpdate.resolution)

@@ -3101,6 +3101,45 @@ trait PushSubscriptionSetMethodContract {
   }
 
   @Test
+  def updateShouldRejectAConflictBetweenAReferenceAndItsResolvedId(server: GuiceJamesServer, pushServer: ClientAndServer): Unit = {
+    val previous = createPushSubscriptionInAPreviousRequest(server)
+    val other = server.getProbe(classOf[PushSubscriptionProbe])
+      .createPushSubscription(username = bobUsername,
+        url = PushSubscriptionServerURL(new URI("https://example.com/push/?device=other").toURL),
+        deviceId = DeviceClientId("other-device"),
+        types = Seq(EmailTypeName))
+
+    val response = postWithCreatedIds(s"""{"x": "${previous.id.serialise}"}""",
+      s"""["PushSubscription/set", {
+         |  "create": {"y": {"deviceClientId": "untouched-device", "url": ${Json.toJson(getPushServerUrl(pushServer))}}},
+         |  "update": {
+         |    "#x": {"types": ["Mailbox"]},
+         |    "${previous.id.serialise}": {"types": ["Mailbox"]},
+         |    "${other.id.serialise}": {"types": ["Mailbox"]}
+         |  }
+         |}, "c1"],
+         |["PushSubscription/get", {"ids": null, "properties": ["deviceClientId"]}, "c2"]""".stripMargin)
+
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0]")
+      .isEqualTo(s"""[
+        |  "error", {
+        |    "type": "invalidArguments",
+        |    "description": "Multiple update keys resolve to the same push subscription: '#x', '${previous.id.serialise}'"
+        |  }, "c1"
+        |]""".stripMargin)
+    val probe = server.getProbe(classOf[PushSubscriptionProbe])
+    SoftAssertions.assertSoftly(softly => {
+      softly.assertThat(probe.retrievePushSubscription(bobUsername, previous.id).types.asJava)
+        .containsExactly(EmailTypeName)
+      softly.assertThat(probe.retrievePushSubscription(bobUsername, other.id).types.asJava)
+        .containsExactly(EmailTypeName)
+    })
+    assertThat(response.path[java.util.List[String]]("methodResponses[1][1].list.deviceClientId"))
+      .containsExactlyInAnyOrder("previous-device", "other-device")
+  }
+
+  @Test
   def destroyShouldResolveACreationReferenceOfMaximalLength(server: GuiceJamesServer): Unit = {
     val previous = createPushSubscriptionInAPreviousRequest(server)
     val creationId = "x" * 255

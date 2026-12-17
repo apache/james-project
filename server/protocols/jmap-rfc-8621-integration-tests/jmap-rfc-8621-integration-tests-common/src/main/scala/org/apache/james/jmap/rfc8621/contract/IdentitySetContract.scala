@@ -40,6 +40,7 @@ import org.apache.james.jmap.http.UserCredential
 import org.apache.james.jmap.rfc8621.contract.Fixture.{ACCEPT_RFC8621_VERSION_HEADER, BOB, BOB_PASSWORD, DOMAIN, authScheme, baseRequestSpecBuilder}
 import org.apache.james.jmap.rfc8621.contract.IdentitySetContract.TestContext
 import org.apache.james.utils.DataProbeImpl
+import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.{BeforeEach, Test}
 import reactor.core.scala.publisher.SMono
 
@@ -3041,7 +3042,7 @@ trait IdentitySetContract {
   }
 
   @Test
-  def updateShouldIsolateAConflictBetweenAReferenceAndItsResolvedId(): Unit = {
+  def updateShouldRejectAConflictBetweenAReferenceAndItsResolvedId(): Unit = {
     val previousId = createIdentityInAPreviousRequest("previous")
     val otherId = createIdentityInAPreviousRequest("other")
 
@@ -3051,31 +3052,28 @@ trait IdentitySetContract {
       |  "methodCalls": [
       |    ["Identity/set", {
       |      "accountId": "$bobAccountId",
+      |      "create": {"y": {"name": "untouched", "email": "${bobUsername.asString}"}},
       |      "update": {
       |        "#x": {"name": "fromReference"},
       |        "$previousId": {"name": "fromId"},
       |        "$otherId": {"name": "renamed"}
       |      }
       |    }, "c1"],
-      |    ["Identity/get", {"accountId": "$bobAccountId", "ids": ["$previousId", "$otherId"], "properties": ["name"]}, "c2"]
+      |    ["Identity/get", {"accountId": "$bobAccountId", "ids": null, "properties": ["name"]}, "c2"]
       |  ]
       |}""".stripMargin)
 
     assertThatJson(response.body.asString)
-      .inPath("methodResponses[0][1]")
-      .isEqualTo(s"""{
-        |  "accountId": "$bobAccountId",
-        |  "newState": "$${json-unit.ignore}",
-        |  "updated": {"$otherId": {}},
-        |  "notUpdated": {"$previousId": {"type": "invalidArguments", "description": "$${json-unit.any-string}"}}
-        |}""".stripMargin)
-    assertThatJson(response.body.asString)
-      .withOptions(IGNORING_ARRAY_ORDER)
-      .inPath("methodResponses[1][1].list")
+      .inPath("methodResponses[0]")
       .isEqualTo(s"""[
-        |  {"id": "$previousId", "name": "previous"},
-        |  {"id": "$otherId", "name": "renamed"}
+        |  "error", {
+        |    "type": "invalidArguments",
+        |    "description": "Multiple update keys resolve to the same identity: '#x', '$previousId'"
+        |  }, "c1"
         |]""".stripMargin)
+    assertThat(response.path[java.util.List[String]]("methodResponses[1][1].list.name"))
+      .contains("previous", "other")
+      .doesNotContain("untouched", "fromReference", "fromId", "renamed")
   }
 
   @Test

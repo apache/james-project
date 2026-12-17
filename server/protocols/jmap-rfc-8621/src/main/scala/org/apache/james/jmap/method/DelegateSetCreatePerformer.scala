@@ -38,6 +38,18 @@ import reactor.core.scala.publisher.{SFlux, SMono}
 
 object DelegateSetCreatePerformer {
   private val LOGGER = LoggerFactory.getLogger(classOf[DelegateSetCreatePerformer])
+
+  def parseCreate(jsObject: JsObject): Either[Exception, DelegateCreationRequest] = for {
+    validJsObject <- DelegationCreation.validateProperties(serverSetProperty, knownProperties, jsObject)
+    parsedRequest <- DelegationSerializer.deserializeDelegateCreationRequest(validJsObject).asEither
+      .left.map(errors => DelegateSetParseException.from(errors))
+  } yield {
+    parsedRequest
+  }
+
+  def delegatesToOwner(request: DelegateCreationRequest, baseUser: Username): Boolean =
+    request.username.asString().equalsIgnoreCase(baseUser.asString())
+
   case class CreationResults(results: Seq[CreationResult]) {
     def created: Option[Map[DelegateCreationId, DelegateCreationResponse]] =
       Option(results.flatMap {
@@ -82,22 +94,14 @@ class DelegateSetCreatePerformer @Inject()(delegationStore: DelegationStore,
   def create(request: DelegateSetRequest, mailboxSession: MailboxSession): SMono[CreationResults] =
     SFlux.fromIterable(request.create.getOrElse(Map()))
       .concatMap {
-        case (delegateCreationId, json) => parseCreate(json)
+        case (delegateCreationId, json) => DelegateSetCreatePerformer.parseCreate(json)
           .fold(e => SMono.just[CreationResult](CreationFailure(delegateCreationId, e)),
             creationRequest => create(delegateCreationId, creationRequest, mailboxSession))
       }.collectSeq()
       .map(CreationResults)
 
-  private def parseCreate(jsObject: JsObject): Either[Exception, DelegateCreationRequest] = for {
-    validJsObject <- DelegationCreation.validateProperties(serverSetProperty, knownProperties, jsObject)
-    parsedRequest <- DelegationSerializer.deserializeDelegateCreationRequest(validJsObject).asEither
-      .left.map(errors => DelegateSetParseException.from(errors))
-  } yield {
-    parsedRequest
-  }
-
   private def create(delegateCreationId: DelegateCreationId, request: DelegateCreationRequest, mailboxSession: MailboxSession): SMono[CreationResult] =
-    if (request.username.asString().equalsIgnoreCase(mailboxSession.getUser.asString())) {
+    if (DelegateSetCreatePerformer.delegatesToOwner(request, mailboxSession.getUser)) {
       SMono.just[CreationResult](CreationFailure(delegateCreationId, new IllegalArgumentException("Cannot delegate an account to its owner")))
     } else {
       addDelegation(delegateCreationId, request, mailboxSession)

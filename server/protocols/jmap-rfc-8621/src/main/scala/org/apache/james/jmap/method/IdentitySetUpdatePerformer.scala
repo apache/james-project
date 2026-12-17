@@ -22,8 +22,8 @@ package org.apache.james.jmap.method
 import jakarta.inject.Inject
 import org.apache.james.jmap.api.identity.{IdentityNotFoundException, IdentityRepository, IdentityUpdateRequest}
 import org.apache.james.jmap.api.model.IdentityId
-import org.apache.james.jmap.core.SetError
 import org.apache.james.jmap.core.SetError.SetErrorDescription
+import org.apache.james.jmap.core.{ClientId, SetError}
 import org.apache.james.jmap.json.IdentitySerializer
 import org.apache.james.jmap.mail.{IdentitySet, IdentitySetParseException, IdentitySetRequest, InvalidPropertyException, UnparsedIdentityId}
 import org.apache.james.jmap.method.IdentitySetUpdatePerformer.IdentityUpdate.{knownProperties, serverSetProperty}
@@ -120,4 +120,11 @@ class IdentitySetUpdatePerformer @Inject()(identityRepository: IdentityRepositor
 private[method] object IdentityTargets {
   val keys: SetTargetResolver.TargetKeys[UnparsedIdentityId] =
     SetTargetResolver.TargetKeys("identity", _.id.value, serverId => UnparsedIdentityId(serverId.value))
+
+  def conflictingUpdateTargets(request: IdentitySetRequest, context: ProcessingContext): Either[IllegalArgumentException, Unit] =
+    SetTargetResolver.conflictingUpdateTargets(
+      targets = request.update.toSeq.flatMap(_.keys),
+      localCreationIds = request.create.toSeq.flatMap(_.keys).map(id => ClientId(id.id)).toSet,
+      keys = keys,
+      context = context)
 }

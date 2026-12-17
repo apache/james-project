@@ -30,7 +30,6 @@ import org.apache.james.jmap.routes.{ProcessingContext, SessionSupplier}
 import org.apache.james.mailbox.MailboxSession
 import org.apache.james.mailbox.MailboxSession.isPrimaryAccount
 import org.apache.james.metrics.api.MetricFactory
-import play.api.libs.json.JsPath
 import reactor.core.scala.publisher.SMono
 
 class DelegateSetMethod @Inject()(createPerformer: DelegateSetCreatePerformer,
@@ -39,24 +38,25 @@ class DelegateSetMethod @Inject()(createPerformer: DelegateSetCreatePerformer,
                                   val configuration: JmapRfc8621Configuration,
                                   val metricFactory: MetricFactory,
                                   val sessionSupplier: SessionSupplier,
-                                  val sessionTranslator: SessionTranslator) extends MethodRequiringAccountId[DelegateSetRequest] with DeferredCreationReferences {
+                                  val sessionTranslator: SessionTranslator) extends MethodRequiringAccountId[DelegateSetRequest] with PostCreateTargets {
   override val methodName: Invocation.MethodName = MethodName("Delegate/set")
   override val requiredCapabilities: Set[CapabilityIdentifier] = Set(JMAP_CORE, JAMES_DELEGATION)
-
-  // Destroy entries are resolved after the creates. Update keys referencing a creation of this call are left unresolved.
-  override def deferredCreationReferencePaths(arguments: Arguments, processingContext: ProcessingContext): Set[JsPath] =
-    DeferredCreationReferences.allDestroyPaths(arguments) ++ DeferredCreationReferences.sameCallTargetPaths(arguments, processingContext)
 
   override def getRequest(mailboxSession: MailboxSession, invocation: Invocation): Either[Exception, DelegateSetRequest] =
     DelegationSerializer.deserializeDelegateSetRequest(invocation.arguments.value).asEitherRequest
       .flatMap(request => request.validate(configuration).map(_ => request))
 
   override def doProcess(capabilities: Set[CapabilityIdentifier], invocation: InvocationWithContext, mailboxSession: MailboxSession, request: DelegateSetRequest): SMono[InvocationWithContext] =
+    DelegateTargets.conflictingUpdateTargets(request, mailboxSession.getUser, creationsMayRun = isPrimaryAccount(mailboxSession),
+        context = invocation.processingContext)
+      .fold(error => SMono.error[InvocationWithContext](error), _ => process(invocation, mailboxSession, request))
+
+  private def process(invocation: InvocationWithContext, mailboxSession: MailboxSession, request: DelegateSetRequest): SMono[InvocationWithContext] =
     if (isPrimaryAccount(mailboxSession)) {
       for {
         creationResults <- createPerformer.create(request, mailboxSession)
         contextAfterCreate = recordCreatedIds(invocation.processingContext, creationResults)
-        updated <- updatePerformer.update(request, mailboxSession)
+        updated <- updatePerformer.update(request, mailboxSession, contextAfterCreate)
         destroyed <- deletePerformer.delete(request, mailboxSession, contextAfterCreate)
       } yield InvocationWithContext(
         invocation = Invocation(

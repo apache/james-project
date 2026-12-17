@@ -59,6 +59,8 @@ class PushSubscriptionSetMethod @Inject()(createPerformer: PushSubscriptionSetCr
 
   override def doProcess(capabilities: Set[CapabilityIdentifier], invocation: InvocationWithContext, mailboxSession: MailboxSession, request: PushSubscriptionSetRequest): SMono[InvocationWithContext] =
     for {
+      _ <- PushSubscriptionTargets.conflictingUpdateTargets(request, invocation.processingContext)
+        .fold(error => SMono.error[Unit](error), _ => SMono.just(()))
       created <- createPerformer.create(request, mailboxSession)
       contextAfterCreate = recordCreatedIds(invocation.processingContext, created)
       updated <- updatePerformer.update(request, mailboxSession, contextAfterCreate)

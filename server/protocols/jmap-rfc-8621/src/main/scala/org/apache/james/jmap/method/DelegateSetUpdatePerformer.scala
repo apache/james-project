@@ -22,11 +22,13 @@ package org.apache.james.jmap.method
 import com.google.common.collect.ImmutableMap
 import jakarta.inject.Inject
 import org.apache.james.core.Username
-import org.apache.james.jmap.core.SetError
 import org.apache.james.jmap.core.SetError.SetErrorDescription
+import org.apache.james.jmap.core.{ClientId, Id, ServerId, SetError}
 import org.apache.james.jmap.delegation.{DelegateSetParseException, DelegateSetRequest, DelegateUpdateRequest, DelegationId, DelegationUpdate, UnparsedDelegateId}
 import org.apache.james.jmap.json.DelegationSerializer
 import org.apache.james.jmap.method.DelegateSetUpdatePerformer.{DelegateUpdateFailure, DelegateUpdateResult, DelegateUpdateResults, DelegateUpdateSuccess}
+import org.apache.james.jmap.method.SetTargetResolver.{ConflictingUpdateTargetsException, UnresolvedReferenceException}
+import org.apache.james.jmap.routes.ProcessingContext
 import org.apache.james.mailbox.{CrossDomainAccess, DelegatedSendAs, MailboxSession}
 import org.apache.james.user.api.DelegationStore
 import org.apache.james.util.{AuditTrail, ReactorUtils}
@@ -51,6 +53,12 @@ object DelegateSetUpdatePerformer {
         SetError.notFound(SetErrorDescription(e.getMessage))
       case e: CrossDomainDelegationException =>
         LOGGER.info("Failed to update a delegation to a user of another domain", e)
+        SetError.invalidArguments(SetErrorDescription(e.getMessage))
+      case e: UnresolvedReferenceException =>
+        LOGGER.info("Delegate/set update failed: {}", e.getMessage)
+        e.asSetError
+      case e: ConflictingUpdateTargetsException =>
+        LOGGER.info("Delegate/set update failed: {}", e.getMessage)
         SetError.invalidArguments(SetErrorDescription(e.getMessage))
       case e: IllegalArgumentException =>
         LOGGER.info("Illegal arguments while updating a delegation", e)
@@ -82,10 +90,11 @@ object DelegateSetUpdatePerformer {
 class DelegateSetUpdatePerformer @Inject()(delegationStore: DelegationStore, delegatedSendAs: DelegatedSendAs) {
   import DelegateSetUpdatePerformer.{CrossDomainDelegationException, DelegateNotFoundException}
 
-  def update(request: DelegateSetRequest, mailboxSession: MailboxSession): SMono[DelegateUpdateResults] =
-    SFlux.fromIterable(request.update.getOrElse(Map()))
-      .concatMap {
-        case (unparsedId, json) => parseUpdate(json)
+  def update(request: DelegateSetRequest, mailboxSession: MailboxSession, processingContext: ProcessingContext): SMono[DelegateUpdateResults] =
+    SFlux.fromIterable(SetTargetResolver.updates(request.update.getOrElse(Map()).toSeq, DelegateTargets.keys, processingContext))
+      .concatMap { target =>
+        val unparsedId = target.errorKey
+        target.resolution.flatMap { case (_, json) => parseUpdate(json) }
           .fold(e => SMono.just[DelegateUpdateResult](DelegateUpdateFailure(unparsedId, e)),
             updateRequest => update(unparsedId, updateRequest, mailboxSession.getUser)
               .onErrorResume(e => SMono.just[DelegateUpdateResult](DelegateUpdateFailure(unparsedId, e))))
@@ -121,4 +130,30 @@ class DelegateSetUpdatePerformer @Inject()(delegationStore: DelegationStore, del
                 .log("Delegation updated."))))
           })
           .`then`(SMono.just[DelegateUpdateResult](DelegateUpdateSuccess(unparsedId))))
+}
+
+private[method] object DelegateTargets {
+  val keys: SetTargetResolver.TargetKeys[UnparsedDelegateId] =
+    SetTargetResolver.TargetKeys("delegate", _.id.value, serverId => UnparsedDelegateId(serverId.value))
+
+  /**
+   * A delegation id derives from the owner and the delegate: a creation of this call is checked under the id it yields
+   * on success. On an account the caller does not own, no creation runs and references to them are skipped, as before.
+   */
+  def conflictingUpdateTargets(request: DelegateSetRequest, baseUser: Username, creationsMayRun: Boolean,
+                               context: ProcessingContext): Either[IllegalArgumentException, Unit] = {
+    val targets = request.update.toSeq.flatMap(_.keys)
+    if (creationsMayRun) {
+      val contextAfterSuccessfulCreates = request.create.toSeq.flatten.foldLeft(context) {
+        case (predictedContext, (creationId, json)) => DelegateSetCreatePerformer.parseCreate(json).toOption
+          .filterNot(DelegateSetCreatePerformer.delegatesToOwner(_, baseUser))
+          .flatMap(creation => Id.validate(DelegationId.from(baseUser, creation.username).serialize).toOption)
+          .fold(predictedContext)(id => predictedContext.recordCreatedId(ClientId(creationId.id), ServerId(id)))
+      }
+      SetTargetResolver.conflictingUpdateTargets(targets, Set.empty, keys, contextAfterSuccessfulCreates)
+    } else {
+      val declaredCreationIds = request.create.toSeq.flatMap(_.keys).map(id => ClientId(id.id)).toSet
+      SetTargetResolver.conflictingUpdateTargets(targets, declaredCreationIds, keys, context)
+    }
+  }
 }
