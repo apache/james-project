@@ -55,8 +55,9 @@ import org.apache.james.mailbox.model.MailboxACL.Right
 import org.apache.james.mailbox.model.{ComposedMessageId, MailboxACL, MailboxConstants, MailboxId, MailboxPath, MessageId}
 import org.apache.james.mailbox.probe.MailboxProbe
 import org.apache.james.mailbox.{DefaultMailboxes, FlagsBuilder}
-import org.apache.james.mime4j.dom.Message
-import org.apache.james.mime4j.message.DefaultMessageWriter
+import org.apache.james.mime4j.dom.field.{ContentTypeField, FieldName}
+import org.apache.james.mime4j.dom.{Entity, Message, Multipart}
+import org.apache.james.mime4j.message.{DefaultMessageBuilder, DefaultMessageWriter}
 import org.apache.james.modules.{ACLProbeImpl, MailboxProbeImpl, QuotaProbesImpl}
 import org.apache.james.util.ClassLoaderUtils
 import org.apache.james.utils.DataProbeImpl
@@ -5312,6 +5313,50 @@ trait EmailSetMethodContract {
            |    }
            |  ]
            |}""".stripMargin)
+  }
+
+  @Test
+  def createShouldEncodeAttachmentNamesOnlyOnce(server: GuiceJamesServer): Unit = {
+    val mailboxId = server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+    val blobId = uploadBlob("123456789\r\n".getBytes(StandardCharsets.UTF_8))
+
+    val response = createEmail(
+      s"""{
+         |  "mailboxIds": {"${mailboxId.serialize}": true},
+         |  "subject": "Attachment names",
+         |  "attachments": [
+         |    {"name": "report.txt", "blobId": "$blobId", "type": "text/plain", "charset": "UTF-8", "disposition": "attachment"},
+         |    {"name": "Tiếng Việt.txt", "blobId": "$blobId", "type": "text/plain", "charset": "UTF-8", "disposition": "attachment"}
+         |  ]
+         |}""".stripMargin)
+    val messageId = Json.parse(response)
+      .\("methodResponses").\(0).\(1).\("created").\("aaaaaa").\("id")
+      .get.asInstanceOf[JsString].value
+
+    val rawMessage: Array[Byte] = `given`
+      .basePath("")
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+    .when
+      .get(s"/download/$bobAccountId/$messageId")
+    .`then`
+      .statusCode(SC_OK)
+      .extract
+      .body
+      .asByteArray()
+
+    // No raw 8-bit name: the message can go through any SMTP server
+    assertThat(new String(rawMessage, StandardCharsets.ISO_8859_1)).matches("\\p{ASCII}*")
+    // A mail client decodes the name parameter once, like the MIME4J parser: it must give the name back, not an encoded word
+    assertThat(contentTypeNames(new DefaultMessageBuilder().parseMessage(new ByteArrayInputStream(rawMessage))).asJava)
+      .containsExactly("report.txt", "Tiếng Việt.txt")
+  }
+
+  private def contentTypeNames(entity: Entity): List[String] = entity.getBody match {
+    case multipart: Multipart => multipart.getBodyParts.asScala.toList.flatMap(contentTypeNames)
+    case _ => scala.Option(entity.getHeader.getField(FieldName.CONTENT_TYPE))
+      .collect { case field: ContentTypeField => field.getParameter("name") }
+      .flatMap(scala.Option(_))
+      .toList
   }
 
   @Test
