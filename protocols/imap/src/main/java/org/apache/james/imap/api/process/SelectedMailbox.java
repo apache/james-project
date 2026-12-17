@@ -32,12 +32,30 @@ import org.apache.james.mailbox.NullableMessageSequenceNumber;
 import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.MailboxPath;
 
+import com.google.common.base.Preconditions;
+
 import reactor.core.publisher.Mono;
 
 /**
  * Interface which represent a selected Mailbox during the selected state
  */
 public interface SelectedMailbox {
+    /**
+     * Which selected mailboxes {@link #compactUponInactivity(CompactionSettings)} compacts, and how much.
+     *
+     * @param minMessages mailboxes of less messages are not compacted
+     * @param uncompressedMessages count of the latest messages kept uncompressed, which most operations of a long lived
+     *                             session work on
+     */
+    record CompactionSettings(int minMessages, int uncompressedMessages) {
+        public static final CompactionSettings DEFAULT = new CompactionSettings(2000, 1000);
+
+        public CompactionSettings {
+            Preconditions.checkArgument(uncompressedMessages >= 0, "uncompressedMessages must not be negative");
+            Preconditions.checkArgument(minMessages > uncompressedMessages, "minMessages must exceed uncompressedMessages");
+        }
+    }
+
 
     int NO_SUCH_MESSAGE = -1;
 
@@ -205,6 +223,22 @@ public interface SelectedMailbox {
     Optional<MessageUid> getLastUid();
 
     List<MessageUid> allUids();
+
+    /**
+     * Called once the client became inactive: the selected mailbox may then trade some CPU on its next accesses for a
+     * smaller memory footprint while the session idles. Blocking, CPU bound: not to be called on an event loop.
+     */
+    default void compactUponInactivity(CompactionSettings settings) {
+
+    }
+
+    /**
+     * Whether {@link #compactUponInactivity(CompactionSettings)} has something to compact. Cheap and non blocking: can
+     * be called on an event loop.
+     */
+    default boolean canCompactUponInactivity(CompactionSettings settings) {
+        return false;
+    }
     
     /**
      * Was this mailbox selected read-only, that is to say by EXAMINE rather than by SELECT ?
