@@ -119,6 +119,74 @@ class ImapRequestFrameDecoderTest {
     }
 
     @Test
+    void compressPipelinedBehindARunningRequestShouldNotCloseTheConnection() {
+        // The running request (eg LOGIN) authenticated the session before COMPRESS is decoded
+        Collector collector = new Collector();
+        EmbeddedChannel channel = channelWithARunningRequest(collector);
+
+        channel.writeInbound(Unpooled.wrappedBuffer("c0 COMPRESS DEFLATE\r\ni0 NOOP\r\n".getBytes(StandardCharsets.US_ASCII)));
+
+        assertThat(collector.messages).hasSize(2);
+        assertThat(ImapRequestFrameDecoder.isCompressInFlight(channel)).isFalse();
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void compressAloneBehindARunningRequestShouldBeHeldInFlight() {
+        // Nothing follows: the client waits for its answer, compression can start once the running request is done
+        Collector collector = new Collector();
+        EmbeddedChannel channel = channelWithARunningRequest(collector);
+
+        channel.writeInbound(Unpooled.wrappedBuffer("c0 COMPRESS DEFLATE\r\n".getBytes(StandardCharsets.US_ASCII)));
+
+        assertThat(collector.messages).hasSize(1);
+        assertThat(ImapRequestFrameDecoder.isCompressInFlight(channel)).isTrue();
+        assertThat(channel.isActive()).isTrue();
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void commandsFollowingACompressRefusedBehindARunningRequestShouldBeDecoded() {
+        Collector collector = new Collector();
+        EmbeddedChannel channel = channelWithARunningRequest(collector);
+        channel.writeInbound(Unpooled.wrappedBuffer("c0 COMPRESS DEFLATE\r\n".getBytes(StandardCharsets.US_ASCII)));
+
+        // Refused once the running request is done: done by ImapChannelUpstreamHandler before the NO is flushed
+        ImapRequestFrameDecoder.endCompressInFlight(channel);
+        channel.writeInbound(Unpooled.wrappedBuffer("i0 NOOP\r\n".getBytes(StandardCharsets.US_ASCII)));
+
+        assertThat(collector.messages).hasSize(2);
+        assertThat(channel.isActive()).isTrue();
+        channel.finishAndReleaseAll();
+    }
+
+    private EmbeddedChannel channelWithARunningRequest(Collector collector) {
+        EmbeddedChannel channel = new EmbeddedChannel();
+        FakeImapSession session = new FakeImapSession() {
+            @Override
+            public boolean needsCommandInjectionDetection() {
+                return false;
+            }
+
+            @Override
+            public boolean isCompressionSupported() {
+                return true;
+            }
+        };
+        session.authenticated();
+        ImapChannelUpstreamHandler.ImapLinerarizer linearizer = new ImapChannelUpstreamHandler.ImapLinerarizer();
+        linearizer.isExecutingRequest.set(true);
+        channel.attr(NettyConstants.LINEARIZER_ATTRIBUTE_KEY).set(linearizer);
+        channel.attr(NettyConstants.IMAP_SESSION_ATTRIBUTE_KEY).set(session);
+        channel.attr(NettyConstants.FRAME_DECODE_ATTACHMENT_ATTRIBUTE_KEY).set(new ConcurrentHashMap<>());
+        channel.pipeline().addLast(NettyConstants.FRAMER, new SwitchableLineBasedFrameDecoder(channel.pipeline(), 3008, false));
+        channel.pipeline().addLast("decoder", new ImapRequestFrameDecoder(new DefaultImapDecoderFactory().buildImapDecoder(),
+            32, 5504, 3008));
+        channel.pipeline().addLast("collector", collector);
+        return channel;
+    }
+
+    @Test
     void decodeShouldNotFailWhenARetriedLiteralCommandEndsBeforeTheLastChunk() {
         List<byte[]> chunks = List.of(
             "b APPEND INBOX {5}\r\n".getBytes(StandardCharsets.US_ASCII),
