@@ -3018,7 +3018,7 @@
                 <!-- Override the version pulled by jooq-postgres-extensions: CVE-2026-54291 -->
                 <groupId>org.postgresql</groupId>
                 <artifactId>postgresql</artifactId>
-                <version>42.7.14</version>
+                <version>42.7.15</version>
             </dependency>
             <dependency>
                 <groupId>org.scala-lang</groupId>
