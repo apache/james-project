@@ -29,6 +29,7 @@ import io.restassured.RestAssured.{`given`, requestSpecification}
 import io.restassured.builder.ResponseSpecBuilder
 import io.restassured.http.ContentType.JSON
 import net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson
+import net.javacrumbs.jsonunit.core.Option.IGNORING_ARRAY_ORDER
 import org.apache.http.HttpStatus.SC_OK
 import org.apache.james.GuiceJamesServer
 import org.apache.james.core.Username
@@ -1341,6 +1342,187 @@ trait DelegateSetContract {
         |}""".stripMargin)
     assertThat(server.getProbe(classOf[DelegationProbe]).getAuthorizedUsers(bobUsername).asJava)
       .isEmpty()
+  }
+
+  @Test
+  def updateShouldTargetTheDelegationCreatedByTheSameCall(server: GuiceJamesServer): Unit = {
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+    val previousId = server.getProbe(classOf[DelegationProbe]).addAuthorizedUser(bobUsername, andreUsername).serialize
+    val createdId = DelegationId.from(bobUsername, cedricUsername).serialize
+
+    val response = bobRequestWithCreatedIds(s"""{"x": "$previousId"}""",
+      s"""["Delegate/set", {
+         |  "accountId": "$bobAccountId",
+         |  "create": {"x": {"username": "${cedricUsername.asString}"}},
+         |  "update": {"#x": {"sendAs": false}}
+         |}, "c1"],
+         |["Delegate/get", {"accountId": "$bobAccountId", "ids": null, "properties": ["sendAs"]}, "c2"]""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{
+        |  "accountId": "$bobAccountId",
+        |  "newState": "$${json-unit.ignore}",
+        |  "created": {"x": {"id": "$createdId"}},
+        |  "updated": {"$createdId": {}}
+        |}""".stripMargin)
+    assertThatJson(response)
+      .withOptions(IGNORING_ARRAY_ORDER)
+      .inPath("methodResponses[1][1].list")
+      .isEqualTo(s"""[
+        |  {"id": "$previousId", "sendAs": true},
+        |  {"id": "$createdId", "sendAs": false}
+        |]""".stripMargin)
+  }
+
+  @Test
+  def updateShouldRejectAConflictBetweenAReferenceAndItsResolvedId(server: GuiceJamesServer): Unit = {
+    val previousId = server.getProbe(classOf[DelegationProbe]).addAuthorizedUser(bobUsername, andreUsername).serialize
+
+    val response = bobRequestWithCreatedIds(s"""{"x": "$previousId"}""",
+      s"""["Delegate/set", {
+         |  "accountId": "$bobAccountId",
+         |  "create": {"y": {"username": "${cedricUsername.asString}"}},
+         |  "update": {
+         |    "#x": {"sendAs": false},
+         |    "$previousId": {"sendAs": false}
+         |  }
+         |}, "c1"],
+         |["Delegate/get", {"accountId": "$bobAccountId", "ids": null, "properties": ["sendAs"]}, "c2"]""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0]")
+      .isEqualTo(s"""[
+        |  "error", {
+        |    "type": "invalidArguments",
+        |    "description": "Multiple update keys resolve to the same delegate: '#x', '$previousId'"
+        |  }, "c1"
+        |]""".stripMargin)
+    assertThatJson(response)
+      .inPath("methodResponses[1][1].list")
+      .isEqualTo(s"""[{"id": "$previousId", "sendAs": true}]""")
+  }
+
+  @Test
+  def updateShouldRejectASameCallCreationReferencePairedWithItsDelegationId(server: GuiceJamesServer): Unit = {
+    val createdId = DelegationId.from(bobUsername, cedricUsername).serialize
+
+    val response = bobRequest(
+      s"""["Delegate/set", {
+         |  "accountId": "$bobAccountId",
+         |  "create": {"x": {"username": "${cedricUsername.asString}"}},
+         |  "update": {
+         |    "#x": {"sendAs": false},
+         |    "$createdId": {"sendAs": false}
+         |  }
+         |}, "c1"]""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0]")
+      .isEqualTo(s"""[
+        |  "error", {
+        |    "type": "invalidArguments",
+        |    "description": "Multiple update keys resolve to the same delegate: '#x', '$createdId'"
+        |  }, "c1"
+        |]""".stripMargin)
+    assertThat(server.getProbe(classOf[DelegationProbe]).getAuthorizedUsers(bobUsername).asJava)
+      .isEmpty()
+  }
+
+  @Test
+  def updateShouldReportAnUnresolvedReferenceAsInvalidArguments(): Unit = {
+    val response = bobRequest(
+      s"""["Delegate/set", {"accountId": "$bobAccountId", "update": {"#unknown": {"sendAs": false}}}, "c1"]""")
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].notUpdated")
+      .isEqualTo(s"""{"#unknown": {
+        |  "type": "invalidArguments",
+        |  "description": "Unable to resolve delegate reference '#unknown': no successful creation is recorded for creation ID 'unknown'"
+        |}}""".stripMargin)
+  }
+
+  @Test
+  def updateShouldIsolateAConflictRevealedByAFailedCreation(server: GuiceJamesServer): Unit = {
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+    val previousId = server.getProbe(classOf[DelegationProbe]).addAuthorizedUser(bobUsername, andreUsername).serialize
+
+    val response = bobRequestWithCreatedIds(s"""{"x": "$previousId"}""",
+      s"""["Delegate/set", {
+         |  "accountId": "$bobAccountId",
+         |  "create": {"x": {"username": "nonexistuser@domain.tld"}},
+         |  "update": {
+         |    "#x": {"sendAs": false},
+         |    "$previousId": {"sendAs": false}
+         |  }
+         |}, "c1"],
+         |["Delegate/get", {"accountId": "$bobAccountId", "ids": null, "properties": ["sendAs"]}, "c2"]""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{
+        |  "accountId": "$bobAccountId",
+        |  "newState": "$${json-unit.ignore}",
+        |  "notCreated": {"x": {"type": "invalidArguments", "description": "User nonexistuser@domain.tld does not exist"}},
+        |  "notUpdated": {"$previousId": {
+        |    "type": "invalidArguments",
+        |    "description": "Multiple update keys resolve to the same delegate: '#x', '$previousId'"
+        |  }}
+        |}""".stripMargin)
+    assertThatJson(response)
+      .inPath("methodResponses[1][1].list")
+      .isEqualTo(s"""[{"id": "$previousId", "sendAs": true}]""")
+  }
+
+  @Test
+  def updateConflictShouldTakePrecedenceOverTheForbiddenAccess(server: GuiceJamesServer): Unit = {
+    server.getProbe(classOf[DelegationProbe]).addAuthorizedUser(andreUsername, bobUsername)
+    val andreDelegationId = DelegationId.from(andreUsername, cedricUsername).serialize
+
+    val response = bobRequestWithCreatedIds(s"""{"x": "$andreDelegationId"}""",
+      s"""["Delegate/set", {
+         |  "accountId": "$andreAccountId",
+         |  "update": {
+         |    "#x": {"sendAs": false},
+         |    "$andreDelegationId": {"sendAs": false}
+         |  }
+         |}, "c1"]""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0]")
+      .isEqualTo(s"""[
+        |  "error", {
+        |    "type": "invalidArguments",
+        |    "description": "Multiple update keys resolve to the same delegate: '#x', '$andreDelegationId'"
+        |  }, "c1"
+        |]""".stripMargin)
+  }
+
+  @Test
+  def forbiddenAccessShouldIgnoreReferencesToCreationsOfTheSameCall(server: GuiceJamesServer): Unit = {
+    server.getProbe(classOf[DelegationProbe]).addAuthorizedUser(andreUsername, bobUsername)
+    val andreDelegationId = DelegationId.from(andreUsername, cedricUsername).serialize
+
+    val response = bobRequestWithCreatedIds(s"""{"x": "$andreDelegationId"}""",
+      s"""["Delegate/set", {
+         |  "accountId": "$andreAccountId",
+         |  "create": {"x": {"username": "${cedricUsername.asString}"}},
+         |  "update": {
+         |    "#x": {"sendAs": false},
+         |    "$andreDelegationId": {"sendAs": false}
+         |  }
+         |}, "c1"]""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0]")
+      .isEqualTo(s"""[
+        |  "error", {
+        |    "type": "forbidden",
+        |    "description": "Access to other accounts settings is forbidden"
+        |  }, "c1"
+        |]""".stripMargin)
+    assertThat(server.getProbe(classOf[DelegationProbe]).getAuthorizedUsers(andreUsername).asJava)
+      .containsExactly(bobUsername)
   }
 
   @Test

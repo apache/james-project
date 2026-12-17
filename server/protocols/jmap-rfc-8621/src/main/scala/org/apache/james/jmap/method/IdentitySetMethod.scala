@@ -47,6 +47,8 @@ class IdentitySetMethod @Inject()(createPerformer: IdentitySetCreatePerformer,
 
   override def doProcess(capabilities: Set[CapabilityIdentifier], invocation: InvocationWithContext, mailboxSession: MailboxSession, request: IdentitySetRequest): SMono[InvocationWithContext] =
     for {
+      _ <- IdentityTargets.conflictingUpdateTargets(request, invocation.processingContext)
+        .fold(error => SMono.error[Unit](error), _ => SMono.just(()))
       creationResults <- createPerformer.create(request, mailboxSession)
       contextAfterCreate = recordCreatedIds(invocation.processingContext, creationResults)
       updatedResults <- updatePerformer.update(request, mailboxSession, contextAfterCreate)

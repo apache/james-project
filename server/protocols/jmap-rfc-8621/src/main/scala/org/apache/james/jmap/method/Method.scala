@@ -82,11 +82,7 @@ object DeferredCreationReferences {
 
   /** Every `update` key and `destroy` entry, so that the method resolves each target exactly once. */
   def allTargetPaths(arguments: Arguments): Set[JsPath] =
-    keyPaths(arguments, "update", _ => true) ++ allDestroyPaths(arguments)
-
-  /** Every `destroy` entry. */
-  def allDestroyPaths(arguments: Arguments): Set[JsPath] =
-    elementPaths(arguments, "destroy", _ => true)
+    keyPaths(arguments, "update", _ => true) ++ elementPaths(arguments, "destroy", _ => true)
 
   private def keyPaths(arguments: Arguments, property: String, selected: String => Boolean): Set[JsPath] =
     (arguments.value \ property).asOpt[JsObject]

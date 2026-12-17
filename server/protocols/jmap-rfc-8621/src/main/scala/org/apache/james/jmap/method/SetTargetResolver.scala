@@ -45,6 +45,8 @@ object SetTargetResolver {
     def asSetError: SetError = SetError.invalidArguments(SetErrorDescription(getMessage))
   }
 
+  case class ConflictingUpdateTargetsException(message: String) extends IllegalArgumentException(message)
+
   /**
    * How a method's target keys map to and from their raw string.
    *
@@ -128,10 +130,10 @@ object SetTargetResolver {
       .left.map(error => UnresolvedReferenceException(keys.objectName, reference, error.getMessage))
   }
 
-  private def conflictError(keys: TargetKeys[_], originals: Seq[String]): IllegalArgumentException = {
+  private def conflictError(keys: TargetKeys[_], originals: Seq[String]): ConflictingUpdateTargetsException = {
     val sampleKeys = originals.sorted.take(2).map(key => s"'$key'").mkString(", ")
     val remainingKeyCount = originals.size - 2
     val additionalKeys = if (remainingKeyCount > 0) s" (and $remainingKeyCount more)" else ""
-    new IllegalArgumentException(s"Multiple update keys resolve to the same ${keys.objectName}: $sampleKeys$additionalKeys")
+    ConflictingUpdateTargetsException(s"Multiple update keys resolve to the same ${keys.objectName}: $sampleKeys$additionalKeys")
   }
 }

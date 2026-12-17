@@ -20,7 +20,7 @@
 package org.apache.james.jmap.method
 
 import org.apache.james.jmap.core.{ClientId, Id, ServerId}
-import org.apache.james.jmap.method.SetTargetResolver.{TargetKeys, TargetResolution, UnresolvedReferenceException}
+import org.apache.james.jmap.method.SetTargetResolver.{ConflictingUpdateTargetsException, TargetKeys, TargetResolution, UnresolvedReferenceException}
 import org.apache.james.jmap.routes.ProcessingContext
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.SoftAssertions.assertSoftly
@@ -69,7 +69,7 @@ class SetTargetResolverTest {
       case Seq(independent, TargetResolution("previous", Left(conflict))) =>
         assertSoftly(softly => {
           softly.assertThat(independent).isEqualTo(TargetResolution("other", Right(ServerId(id("other")) -> "independent")))
-          softly.assertThat(conflict).isExactlyInstanceOf(classOf[IllegalArgumentException])
+          softly.assertThat(conflict).isExactlyInstanceOf(classOf[ConflictingUpdateTargetsException])
             .hasMessage("Multiple update keys resolve to the same widget: '#x', 'previous'")
         })
       case other => throw new AssertionError(s"Expected one conflict and one independent update, got $other")

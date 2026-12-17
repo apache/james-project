@@ -36,8 +36,6 @@ import reactor.core.scala.publisher.{SFlux, SMono}
 
 object DelegateSetDeletePerformer {
   private val LOGGER = LoggerFactory.getLogger(classOf[DelegateSetDeletePerformer])
-  private val targetKeys: SetTargetResolver.TargetKeys[UnparsedDelegateId] =
-    SetTargetResolver.TargetKeys("delegate", _.id.value, serverId => UnparsedDelegateId(serverId.value))
   sealed trait DelegateDeletionResult
 
   case class DelegateDeletionSuccess(delegationId: DelegationId) extends DelegateDeletionResult
@@ -73,7 +71,7 @@ object DelegateSetDeletePerformer {
 
 class DelegateSetDeletePerformer @Inject()(delegationStore: DelegationStore, delegatedSendAs: DelegatedSendAs) {
   def delete(request: DelegateSetRequest, mailboxSession: MailboxSession, processingContext: ProcessingContext): SMono[DelegateDeletionResults] =
-    SetTargetResolver.destroyEach(request.destroy.getOrElse(Seq()), DelegateSetDeletePerformer.targetKeys, processingContext,
+    SetTargetResolver.destroyEach(request.destroy.getOrElse(Seq()), DelegateTargets.keys, processingContext,
         maxConcurrency = ReactorUtils.DEFAULT_CONCURRENCY)(
         delete(_, mailboxSession.getUser), (id, e) => DelegateDeletionFailure(id, e))
       .map(DelegateDeletionResults)
