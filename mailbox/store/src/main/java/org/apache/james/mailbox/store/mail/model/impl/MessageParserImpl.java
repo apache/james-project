@@ -227,9 +227,31 @@ public class MessageParserImpl implements MessageParser {
 
     private boolean isAttachment(Entity part, Context context) {
         if (context == Context.BODY && isTextPart(part)) {
-            return false;
+            return isBodyTextPartAnAttachment(part);
         }
         return attachmentDispositionCriterion(part) || attachmentContentTypeCriterion(part) || hadCID(part);
+    }
+
+    /**
+     * A text part that is the message itself or a part of an alternative is the body, unless it carries what makes it
+     * a file: an attachment disposition, a Content-ID, or a name. Keep in step with the JMAP Email/get attachments
+     * (EmailBodyPart).
+     */
+    private boolean isBodyTextPartAnAttachment(Entity part) {
+        Optional<String> dispositionType = getContentDispositionField(part)
+            .map(ContentDispositionField::getDispositionType);
+        boolean attachmentDisposition = dispositionType.filter(ContentDispositionField.DISPOSITION_TYPE_ATTACHMENT::equalsIgnoreCase).isPresent();
+        boolean namedInline = dispositionType.filter(ContentDispositionField.DISPOSITION_TYPE_INLINE::equalsIgnoreCase).isPresent() && isNamed(part);
+        return attachmentDisposition || namedInline || hadCID(part);
+    }
+
+    private boolean isNamed(Entity part) {
+        Optional<ContentTypeField> contentTypeField = getContentTypeField(part);
+        // mime4j does not decode the RFC 2231 forms of the Content-Type name (name*, name*0*...)
+        boolean rfc2231Name = contentTypeField
+            .map(field -> field.getParameters().keySet().stream().anyMatch(key -> key.startsWith("name*")))
+            .orElse(false);
+        return rfc2231Name || name(contentTypeField, getContentDispositionField(part)).isPresent();
     }
 
     private boolean isTextPart(Entity part) {

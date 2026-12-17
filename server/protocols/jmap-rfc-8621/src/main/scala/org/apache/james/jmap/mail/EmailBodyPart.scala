@@ -290,7 +290,7 @@ case class EmailBodyPart(partId: PartId,
 
   def htmlBody: List[EmailBodyPart] = selfBody ++ htmlBodyOfMultipart
 
-  def attachments: List[EmailBodyPart] = selfAttachment ++ attachmentsOfMultipart
+  def attachments: List[EmailBodyPart] = attachments(isBodyContext = true)
 
   def flatten: List[EmailBodyPart] = subParts.getOrElse(Nil).flatMap(part => part.flatten) ++ List(this)
 
@@ -300,7 +300,11 @@ case class EmailBodyPart(partId: PartId,
     Nil
   }
 
-  private def selfAttachment: List[EmailBodyPart] = if (shouldBeDisplayedAsAttachment) {
+  // The message itself and the parts of an alternative are the body context
+  private def attachments(isBodyContext: Boolean): List[EmailBodyPart] =
+    selfAttachment(isBodyContext) ++ subParts.getOrElse(Nil).flatMap(_.attachments(isBodyContext = `type`.equals(MULTIPART_ALTERNATIVE)))
+
+  private def selfAttachment(isBodyContext: Boolean): List[EmailBodyPart] = if (shouldBeDisplayedAsAttachment(isBodyContext)) {
     List(this)
   } else {
     Nil
@@ -308,10 +312,19 @@ case class EmailBodyPart(partId: PartId,
 
   private val hasTextMediaType: Boolean = `type`.equals(TEXT_PLAIN) || `type`.equals(TEXT_HTML) || `type`.equals(MDN_TYPE)
   private val shouldBeDisplayedAsBody: Boolean = hasTextMediaType && !disposition.contains(Disposition.ATTACHMENT )
-  // An inline text part with no name and no cid is the body itself: there is no file to offer as an attachment
-  private val shouldBeDisplayedAsBodyStrict: Boolean = hasTextMediaType && cid.isEmpty &&
-    (disposition.isEmpty || (disposition.contains(Disposition.INLINE) && name.isEmpty))
-  private val shouldBeDisplayedAsAttachment: Boolean = !shouldBeDisplayedAsBodyStrict && subParts.isEmpty
+  private val shouldBeDisplayedAsBodyStrict: Boolean = hasTextMediaType && disposition.isEmpty && cid.isEmpty
+  // In the body context, an inline text part with no name and no cid is the body itself: there is no file to offer as
+  // an attachment. Keep in step with MessageParserImpl, that stores the attachments of the fast view.
+  private val isUnnamedInlineText: Boolean = hasTextMediaType && cid.isEmpty && disposition.contains(Disposition.INLINE) && !isNamed
+  private def shouldBeDisplayedAsAttachment(isBodyContext: Boolean): Boolean =
+    subParts.isEmpty && !shouldBeDisplayedAsBodyStrict && !(isBodyContext && isUnnamedInlineText)
+
+  // mime4j does not decode the RFC 2231 forms of the Content-Type name (name*, name*0*...)
+  private def isNamed: Boolean = name.isDefined || Option(entity.getHeader.getField(FieldName.CONTENT_TYPE))
+    .exists {
+      case contentTypeField: ContentTypeField => contentTypeField.getParameters.keySet.asScala.exists(_.startsWith(FILENAME_PREFIX + "*"))
+      case _ => false
+    }
 
   private def textBodyOfMultipart: List[EmailBodyPart] = `type` match {
     case MULTIPART_ALTERNATIVE => getBodyParts(subParts.getOrElse(Nil), TEXT_PLAIN)
@@ -327,9 +340,6 @@ case class EmailBodyPart(partId: PartId,
     case _ => subParts.getOrElse(Nil)
       .flatMap(subPart => subPart.htmlBody)
   }
-
-  private def attachmentsOfMultipart: List[EmailBodyPart] = subParts.getOrElse(Nil)
-    .flatMap(_.attachments)
 
   private def getBodyParts(bodyParts: List[EmailBodyPart], `type`: Type): List[EmailBodyPart] =
     if (bodyParts.isEmpty) {
