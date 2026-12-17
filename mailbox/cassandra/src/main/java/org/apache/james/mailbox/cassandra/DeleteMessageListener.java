@@ -23,6 +23,7 @@ import static org.apache.james.backends.cassandra.init.configuration.JamesExecut
 import static org.apache.james.backends.cassandra.init.configuration.JamesExecutionProfiles.ConsistencyChoice.WEAK;
 import static org.apache.james.util.FunctionalUtils.negate;
 
+import java.time.Duration;
 import java.util.Optional;
 
 import jakarta.inject.Inject;
@@ -68,12 +69,15 @@ import org.apache.james.mailbox.store.mail.MessageMapper;
 import org.apache.james.util.AuditTrail;
 import org.apache.james.util.streams.Limit;
 import org.reactivestreams.Publisher;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.util.retry.Retry;
 
 /**
  * This listener cleans Cassandra metadata up. It retrieves dandling unreferenced metadata after the delete operation
@@ -89,7 +93,9 @@ import reactor.core.publisher.Mono;
 public class DeleteMessageListener implements EventListener.ReactiveGroupEventListener {
     public static final String CONTENT_DELETION = "contentDeletion";
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(DeleteMessageListener.class);
     private static final Optional<CassandraId> ALL_MAILBOXES = Optional.empty();
+    private static final Retry UNREFERENCED_EVENT_DISPATCH_RETRY = Retry.backoff(3, Duration.ofMillis(100)).maxBackoff(Duration.ofSeconds(1));
 
     public static class DeleteMessageListenerGroup extends Group {
 
@@ -258,15 +264,25 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
 
     /**
      * Sent after the message metadata is deleted, so no mailbox can reference the message again. Only in ASYNCHRONOUS mode,
-     * where the header and body blobs are still stored. A failure here leaves the blobs, never a message without content.
+     * where the header and body blobs are still stored.
+     *
+     * A retry of the mailbox event cannot send it again, as the message can not be read any more: the send is retried here.
+     * When it still fails, the blobs are left, never a message without content, and their ids are logged for a manual cleanup.
      */
     private Mono<Void> dispatchMessageUnreferencedEvent(MailboxId mailboxId, Username owner, MailboxACL mailboxACL, Flags flags, MessageRepresentation message, MailboxPath mailboxPath) {
         if (blobDeletionMode != MailboxBlobDeletionMode.ASYNCHRONOUS) {
             return Mono.empty();
         }
-        return Mono.defer(() -> Mono.from(contentDeletionEventBus.dispatch(
-            messageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, message, mailboxPath, false),
-            ImmutableSet.of())));
+        return Mono.defer(() -> {
+            MessageContentDeletionEvent event = messageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, message, mailboxPath, false);
+            return Mono.defer(() -> Mono.from(contentDeletionEventBus.dispatch(event, ImmutableSet.of())))
+                .retryWhen(UNREFERENCED_EVENT_DISPATCH_RETRY)
+                .onErrorResume(e -> {
+                    LOGGER.error("Could not send the content deletion event of unreferenced message {} of {}: its header blob {} and body blob {} are left in the blob store",
+                        message.getMessageId().serialize(), owner.asString(), message.getHeaderId().asString(), message.getBodyId().asString(), e);
+                    return Mono.empty();
+                });
+        });
     }
 
     private MessageContentDeletionEvent messageContentDeletionEvent(MailboxId mailboxId, Username owner, MailboxACL mailboxACL, Flags flags, MessageRepresentation message, MailboxPath mailboxPath, boolean hasAdditionalReferences) {
