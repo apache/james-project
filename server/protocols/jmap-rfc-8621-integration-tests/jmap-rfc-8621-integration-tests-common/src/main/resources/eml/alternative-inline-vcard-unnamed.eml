@@ -1,0 +1,21 @@
+From: Notifications <no_reply@example.com>
+To: bob@domain.tld
+Date: Wed, 16 Dec 2026 10:00:00 +0000
+MIME-Version: 1.0
+Subject: vCard part inline in an alternative
+Content-Type: multipart/alternative; boundary="boundary"
+
+--boundary
+Content-Type: text/html; charset=UTF-8
+Content-Disposition: inline
+
+<p>HTML part</p>
+--boundary
+Content-Type: text/vcard; charset=UTF-8
+Content-Disposition: inline
+
+BEGIN:VCARD
+VERSION:3.0
+FN:Bob
+END:VCARD
+--boundary--
