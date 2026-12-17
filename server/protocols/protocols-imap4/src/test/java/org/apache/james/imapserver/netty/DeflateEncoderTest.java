@@ -172,9 +172,12 @@ class DeflateEncoderTest {
             assertThat(inflate(inflater, writeAndRead(alice, toAlice.getBytes(StandardCharsets.US_ASCII)))).isEqualTo(toAlice);
             assertThat(inflate(bobInflater, writeAndRead(bob, toBob.getBytes(StandardCharsets.US_ASCII)))).isEqualTo(toBob);
             if (i % 5 == 4) {
-                // Responses ending at different times: the compressors given back are leased by the other connection
-                DeflateEncoder.endResponse(i % 2 == 0 ? alice : bob);
-                DeflateEncoder.startResponse(i % 2 == 0 ? alice : bob);
+                // Both compressors go back to the pool, which hands the last given back first: alice, writing first,
+                // goes on with the compressor bob used, and bob with the one of alice
+                DeflateEncoder.endResponse(alice);
+                DeflateEncoder.endResponse(bob);
+                DeflateEncoder.startResponse(alice);
+                DeflateEncoder.startResponse(bob);
             }
         }
 

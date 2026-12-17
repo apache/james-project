@@ -674,6 +674,8 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
             // Manage throttling errors
             .doOnError(e -> endRefusedCompress(ctx, session, message))
             .doOnError(e -> DeflateEncoder.endResponse(ctx.channel()))
+            // A cancelled request writes no tagged response: give the compressor back
+            .doOnCancel(() -> DeflateEncoder.endResponse(ctx.channel()))
             .doOnError(ctx::fireExceptionCaught)
             .doFinally(Throwing.consumer(any -> {
                 endRefusedCompress(ctx, session, message);
