@@ -260,11 +260,21 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
             .ifPresent(linearizer -> channel.eventLoop().execute(() -> channel.config().setAutoRead(true)));
     }
 
+    /**
+     * Whether reading the connection is suspended because of too many pipelined requests, or as it is being closed.
+     */
+    static boolean isReadingSuspended(Channel channel) {
+        return Optional.ofNullable(channel.attr(LINEARIZER_ATTRIBUTE_KEY).get())
+            .map(linearizer -> linearizer.readSuspended.get() || linearizer.closing.get())
+            .orElse(false);
+    }
+
     private static void discardPendingRequests(ChannelHandlerContext ctx) {
         Optional.ofNullable(ctx.channel().attr(LINEARIZER_ATTRIBUTE_KEY).get())
             .ifPresent(linearizer -> {
                 Object queued;
                 while ((queued = linearizer.poll()) != null) {
+                    ImapRequestFrameDecoder.endIdle(ctx.channel(), queued);
                     closeQuietly(queued);
                 }
             });
@@ -654,6 +664,7 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
                         } else {
                             // The pipeline stops on the failed command: this one and the ones
                             // behind it are never going to run, release what they hold.
+                            ImapRequestFrameDecoder.endIdle(ctx.channel(), waitingMessage);
                             closeQuietly(waitingMessage);
                             discardPendingRequests(ctx);
                         }
@@ -666,6 +677,7 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
             .doOnError(ctx::fireExceptionCaught)
             .doFinally(Throwing.consumer(any -> {
                 endRefusedCompress(ctx, session, message);
+                ImapRequestFrameDecoder.endIdle(ctx.channel(), message);
                 if (message instanceof Closeable) {
                     ((Closeable) message).close();
                 }

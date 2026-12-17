@@ -38,6 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -51,6 +52,7 @@ import org.apache.james.imap.decode.DecodingException;
 import org.apache.james.imap.decode.ImapDecoder;
 import org.apache.james.imap.decode.ImapRequestLineReader;
 import org.apache.james.imap.message.request.CompressRequest;
+import org.apache.james.imap.message.request.IdleRequest;
 import org.apache.james.imap.message.request.StartTLSRequest;
 import org.apache.james.lifecycle.api.Disposable.LeakAware;
 import org.apache.james.protocols.netty.AllButStartTlsLineBasedChannelHandler;
@@ -120,6 +122,12 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
     // Non synchronizing literal announced at the end of the line of a file-backed literal: discarded from the event
     // loop once that command is decoded
     private volatile Optional<Long> literalToDiscardAfterFileBackedCommand = Optional.empty();
+    // IDLE hands the line following it (DONE) to the line handler it installs once it runs. It runs later than it is
+    // decoded when it is queued behind a running request: what follows it is held back until then, otherwise DONE would
+    // be decoded as a command, queued behind the IDLE it is meant to end. See releaseInputHeldForIdle
+    private final AtomicReference<ImapMessage> idleAwaitingLineHandler = new AtomicReference<>();
+    private final AtomicBoolean readingSuspendedForIdle = new AtomicBoolean(false);
+    private volatile ChannelHandlerContext context;
 
     public ImapRequestFrameDecoder(ImapDecoder decoder, int inMemorySizeLimit, int literalSizeLimit, int maxFrameLength) {
         this(decoder, inMemorySizeLimit, literalSizeLimit, maxFrameLength, FileChunkConsumer::new);
@@ -142,6 +150,12 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
             case NON_AUTHENTICATED, LOGOUT -> UNAUTHENTICATE_LITERAL_MAX_SIZE;
             case AUTHENTICATED, SELECTED -> literalSizeLimit;
         };
+    }
+
+    @Override
+    public void handlerAdded(ChannelHandlerContext ctx) throws Exception {
+        this.context = ctx;
+        super.handlerAdded(ctx);
     }
 
     @Override
@@ -222,6 +236,15 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
             return;
         }
 
+        if (idleAwaitingLineHandler.get() != null) {
+            if (in.isReadable()) {
+                // Bound what is buffered meanwhile
+                readingSuspendedForIdle.set(true);
+                ctx.channel().config().setAutoRead(false);
+            }
+            return;
+        }
+
         if (literalBytesToDiscard > 0) {
             discardLiteralOfRejectedCommand(ctx, in);
             return;
@@ -267,6 +290,7 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
         if (compress.isPresent()) {
             checkNothingPipelinedAfterCompress(ctx, in, compress.get());
         }
+        message.filter(IdleRequest.class::isInstance).ifPresent(idleAwaitingLineHandler::set);
         if (message.isPresent() && in.readableBytes() == readableBytes) {
             // The command ended within `pending`, before reaching `in`. Netty forbids decoding a
             // message without reading anything, so hand it over directly, then decode what follows:
@@ -1070,6 +1094,42 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
     @Override
     public void pushLineHandler(ChannelInboundHandlerAdapter lineHandlerUpstreamHandler) {
         behaviourOverrides.addFirst(lineHandlerUpstreamHandler);
+        // The IDLE now runs: the line following it goes to its line handler
+        if (idleAwaitingLineHandler.getAndSet(null) != null) {
+            releaseInputHeldForIdle();
+        }
+    }
+
+    /**
+     * This IDLE ended (or is discarded) without installing its line handler, eg it was rejected: what follows it is
+     * decoded as commands.
+     */
+    static void endIdle(Channel channel, Object message) {
+        if (message instanceof IdleRequest
+            && channel.pipeline().get(REQUEST_DECODER) instanceof ImapRequestFrameDecoder decoder
+            && decoder.idleAwaitingLineHandler.compareAndSet((IdleRequest) message, null)) {
+            decoder.releaseInputHeldForIdle();
+        }
+    }
+
+    private void releaseInputHeldForIdle() {
+        ChannelHandlerContext ctx = context;
+        if (ctx == null) {
+            return;
+        }
+        ctx.executor().execute(() -> {
+            if (ctx.isRemoved() || !ctx.channel().isActive()) {
+                return;
+            }
+            if (readingSuspendedForIdle.getAndSet(false) && !ImapChannelUpstreamHandler.isReadingSuspended(ctx.channel())) {
+                ctx.channel().config().setAutoRead(true);
+            }
+            try {
+                channelRead(ctx, Unpooled.EMPTY_BUFFER);
+            } catch (Exception e) {
+                ctx.fireExceptionCaught(e);
+            }
+        });
     }
 
     @Override

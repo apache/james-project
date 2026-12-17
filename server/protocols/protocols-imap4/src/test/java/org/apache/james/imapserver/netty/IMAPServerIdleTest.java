@@ -180,6 +180,23 @@ class IMAPServerIdleTest extends AbstractIMAPServerTest {
     }
 
     @Test
+    void idleShouldBeInterruptibleWhenPipelinedBehindARunningRequest() throws Exception {
+        clientConnection.write(ByteBuffer.wrap(String.format("a0 LOGIN %s %s\r\n", USER.asString(), USER_PASS).getBytes(StandardCharsets.UTF_8)));
+        readBytes(clientConnection);
+
+        // IDLE is queued until SELECT is answered: DONE must still end it, not be decoded as a command
+        clientConnection.write(ByteBuffer.wrap(("a2 SELECT INBOX\r\na3 IDLE\r\nDONE\r\n").getBytes(StandardCharsets.UTF_8)));
+
+        List<String> responses = Mono.fromCallable(() -> readStringUntil(clientConnection, s -> s.contains("a3 OK IDLE completed.")))
+            .subscribeOn(Schedulers.boundedElastic())
+            .block(Duration.ofSeconds(5));
+        assertThat(String.join("", responses))
+            .contains("a2 OK [READ-WRITE] SELECT completed.")
+            .contains("+ Idling")
+            .doesNotContain("BAD");
+    }
+
+    @Test
     void idleResponsesShouldBeOrdered() throws Exception {
         clientConnection.write(ByteBuffer.wrap(String.format("a0 LOGIN %s %s\r\n", USER.asString(), USER_PASS).getBytes(StandardCharsets.UTF_8)));
         readBytes(clientConnection);
