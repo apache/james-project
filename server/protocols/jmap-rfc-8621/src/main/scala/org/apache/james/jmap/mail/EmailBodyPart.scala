@@ -308,7 +308,9 @@ case class EmailBodyPart(partId: PartId,
 
   private val hasTextMediaType: Boolean = `type`.equals(TEXT_PLAIN) || `type`.equals(TEXT_HTML) || `type`.equals(MDN_TYPE)
   private val shouldBeDisplayedAsBody: Boolean = hasTextMediaType && !disposition.contains(Disposition.ATTACHMENT )
-  private val shouldBeDisplayedAsBodyStrict: Boolean = hasTextMediaType && disposition.isEmpty && cid.isEmpty
+  // An inline text part with no name and no cid is the body itself: there is no file to offer as an attachment
+  private val shouldBeDisplayedAsBodyStrict: Boolean = hasTextMediaType && cid.isEmpty &&
+    (disposition.isEmpty || (disposition.contains(Disposition.INLINE) && name.isEmpty))
   private val shouldBeDisplayedAsAttachment: Boolean = !shouldBeDisplayedAsBodyStrict && subParts.isEmpty
 
   private def textBodyOfMultipart: List[EmailBodyPart] = `type` match {
