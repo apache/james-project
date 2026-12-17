@@ -73,8 +73,15 @@ class DeflateEncoderTest {
 
         assertThat(inflate(inflater, writeAndRead(channel, "* 1 FETCH (FLAGS (\\Seen))\r\n".getBytes(StandardCharsets.US_ASCII))))
             .isEqualTo("* 1 FETCH (FLAGS (\\Seen))\r\n");
-        assertThat(inflate(inflater, writeAndRead(channel, "A1 OK FETCH completed.\r\n".getBytes(StandardCharsets.US_ASCII))))
-            .isEqualTo("A1 OK FETCH completed.\r\n");
+        // Outside of a response, the compressor is given back at each flush: a decompressor that never saw the first
+        // write decodes the second one
+        Inflater freshInflater = new Inflater(true);
+        try {
+            assertThat(inflate(freshInflater, writeAndRead(channel, "A1 OK FETCH completed.\r\n".getBytes(StandardCharsets.US_ASCII))))
+                .isEqualTo("A1 OK FETCH completed.\r\n");
+        } finally {
+            freshInflater.end();
+        }
 
         channel.finishAndReleaseAll();
     }
