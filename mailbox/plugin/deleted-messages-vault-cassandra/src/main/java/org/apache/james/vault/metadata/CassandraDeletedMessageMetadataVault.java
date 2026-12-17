@@ -43,9 +43,10 @@ public class CassandraDeletedMessageMetadataVault implements DeletedMessageMetad
         BucketName bucketName = deletedMessage.getStorageInformation().getBucketName();
         Username owner = deletedMessage.getDeletedMessage().getOwner();
         MessageId messageId = deletedMessage.getDeletedMessage().getMessageId();
+        // The metadata row, read by retrieveStorageInformation, goes last: a failed store is then not found and gets redone
         return storageInformationDAO.referenceStorageInformation(owner, messageId, deletedMessage.getStorageInformation())
-            .then(metadataDAO.store(deletedMessage))
-            .then(userPerBucketDAO.addUser(bucketName, owner));
+            .then(userPerBucketDAO.addUser(bucketName, owner))
+            .then(metadataDAO.store(deletedMessage));
     }
 
     @Override
@@ -68,7 +69,7 @@ public class CassandraDeletedMessageMetadataVault implements DeletedMessageMetad
 
     @Override
     public Publisher<StorageInformation> retrieveStorageInformation(Username username, MessageId messageId) {
-        // store writes the storage information first: without its metadata row the message is not searchable yet
+        // store writes the metadata row last: without it the message is not searchable yet
         return storageInformationDAO.retrieveStorageInformation(username, messageId)
             .filterWhen(storageInformation -> metadataDAO.isStored(storageInformation.getBucketName(), username, messageId));
     }

@@ -163,6 +163,31 @@ public class CassandraDeletedMessageMetadataVaultTest implements DeletedMessageM
             assertThat(maybeInfo).isPresent();
         }
 
+        @Test
+        void storeRetriedAfterUserPerBucketFailureShouldListTheMessageInItsBucket(CassandraCluster cassandra) {
+            cassandra.getConf()
+                .registerScenario(fail()
+                    .times(1)
+                    .whenQueryStartsWith("INSERT INTO userperbucket (bucketname,user)"));
+
+            try {
+                Mono.from(testee.store(DELETED_MESSAGE)).block();
+            } catch (Exception e) {
+                // ignored
+            }
+
+            // The vault stores again only what it does not find: a half-written entry must not be found
+            Optional<StorageInformation> storageInformationAfterFailure = Mono.from(metadataVault().retrieveStorageInformation(
+                    DELETED_MESSAGE.getDeletedMessage().getOwner(), DELETED_MESSAGE.getDeletedMessage().getMessageId()))
+                .blockOptional();
+            if (storageInformationAfterFailure.isEmpty()) {
+                Mono.from(testee.store(DELETED_MESSAGE)).block();
+            }
+
+            assertThat(Flux.from(metadataVault().listRelatedBuckets()).collectList().block())
+                .containsExactly(BUCKET_NAME);
+        }
+
         @Disabled("The bucket being not referenced, the entry will not be dropped. Note that this get corrected by next " +
             "metadata referenced for this user")
         @Test
