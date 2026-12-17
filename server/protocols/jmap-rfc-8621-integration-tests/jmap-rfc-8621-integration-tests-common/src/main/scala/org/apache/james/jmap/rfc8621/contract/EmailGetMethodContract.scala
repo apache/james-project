@@ -5419,7 +5419,8 @@ trait EmailGetMethodContract {
     "alternative-inline-html-only.eml, 0",
     "single-part-inline-text.eml, 0",
     "mixed-inline-html-unnamed.eml, 1",
-    "alternative-inline-html-rfc2231-name.eml, 1"))
+    "alternative-inline-html-rfc2231-name.eml, 1",
+    "alternative-inline-vcard-unnamed.eml, 1"))
   def attachmentsShouldNotDependOnTheReadLevel(eml: String, expectedAttachmentCount: Int, server: GuiceJamesServer): Unit = {
     val path = MailboxPath.inbox(bobUsername)
     server.getProbe(classOf[MailboxProbeImpl]).createMailbox(path)
