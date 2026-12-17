@@ -57,7 +57,6 @@ import com.google.common.io.ByteSource;
 public class MessageParserImpl implements MessageParser {
     private static final Pattern CONTROL_CHARACTERS = Pattern.compile("[\\x00-\\x1F\\x7F]");
 
-    private static final String TEXT_MEDIA_TYPE = "text";
     private static final String CONTENT_TYPE = "Content-Type";
     private static final String CONTENT_ID = "Content-ID";
     private static final String CONTENT_DISPOSITION = "Content-Disposition";
@@ -65,13 +64,11 @@ public class MessageParserImpl implements MessageParser {
     private static final List<String> ATTACHMENT_CONTENT_DISPOSITIONS = ImmutableList.of(
             ContentDispositionField.DISPOSITION_TYPE_ATTACHMENT.toLowerCase(Locale.US),
             ContentDispositionField.DISPOSITION_TYPE_INLINE.toLowerCase(Locale.US));
-    private static final String TEXT_CALENDAR = "text/calendar";
     private static final ImmutableList<String> ATTACHMENT_CONTENT_TYPES = ImmutableList.of(
         "application/pgp-signature");
-    private static final ImmutableList<String> ALLOWED_ATTACHMENT_CONTENT_TYPES = ImmutableList.<String>builder()
-        .addAll(ATTACHMENT_CONTENT_TYPES)
-        .add(TEXT_CALENDAR)
-        .build();
+    // The types JMAP Email/get can show as the body (EmailBodyPart)
+    private static final ImmutableList<String> BODY_TEXT_CONTENT_TYPES = ImmutableList.of(
+        "text/plain", "text/html", "message/disposition-notification");
     private static final Logger LOGGER = LoggerFactory.getLogger(MessageParserImpl.class);
 
     private final Cid.CidParser cidParser;
@@ -239,9 +236,9 @@ public class MessageParserImpl implements MessageParser {
 
     private boolean isTextPart(Entity part) {
         return getContentTypeField(part)
-            .filter(header -> !ALLOWED_ATTACHMENT_CONTENT_TYPES.contains(header.getMimeType()))
-            .map(ContentTypeField::getMediaType)
-            .map(TEXT_MEDIA_TYPE::equals)
+            .map(ContentTypeField::getMimeType)
+            .map(mimeType -> mimeType.toLowerCase(Locale.US))
+            .map(BODY_TEXT_CONTENT_TYPES::contains)
             .orElse(false);
     }
 

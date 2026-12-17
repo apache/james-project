@@ -406,7 +406,8 @@ class MessageParserImplTest {
         "Content-Type: text/html; charset=UTF-8\r\nContent-Disposition: inline; filename=\"page.html\"\r\n",
         "Content-Type: text/html; charset=UTF-8; name=\"page.html\"\r\nContent-Disposition: inline\r\n",
         "Content-Type: text/html; charset=UTF-8; name*=UTF-8''r%C3%A9sum%C3%A9.html\r\nContent-Disposition: inline\r\n",
-        "Content-Type: text/html; charset=UTF-8\r\nContent-Disposition: inline\r\nContent-ID: <part@domain.tld>\r\n"})
+        "Content-Type: text/html; charset=UTF-8\r\nContent-Disposition: inline\r\nContent-ID: <part@domain.tld>\r\n",
+        "Content-Type: text/vcard; charset=UTF-8\r\nContent-Disposition: inline\r\n"})
     void retrieveAttachmentsShouldKeepAFileInAnAlternative(String htmlPartHeaders) throws Exception {
         assertThat(attachmentsOfAlternativeWithHtmlPart(htmlPartHeaders)).hasSize(1);
     }
