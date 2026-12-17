@@ -57,7 +57,6 @@ import org.apache.james.mailbox.cassandra.mail.MessageRepresentation;
 import org.apache.james.mailbox.events.MailboxEvents.Expunged;
 import org.apache.james.mailbox.events.MailboxEvents.MailboxDeletion;
 import org.apache.james.mailbox.events.MailboxEvents.MessageContentDeletionEvent;
-import org.apache.james.mailbox.events.MailboxEvents.MessageUnreferencedEvent;
 import org.apache.james.mailbox.model.MailboxACL;
 import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.MailboxPath;
@@ -253,7 +252,7 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
                 "size", Long.toString(message.getSize())))
             .log("Message deleted");
 
-        return Mono.from(contentDeletionEventBus.dispatch(messageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, message, mailboxPath),
+        return Mono.from(contentDeletionEventBus.dispatch(messageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, message, mailboxPath, true),
             ImmutableSet.of()));
     }
 
@@ -266,11 +265,11 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
             return Mono.empty();
         }
         return Mono.defer(() -> Mono.from(contentDeletionEventBus.dispatch(
-            new MessageUnreferencedEvent(Event.EventId.random(), messageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, message, mailboxPath)),
+            messageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, message, mailboxPath, false),
             ImmutableSet.of())));
     }
 
-    private MessageContentDeletionEvent messageContentDeletionEvent(MailboxId mailboxId, Username owner, MailboxACL mailboxACL, Flags flags, MessageRepresentation message, MailboxPath mailboxPath) {
+    private MessageContentDeletionEvent messageContentDeletionEvent(MailboxId mailboxId, Username owner, MailboxACL mailboxACL, Flags flags, MessageRepresentation message, MailboxPath mailboxPath, boolean hasAdditionalReferences) {
         return EventFactory.messageContentDeleted()
             .randomEventId()
             .user(owner)
@@ -284,6 +283,7 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
             .bodyBlobId(message.getBodyId().asString())
             .headerBlobId(message.getHeaderId().asString())
             .mailboxPath(mailboxPath.asString())
+            .hasAdditionalReferences(hasAdditionalReferences)
             .build();
     }
 

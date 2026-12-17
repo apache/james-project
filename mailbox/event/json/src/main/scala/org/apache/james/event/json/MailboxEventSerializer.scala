@@ -32,7 +32,7 @@ import org.apache.james.events.Event.EventId
 import org.apache.james.events.{DeserializationResult, EventSerializer, SerializationResult, Event => JavaEvent}
 import org.apache.james.mailbox.MailboxSession.SessionId
 import org.apache.james.mailbox.events.MailboxEvents.Added.IS_APPENDED
-import org.apache.james.mailbox.events.MailboxEvents.{Added => JavaAdded, Expunged => JavaExpunged, FlagsUpdated => JavaFlagsUpdated, MailboxACLUpdated => JavaMailboxACLUpdated, MailboxAdded => JavaMailboxAdded, MailboxDeletion => JavaMailboxDeletion, MailboxRenamed => JavaMailboxRenamed, MailboxSubscribedEvent => JavaMailboxSubscribedEvent, MailboxUnsubscribedEvent => JavaMailboxUnsubscribedEvent, MessageContentDeletionEvent => JavaMessageContentDeletionEvent, MessageUnreferencedEvent => JavaMessageUnreferencedEvent, QuotaUsageUpdatedEvent => JavaQuotaUsageUpdatedEvent}
+import org.apache.james.mailbox.events.MailboxEvents.{Added => JavaAdded, Expunged => JavaExpunged, FlagsUpdated => JavaFlagsUpdated, MailboxACLUpdated => JavaMailboxACLUpdated, MailboxAdded => JavaMailboxAdded, MailboxDeletion => JavaMailboxDeletion, MailboxRenamed => JavaMailboxRenamed, MailboxSubscribedEvent => JavaMailboxSubscribedEvent, MailboxUnsubscribedEvent => JavaMailboxUnsubscribedEvent, MessageContentDeletionEvent => JavaMessageContentDeletionEvent, QuotaUsageUpdatedEvent => JavaQuotaUsageUpdatedEvent}
 import org.apache.james.mailbox.events.{MessageMoveEvent => JavaMessageMoveEvent}
 import org.apache.james.mailbox.model.{MailboxId, MessageId, MessageMoves, QuotaRoot, ThreadId, MailboxACL => JavaMailboxACL, MessageMetaData => JavaMessageMetaData, Quota => JavaQuota}
 import org.apache.james.mailbox.quota.QuotaRootDeserializer
@@ -147,12 +147,9 @@ private object DTO {
                                          headerBlobId: Option[String],
                                          headerContent: Option[String],
                                          bodyBlobId: String,
-                                         mailboxPath: Option[String] = None) extends Event {
-    override def toJava: JavaEvent = new JavaMessageContentDeletionEvent(eventId, username, mailboxId, mailboxACL.map(_.toJava).getOrElse(new JavaMailboxACL()), messageId, size, internalDate, DTOs.Flags.toJavaFlags(flags.getOrElse(DTOs.Flags.empty)), hasAttachments, headerBlobId.toJava, headerContent.toJava, bodyBlobId, mailboxPath.toJava)
-  }
-
-  case class MessageUnreferencedEvent(eventId: EventId, contentDeletion: MessageContentDeletionEvent) extends Event {
-    override def toJava: JavaEvent = new JavaMessageUnreferencedEvent(eventId, contentDeletion.toJava.asInstanceOf[JavaMessageContentDeletionEvent])
+                                         mailboxPath: Option[String] = None,
+                                         hasAdditionalReferences: Option[Boolean] = None) extends Event {
+    override def toJava: JavaEvent = new JavaMessageContentDeletionEvent(eventId, username, mailboxId, mailboxACL.map(_.toJava).getOrElse(new JavaMailboxACL()), messageId, size, internalDate, DTOs.Flags.toJavaFlags(flags.getOrElse(DTOs.Flags.empty)), hasAttachments, headerBlobId.toJava, headerContent.toJava, bodyBlobId, mailboxPath.toJava, hasAdditionalReferences.getOrElse(true))
   }
 }
 
@@ -261,7 +258,8 @@ private object ScalaConverter {
       headerBlobId = event.headerBlobId().toScala,
       bodyBlobId = event.bodyBlobId(),
       headerContent = event.headerContent().toScala,
-      mailboxPath = event.mailboxPath().toScala)
+      mailboxPath = event.mailboxPath().toScala,
+      hasAdditionalReferences = Some(event.hasAdditionalReferences()).filterNot(identity))
 
   def toScala(javaEvent: JavaEvent): Event = javaEvent match {
     case e: JavaAdded => toScala(e)
@@ -276,7 +274,6 @@ private object ScalaConverter {
     case e: JavaMailboxSubscribedEvent => toScala(e)
     case e: JavaMailboxUnsubscribedEvent => toScala(e)
     case e: JavaMessageContentDeletionEvent => toScala(e)
-    case e: JavaMessageUnreferencedEvent => DTO.MessageUnreferencedEvent(e.eventId(), toScala(e.contentDeletion()))
     case _ => throw new RuntimeException("no Scala conversion known")
   }
 }
@@ -463,8 +460,7 @@ class JsonSerialize(mailboxIdFactory: MailboxId.Factory, messageIdFactory: Messa
     private val flagsUpdatedF: OFormat[DTO.FlagsUpdated] = Json.format[DTO.FlagsUpdated]
     private val mailboxSubscribedEventF: OFormat[DTO.MailboxSubscribedEvent] = Json.format[DTO.MailboxSubscribedEvent]
     private val mailboxUnSubscribedEventF: OFormat[DTO.MailboxUnSubscribedEvent] = Json.format[DTO.MailboxUnSubscribedEvent]
-    private implicit val messageContentDeletionEventF: OFormat[DTO.MessageContentDeletionEvent] = Json.format[DTO.MessageContentDeletionEvent]
-    private val messageUnreferencedEventF: OFormat[DTO.MessageUnreferencedEvent] = Json.format[DTO.MessageUnreferencedEvent]
+    private val messageContentDeletionEventF: OFormat[DTO.MessageContentDeletionEvent] = Json.format[DTO.MessageContentDeletionEvent]
 
     implicit val eventOFormat: OFormat[Event] = OFormat(
       Reads[Event] {
@@ -481,7 +477,6 @@ class JsonSerialize(mailboxIdFactory: MailboxId.Factory, messageIdFactory: Messa
           case ("MailboxSubscribedEvent", payload) => mailboxSubscribedEventF.reads(payload)
           case ("MailboxUnSubscribedEvent", payload) => mailboxUnSubscribedEventF.reads(payload)
           case ("MessageContentDeletionEvent", payload) => messageContentDeletionEventF.reads(payload)
-          case ("MessageUnreferencedEvent", payload) => messageUnreferencedEventF.reads(payload)
           case (unknown, _) => JsError(s"unknown event type: $unknown")
         }
         case _ => JsError("expected a single-key object describing an event")
@@ -499,7 +494,6 @@ class JsonSerialize(mailboxIdFactory: MailboxId.Factory, messageIdFactory: Messa
         case e: DTO.MailboxSubscribedEvent => JsObject(Seq("MailboxSubscribedEvent" -> mailboxSubscribedEventF.writes(e)))
         case e: DTO.MailboxUnSubscribedEvent => JsObject(Seq("MailboxUnSubscribedEvent" -> mailboxUnSubscribedEventF.writes(e)))
         case e: DTO.MessageContentDeletionEvent => JsObject(Seq("MessageContentDeletionEvent" -> messageContentDeletionEventF.writes(e)))
-        case e: DTO.MessageUnreferencedEvent => JsObject(Seq("MessageUnreferencedEvent" -> messageUnreferencedEventF.writes(e)))
       })
 
     def toJson(event: Event): String = Json.toJson(event).toString()

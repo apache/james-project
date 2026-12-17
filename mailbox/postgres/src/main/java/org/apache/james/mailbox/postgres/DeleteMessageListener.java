@@ -38,7 +38,6 @@ import org.apache.james.events.Group;
 import org.apache.james.mailbox.events.MailboxEvents;
 import org.apache.james.mailbox.events.MailboxEvents.Expunged;
 import org.apache.james.mailbox.events.MailboxEvents.MailboxDeletion;
-import org.apache.james.mailbox.events.MailboxEvents.MessageUnreferencedEvent;
 import org.apache.james.mailbox.model.MailboxACL;
 import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.MailboxPath;
@@ -158,11 +157,8 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
         return Mono.zip(postgresMessageDAO.retrieveMessage(messageId), mailboxACL(owner, mailboxId))
             .flatMap(tuple -> dispatchThenKeepIfUnreferenced(Mono.defer(() -> isUnreferenced(messageId, postgresMailboxMessageDAO)),
                     dispatchMessageContentDeletionEvent(mailboxId, owner, tuple.getT2(), flags, tuple.getT1(), mailboxPath), messageId)
-                .flatMap(msgId -> deleteBodyBlob(msgId, postgresMessageDAO)
-                    .then(deleteAttachmentIfEnabled(msgId, attachmentDAO))
-                    .then(threadDAO.deleteSome(owner, msgId))
-                    .then(postgresMessageDAO.deleteByMessageId(msgId))
-                    .then(dispatchMessageUnreferencedEvent(mailboxId, owner, tuple.getT2(), flags, tuple.getT1(), mailboxPath))));
+                .flatMap(msgId -> deleteMessage(msgId, owner, postgresMessageDAO, attachmentDAO, threadDAO,
+                    dispatchMessageUnreferencedEvent(mailboxId, owner, tuple.getT2(), flags, tuple.getT1(), mailboxPath))));
     }
 
     private Mono<Void> handleMessageDeletion(PostgresMessageDAO postgresMessageDAO,
@@ -178,11 +174,18 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
         return postgresMessageDAO.retrieveMessage(messageId)
             .flatMap(messageRepresentation -> dispatchThenKeepIfUnreferenced(Mono.defer(() -> isUnreferenced(messageId, postgresMailboxMessageDAO)),
                     dispatchMessageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, messageRepresentation, mailboxPath), messageId)
-                .flatMap(msgId -> deleteBodyBlob(msgId, postgresMessageDAO)
-                    .then(deleteAttachmentIfEnabled(messageId, attachmentDAO))
-                    .then(threadDAO.deleteSome(owner, messageId))
-                    .then(postgresMessageDAO.deleteByMessageId(messageId))
-                    .then(dispatchMessageUnreferencedEvent(mailboxId, owner, mailboxACL, flags, messageRepresentation, mailboxPath))));
+                .flatMap(msgId -> deleteMessage(msgId, owner, postgresMessageDAO, attachmentDAO, threadDAO,
+                    dispatchMessageUnreferencedEvent(mailboxId, owner, mailboxACL, flags, messageRepresentation, mailboxPath))));
+    }
+
+    private Mono<Void> deleteMessage(PostgresMessageId messageId, Username owner, PostgresMessageDAO postgresMessageDAO,
+                                     PostgresAttachmentDAO attachmentDAO, PostgresThreadDAO threadDAO,
+                                     Mono<Void> dispatchMessageUnreferencedEvent) {
+        return deleteBodyBlob(messageId, postgresMessageDAO)
+            .then(deleteAttachmentIfEnabled(messageId, attachmentDAO))
+            .then(threadDAO.deleteSome(owner, messageId))
+            .then(postgresMessageDAO.deleteByMessageId(messageId))
+            .then(dispatchMessageUnreferencedEvent);
     }
 
     /**
@@ -206,7 +209,7 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
 
     private Mono<Void> dispatchMessageContentDeletionEvent(MailboxId mailboxId, Username owner, MailboxACL mailboxACL, Flags flags, MessageRepresentation message, MailboxPath mailboxPath) {
         return headerContent(message)
-            .flatMap(headerContent -> Mono.from(contentDeletionEventBus.dispatch(messageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, message, headerContent, mailboxPath),
+            .flatMap(headerContent -> Mono.from(contentDeletionEventBus.dispatch(messageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, message, headerContent, mailboxPath, true),
                 ImmutableSet.of())));
     }
 
@@ -221,7 +224,7 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
         }
         return headerContent(message)
             .flatMap(headerContent -> Mono.from(contentDeletionEventBus.dispatch(
-                new MessageUnreferencedEvent(Event.EventId.random(), messageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, message, headerContent, mailboxPath)),
+                messageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, message, headerContent, mailboxPath, false),
                 ImmutableSet.of())));
     }
 
@@ -230,7 +233,7 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
             .subscribeOn(ReactorUtils.BLOCKING_CALL_WRAPPER);
     }
 
-    private MailboxEvents.MessageContentDeletionEvent messageContentDeletionEvent(MailboxId mailboxId, Username owner, MailboxACL mailboxACL, Flags flags, MessageRepresentation message, String headerContent, MailboxPath mailboxPath) {
+    private MailboxEvents.MessageContentDeletionEvent messageContentDeletionEvent(MailboxId mailboxId, Username owner, MailboxACL mailboxACL, Flags flags, MessageRepresentation message, String headerContent, MailboxPath mailboxPath, boolean hasAdditionalReferences) {
         return EventFactory.messageContentDeleted()
             .randomEventId()
             .user(owner)
@@ -244,6 +247,7 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
             .bodyBlobId(message.getBodyBlobId().asString())
             .headerContent(headerContent)
             .mailboxPath(mailboxPath.asString())
+            .hasAdditionalReferences(hasAdditionalReferences)
             .build();
     }
 

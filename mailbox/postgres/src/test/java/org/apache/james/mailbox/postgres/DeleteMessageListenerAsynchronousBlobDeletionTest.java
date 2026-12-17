@@ -50,7 +50,6 @@ import org.apache.james.mailbox.MessageManager;
 import org.apache.james.mailbox.StringBackedAttachmentIdFactory;
 import org.apache.james.mailbox.acl.UnionMailboxACLResolver;
 import org.apache.james.mailbox.events.MailboxEvents.MessageContentDeletionEvent;
-import org.apache.james.mailbox.events.MailboxEvents.MessageUnreferencedEvent;
 import org.apache.james.mailbox.model.FetchGroup;
 import org.apache.james.mailbox.model.Mailbox;
 import org.apache.james.mailbox.model.MailboxId;
@@ -218,7 +217,7 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
     private Queue<Pair<Boolean, Boolean>> recordContentDeletions(PostgresMessageId messageId) {
         Queue<Pair<Boolean, Boolean>> deletedAndStoredWhenHandled = new ConcurrentLinkedQueue<>();
         contentDeletionEventBus.register(new ContentDeletionListener(event -> postgresMessageDAO().retrieveMessage(messageId).hasElement()
-            .doOnNext(stored -> deletedAndStoredWhenHandled.add(Pair.of(event instanceof MessageUnreferencedEvent, stored)))
+            .doOnNext(stored -> deletedAndStoredWhenHandled.add(Pair.of(!((MessageContentDeletionEvent) event).hasAdditionalReferences(), stored)))
             .then()));
         return deletedAndStoredWhenHandled;
     }
@@ -257,7 +256,7 @@ class DeleteMessageListenerAsynchronousBlobDeletionTest {
 
         @Override
         public boolean isHandling(Event event) {
-            return event instanceof MessageContentDeletionEvent || event instanceof MessageUnreferencedEvent;
+            return event instanceof MessageContentDeletionEvent;
         }
 
         @Override
