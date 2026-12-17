@@ -378,4 +378,59 @@ class MessageParserImplTest {
 
         assertThat(result.getAttachments().get(0).getName()).contains("a b");
     }
+
+    private List<ParsedAttachment> attachmentsOfAlternativeWithHtmlPart(String htmlPartHeaders) throws Exception {
+        String message = "Content-Type: multipart/alternative; boundary=\"b\"\r\n" +
+            "\r\n" +
+            "--b\r\n" +
+            htmlPartHeaders +
+            "\r\n" +
+            "<p>the body</p>\r\n" +
+            "--b--\r\n";
+        return testee.retrieveAttachments(new ByteArrayInputStream(message.getBytes(StandardCharsets.UTF_8)))
+            .getAttachments();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "Content-Type: text/html; charset=UTF-8\r\n",
+        "Content-Type: text/html; charset=UTF-8\r\nContent-Disposition: inline\r\n",
+        "Content-Type: text/html; charset=UTF-8; name=\"page.html\"\r\n"})
+    void retrieveAttachmentsShouldNotKeepTheBodyOfAnAlternative(String htmlPartHeaders) throws Exception {
+        assertThat(attachmentsOfAlternativeWithHtmlPart(htmlPartHeaders)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "Content-Type: text/html; charset=UTF-8\r\nContent-Disposition: attachment\r\n",
+        "Content-Type: text/html; charset=UTF-8\r\nContent-Disposition: inline; filename=\"page.html\"\r\n",
+        "Content-Type: text/html; charset=UTF-8; name=\"page.html\"\r\nContent-Disposition: inline\r\n",
+        "Content-Type: text/html; charset=UTF-8; name*=UTF-8''r%C3%A9sum%C3%A9.html\r\nContent-Disposition: inline\r\n",
+        "Content-Type: text/html; charset=UTF-8\r\nContent-Disposition: inline\r\nContent-ID: <part@domain.tld>\r\n"})
+    void retrieveAttachmentsShouldKeepAFileInAnAlternative(String htmlPartHeaders) throws Exception {
+        assertThat(attachmentsOfAlternativeWithHtmlPart(htmlPartHeaders)).hasSize(1);
+    }
+
+    @Test
+    void retrieveAttachmentsShouldNotKeepASinglePartInlineTextBody() throws Exception {
+        String message = "Content-Type: text/plain; charset=UTF-8\r\n" +
+            "Content-Disposition: inline\r\n" +
+            "\r\n" +
+            "the body\r\n";
+
+        assertThat(testee.retrieveAttachments(new ByteArrayInputStream(message.getBytes(StandardCharsets.UTF_8))).getAttachments())
+            .isEmpty();
+    }
+
+    @Test
+    void retrieveAttachmentsShouldKeepASinglePartTextAttachment() throws Exception {
+        String message = "Content-Type: text/plain; charset=UTF-8\r\n" +
+            "Content-Disposition: attachment; filename=\"notes.txt\"\r\n" +
+            "\r\n" +
+            "the notes\r\n";
+
+        assertThat(testee.retrieveAttachments(new ByteArrayInputStream(message.getBytes(StandardCharsets.UTF_8))).getAttachments())
+            .singleElement()
+            .satisfies(attachment -> assertThat(attachment.getName()).contains("notes.txt"));
+    }
 }

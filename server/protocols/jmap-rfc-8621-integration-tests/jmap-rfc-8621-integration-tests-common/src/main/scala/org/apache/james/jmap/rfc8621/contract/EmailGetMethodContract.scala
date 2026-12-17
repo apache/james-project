@@ -55,6 +55,8 @@ import org.apache.james.utils.DataProbeImpl
 import org.assertj.core.api.Assertions.assertThat
 import org.awaitility.Awaitility
 import org.junit.jupiter.api.{BeforeEach, Test}
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import play.api.libs.json.Json
 
 object EmailGetMethodContract {
@@ -5244,6 +5246,57 @@ trait EmailGetMethodContract {
          |    "textBody": [],
          |    "attachments": []
          |}""".stripMargin)
+  }
+
+  @ParameterizedTest
+  @CsvSource(Array(
+    "alternative-inline-html-only.eml, 0",
+    "single-part-inline-text.eml, 0",
+    "mixed-inline-html-unnamed.eml, 1",
+    "alternative-inline-html-rfc2231-name.eml, 1"))
+  def attachmentsShouldNotDependOnTheReadLevel(eml: String, expectedAttachmentCount: Int, server: GuiceJamesServer): Unit = {
+    val path = MailboxPath.inbox(BOB)
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(path)
+    val messageId: MessageId = server.getProbe(classOf[MailboxProbeImpl])
+      .appendMessage(BOB.asString, path, AppendCommand.from(
+        ClassLoaderUtils.getSystemResourceAsSharedStream(s"eml/$eml")))
+      .getMessageId
+
+    def attachmentTypes(properties: String): java.util.List[String] = {
+      val request =
+        s"""{
+           |  "using": [
+           |    "urn:ietf:params:jmap:core",
+           |    "urn:ietf:params:jmap:mail"],
+           |  "methodCalls": [[
+           |    "Email/get",
+           |    {
+           |      "accountId": "29883977c13473ae7cb7678ef767cbfbaffc8a44a6e463d971d23a65c1dc4af6",
+           |      "ids": ["${messageId.serialize}"],
+           |      "properties": $properties,
+           |      "bodyProperties": ["type"]
+           |    },
+           |    "c1"]]
+           |}""".stripMargin
+      `given`
+        .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+        .body(request)
+      .when
+        .post
+      .`then`
+        .statusCode(SC_OK)
+        .contentType(JSON)
+        .extract
+        .jsonPath()
+        .getList[String]("methodResponses[0][1].list[0].attachments.type")
+    }
+
+    // The fast view lists the attachments stored when the message was parsed, the full view parses the message again
+    val fastView = attachmentTypes("""["attachments"]""")
+    val fullView = attachmentTypes("""["attachments", "htmlBody"]""")
+
+    assertThat(fastView).hasSize(expectedAttachmentCount)
+    assertThat(fullView).isEqualTo(fastView)
   }
 
   @Test
