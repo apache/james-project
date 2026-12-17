@@ -1,0 +1,16 @@
+Return-Path: <no_reply@example.com>
+From: Notifications <no_reply@example.com>
+To: bob@domain.tld
+Subject: HTML only body
+Date: Wed, 16 Dec 2026 10:00:00 +0000
+Message-ID: <html-only-inline@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="boundary"
+
+--boundary
+Content-Type: text/html; charset=ISO-8859-1
+Content-Transfer-Encoding: 7bit
+Content-Disposition: inline
+
+<html><body><p>HTML only body</p></body></html>
+--boundary--
