@@ -23,37 +23,14 @@ import jakarta.inject.Inject;
 
 import org.apache.james.core.Username;
 import org.apache.james.user.api.DelegationStore;
-import org.apache.james.user.api.UsersRepository;
 import org.reactivestreams.Publisher;
 
-import reactor.core.publisher.Mono;
-
 public class PostgresDelegationStore implements DelegationStore {
-    public interface UserExistencePredicate {
-        Mono<Boolean> exists(Username username);
-    }
-
-    public static class UserExistencePredicateImplementation implements UserExistencePredicate {
-        private final UsersRepository usersRepository;
-
-        @Inject
-        UserExistencePredicateImplementation(UsersRepository usersRepository) {
-            this.usersRepository = usersRepository;
-        }
-
-        @Override
-        public Mono<Boolean> exists(Username username) {
-            return Mono.from(usersRepository.containsReactive(username));
-        }
-    }
-
     private final PostgresUsersDAO postgresUsersDAO;
-    private final UserExistencePredicate userExistencePredicate;
 
     @Inject
-    public PostgresDelegationStore(PostgresUsersDAO postgresUsersDAO, UserExistencePredicate userExistencePredicate) {
+    public PostgresDelegationStore(PostgresUsersDAO postgresUsersDAO) {
         this.postgresUsersDAO = postgresUsersDAO;
-        this.userExistencePredicate = userExistencePredicate;
     }
 
     @Override
@@ -68,8 +45,7 @@ public class PostgresDelegationStore implements DelegationStore {
 
     @Override
     public Publisher<Void> addAuthorizedUser(Username baseUser, Username userWithAccess) {
-        return userExistencePredicate.exists(userWithAccess)
-            .flatMap(targetUserExists -> postgresUsersDAO.addAuthorizedUser(baseUser, userWithAccess, targetUserExists));
+        return postgresUsersDAO.addAuthorizedUser(baseUser, userWithAccess);
     }
 
     @Override

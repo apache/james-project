@@ -22,7 +22,6 @@ package org.apache.james.user.postgres;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.util.concurrent.CompletableFuture;
 
 import org.apache.james.backends.postgres.PostgresExtension;
 import org.apache.james.core.Username;
@@ -48,7 +47,7 @@ public class PostgresDelegationStoreTest implements DelegationStoreContract {
     @BeforeEach
     void beforeEach() {
         postgresUsersDAO = new PostgresUsersDAO(postgresExtension.getDefaultPostgresExecutor(), PostgresUsersRepositoryConfiguration.DEFAULT);
-        postgresDelegationStore = new PostgresDelegationStore(postgresUsersDAO, any -> Mono.just(true));
+        postgresDelegationStore = new PostgresDelegationStore(postgresUsersDAO);
     }
 
     @Override
@@ -63,7 +62,6 @@ public class PostgresDelegationStoreTest implements DelegationStoreContract {
 
     @Test
     void virtualUsersShouldNotBeListed() {
-        postgresDelegationStore = new PostgresDelegationStore(postgresUsersDAO, any -> Mono.just(false));
         addUser(BOB);
 
         Mono.from(testee().addAuthorizedUser(ALICE).forUser(BOB)).block();
@@ -112,30 +110,10 @@ public class PostgresDelegationStoreTest implements DelegationStoreContract {
     }
 
     @Test
-    void removeAuthorizedUserShouldBeAtomic() {
-        addUser(ALICE);
+    void aRowHoldingOnlyDelegationsShouldNotBeAnAccount() throws Exception {
+        // ALICE was deleted once found to exist: her row is upserted to hold BOB's access to her account
         addUser(BOB);
         Mono.from(testee().addAuthorizedUser(BOB).forUser(ALICE)).block();
-
-        failUpdatesOfDelegatedUsers();
-        try {
-            assertThatThrownBy(() -> Mono.from(testee().removeAuthorizedUser(ALICE, BOB)).block());
-        } finally {
-            stopFailingUpdatesOfDelegatedUsers();
-        }
-
-        assertThat(Flux.from(testee().authorizedUsers(ALICE)).collectList().block())
-            .containsOnly(BOB);
-        assertThat(Flux.from(testee().delegatedUsers(BOB)).collectList().block())
-            .containsOnly(ALICE);
-    }
-
-    @Test
-    void aRowHoldingOnlyDelegationsShouldNotBeAnAccount() throws Exception {
-        // ALICE was deleted once found to exist: her row is upserted to hold the delegation
-        postgresDelegationStore = new PostgresDelegationStore(postgresUsersDAO, any -> Mono.just(true));
-        addUser(BOB);
-        Mono.from(testee().addAuthorizedUser(ALICE).forUser(BOB)).block();
 
         assertThat(postgresUsersDAO.contains(ALICE)).isFalse();
         assertThat(postgresUsersDAO.getUserByName(ALICE)).isEmpty();
@@ -145,8 +123,8 @@ public class PostgresDelegationStoreTest implements DelegationStoreContract {
 
     @Test
     void addUserShouldTakeOverARowHoldingOnlyDelegations() throws Exception {
-        postgresDelegationStore = new PostgresDelegationStore(postgresUsersDAO, any -> Mono.just(true));
         addUser(BOB);
+        Mono.from(testee().addAuthorizedUser(BOB).forUser(ALICE)).block();
         Mono.from(testee().addAuthorizedUser(ALICE).forUser(BOB)).block();
 
         addUser(ALICE);
@@ -158,9 +136,29 @@ public class PostgresDelegationStoreTest implements DelegationStoreContract {
     }
 
     @Test
+    void delegatedUsersShouldIgnoreTheLegacyDelegatedUsersColumn() {
+        addUser(ALICE);
+        addUser(BOB);
+        // Written by the previous implementation, which could leave it out of sync with authorized_users
+        executeSql("UPDATE users SET delegated_users = ARRAY['alice'] WHERE username = 'bob'");
+
+        assertThat(Flux.from(testee().delegatedUsers(BOB)).collectList().block())
+            .isEmpty();
+    }
+
+    @Test
+    void delegatedUsersShouldBeReadWithAGinIndex() {
+        assertThat(postgresExtension.getDefaultPostgresExecutor()
+                .executeRow(dslContext -> Mono.from(dslContext.resultQuery(
+                    "SELECT indexdef FROM pg_indexes WHERE tablename = 'users' AND indexname = 'users_authorized_users_index'")))
+                .map(record -> record.get(0, String.class))
+                .block())
+            .containsIgnoringCase("USING gin");
+    }
+
+    @Test
     void addUserShouldNotInheritAuthorizedUsersOfARowHoldingOnlyDelegations() throws Exception {
         // ALICE was deleted once found to exist: her row is upserted to hold BOB's access to her account
-        postgresDelegationStore = new PostgresDelegationStore(postgresUsersDAO, any -> Mono.just(true));
         addUser(BOB);
         Mono.from(testee().addAuthorizedUser(BOB).forUser(ALICE)).block();
 
@@ -190,7 +188,6 @@ public class PostgresDelegationStoreTest implements DelegationStoreContract {
     @Test
     void updateUserShouldNotTurnARowHoldingOnlyDelegationsIntoAnAccount() throws Exception {
         // ALICE was read, then deleted and her row upserted to hold BOB's access to her account
-        postgresDelegationStore = new PostgresDelegationStore(postgresUsersDAO, any -> Mono.just(true));
         addUser(BOB);
         Mono.from(testee().addAuthorizedUser(BOB).forUser(ALICE)).block();
         DefaultUser alice = new DefaultUser(ALICE, PostgresUsersRepositoryConfiguration.DEFAULT.getPreferredAlgorithm(),
@@ -225,47 +222,9 @@ public class PostgresDelegationStoreTest implements DelegationStoreContract {
             .containsOnly(ALICE);
     }
 
-    @Test
-    void clearShouldNotBreakADelegationAddedConcurrently() throws Exception {
-        addUser(ALICE);
-        addUser(BOB);
-        addUser(CEDRIC);
-        Mono.from(testee().addAuthorizedUser(ALICE).forUser(BOB)).block();
-
-        // Once BOB's authorized users are read, his transaction waits while CEDRIC is authorized
-        executeSql("CREATE OR REPLACE FUNCTION slow_update() RETURNS trigger AS $$ BEGIN PERFORM pg_sleep(1); RETURN NEW; END $$ LANGUAGE plpgsql");
-        executeSql("CREATE TRIGGER slow_users_update BEFORE UPDATE ON users FOR EACH ROW WHEN (OLD.username = 'alice') EXECUTE FUNCTION slow_update()");
-        try {
-            CompletableFuture<Void> removeAll = Mono.from(testee().clear(BOB)).toFuture();
-            Thread.sleep(300);
-            Mono.from(testee().addAuthorizedUser(CEDRIC).forUser(BOB)).block();
-            removeAll.get();
-        } finally {
-            executeSql("DROP TRIGGER IF EXISTS slow_users_update ON users");
-            executeSql("DROP FUNCTION IF EXISTS slow_update()");
-        }
-
-        assertThat(Flux.from(testee().authorizedUsers(BOB)).collectList().block())
-            .containsOnly(CEDRIC);
-        assertThat(Flux.from(testee().delegatedUsers(CEDRIC)).collectList().block())
-            .containsOnly(BOB);
-        assertThat(Flux.from(testee().delegatedUsers(ALICE)).collectList().block())
-            .isEmpty();
-    }
-
     private void slowDownUpdatesOfUsers() {
         executeSql("CREATE OR REPLACE FUNCTION slow_update() RETURNS trigger AS $$ BEGIN PERFORM pg_sleep(0.5); RETURN NEW; END $$ LANGUAGE plpgsql");
         executeSql("CREATE TRIGGER slow_users_update AFTER UPDATE ON users FOR EACH ROW EXECUTE FUNCTION slow_update()");
-    }
-
-    private void failUpdatesOfDelegatedUsers() {
-        executeSql("CREATE OR REPLACE FUNCTION fail_update() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'injected failure'; END $$ LANGUAGE plpgsql");
-        executeSql("CREATE TRIGGER fail_delegated_users_update BEFORE UPDATE OF delegated_users ON users FOR EACH ROW EXECUTE FUNCTION fail_update()");
-    }
-
-    private void stopFailingUpdatesOfDelegatedUsers() {
-        executeSql("DROP TRIGGER IF EXISTS fail_delegated_users_update ON users");
-        executeSql("DROP FUNCTION IF EXISTS fail_update()");
     }
 
     private void executeSql(String sql) {
