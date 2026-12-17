@@ -134,8 +134,6 @@ public class SimpleConnectionPool implements AutoCloseable, Startable {
                 if (updated) {
                     if (previous != null && previous != current) {
                         LOGGER.warn("Replacing current RabbitMQ connection...");
-                        // Its driver would otherwise recover it with the consumers the handlers below cancel and restart
-                        previous.abort();
                         return Flux.fromIterable(reconnectionHandlers)
                             .concatMap(handler -> handler.handleReconnection(current))
                             .then()

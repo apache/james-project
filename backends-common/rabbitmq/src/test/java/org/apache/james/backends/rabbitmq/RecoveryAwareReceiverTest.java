@@ -47,12 +47,11 @@ import com.rabbitmq.client.Connection;
 import reactor.core.Disposable;
 import reactor.core.publisher.Mono;
 import reactor.rabbitmq.ConsumeOptions;
-import reactor.rabbitmq.RabbitFlux;
 import reactor.rabbitmq.Receiver;
-import reactor.rabbitmq.ReceiverOptions;
 
-class SimpleConnectionPoolTest {
-    private static final String QUEUE = "simple-connection-pool-queue";
+class RecoveryAwareReceiverTest {
+    private static final String RESTARTED_QUEUE = "restarted-queue";
+    private static final String RECOVERED_QUEUE = "recovered-queue";
     private static final int PREFETCH = 10;
     private static final int MESSAGE_COUNT = 30;
     private static final Duration NETWORK_RECOVERY_INTERVAL = Duration.ofSeconds(2);
@@ -61,17 +60,19 @@ class SimpleConnectionPoolTest {
     static RabbitMQExtension rabbitMQExtension = RabbitMQExtension.singletonRabbitMQ()
         .isolationPolicy(RabbitMQExtension.IsolationPolicy.STRONG);
 
-    /**
-     * Restarts its consumer on the connection replacing a lost one, as the mail spooler and the event bus do.
-     */
-    private class RestartingConsumer implements SimpleConnectionPool.ReconnectionHandler {
+    private class QueueConsumer implements SimpleConnectionPool.ReconnectionHandler {
+        private final String queue;
         private final Set<String> received = ConcurrentHashMap.newKeySet();
         private Receiver receiver;
         private Disposable subscription;
 
+        QueueConsumer(String queue) {
+            this.queue = queue;
+        }
+
         void start() {
-            receiver = RabbitFlux.createReceiver(new ReceiverOptions().connectionMono(connectionPool.getResilientConnection()));
-            subscription = receiver.consumeManualAck(QUEUE, new ConsumeOptions().qos(PREFETCH))
+            receiver = new RecoveryAwareReceiver(connectionPool.getResilientConnection());
+            subscription = receiver.consumeManualAck(queue, new ConsumeOptions().qos(PREFETCH))
                 .subscribe(delivery -> {
                     received.add(new String(delivery.getBody(), UTF_8));
                     delivery.ack();
@@ -83,6 +84,9 @@ class SimpleConnectionPoolTest {
             receiver.close();
         }
 
+        /**
+         * Restarts the consumer on the connection replacing a lost one, as the mail spooler and the event bus do.
+         */
         @Override
         public Publisher<Void> handleReconnection(Connection connection) {
             return Mono.fromRunnable(() -> {
@@ -93,7 +97,8 @@ class SimpleConnectionPoolTest {
     }
 
     private SimpleConnectionPool connectionPool;
-    private RestartingConsumer consumer;
+    private QueueConsumer restartedConsumer;
+    private QueueConsumer recoveredConsumer;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -105,24 +110,56 @@ class SimpleConnectionPoolTest {
             .networkRecoveryIntervalInMs((int) NETWORK_RECOVERY_INTERVAL.toMillis())
             .build();
         connectionPool = new SimpleConnectionPool(new RabbitMQConnectionFactory(configuration), SimpleConnectionPool.Configuration.DEFAULT);
-        consumer = new RestartingConsumer();
-        connectionPool.init(ImmutableSet.of(consumer));
+        restartedConsumer = new QueueConsumer(RESTARTED_QUEUE);
+        recoveredConsumer = new QueueConsumer(RECOVERED_QUEUE);
+        connectionPool.init(ImmutableSet.of(restartedConsumer));
 
         try (Channel channel = connectionPool.getResilientConnection().block().createChannel()) {
-            channel.queueDeclare(QUEUE, DURABLE, !EXCLUSIVE, !AUTO_DELETE, ImmutableMap.of());
+            channel.queueDeclare(RESTARTED_QUEUE, DURABLE, !EXCLUSIVE, !AUTO_DELETE, ImmutableMap.of());
+            channel.queueDeclare(RECOVERED_QUEUE, DURABLE, !EXCLUSIVE, !AUTO_DELETE, ImmutableMap.of());
         }
-        consumer.start();
+        restartedConsumer.start();
+        recoveredConsumer.start();
     }
 
     @AfterEach
     void tearDown() {
         rabbitMQExtension.getRabbitMQ().unpause();
-        consumer.stop();
+        restartedConsumer.stop();
+        recoveredConsumer.stop();
         connectionPool.close();
     }
 
     @Test
-    void consumersRestartedOnANewConnectionShouldReceiveEveryMessageOnceTheLostConnectionCouldRecover() throws Exception {
+    void consumersRestartedOnANewConnectionShouldReceiveEveryMessageOnceTheLostConnectionRecovered() throws Exception {
+        Connection newConnection = loseTheConnectionUntilItRecovers();
+
+        try (Channel channel = newConnection.createChannel()) {
+            publish(channel, RESTARTED_QUEUE);
+
+            await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                assertThat(restartedConsumer.received).hasSize(MESSAGE_COUNT));
+            assertThat(channel.consumerCount(RESTARTED_QUEUE)).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void consumersNotRestartedShouldKeepConsumingOnTheRecoveredConnection() throws Exception {
+        Connection newConnection = loseTheConnectionUntilItRecovers();
+
+        try (Channel channel = newConnection.createChannel()) {
+            publish(channel, RECOVERED_QUEUE);
+
+            await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                assertThat(recoveredConsumer.received).hasSize(MESSAGE_COUNT));
+        }
+    }
+
+    /**
+     * The broker is paused until the connection misses its heartbeats, then the pool replaces the lost connection while
+     * its driver still recovers it.
+     */
+    private Connection loseTheConnectionUntilItRecovers() throws InterruptedException {
         Connection lostConnection = connectionPool.getResilientConnection().block();
         rabbitMQExtension.getRabbitMQ().pause();
         await().atMost(Duration.ofSeconds(30)).until(() -> !lostConnection.isOpen());
@@ -131,22 +168,17 @@ class SimpleConnectionPoolTest {
         Connection newConnection = connectionPool.getResilientConnection().block();
         // The driver of the lost connection retries its recovery every network recovery interval
         Thread.sleep(NETWORK_RECOVERY_INTERVAL.multipliedBy(3).toMillis());
-
-        try (Channel channel = newConnection.createChannel()) {
-            IntStream.range(0, MESSAGE_COUNT)
-                .forEach(i -> publish(channel, String.valueOf(i)));
-
-            await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
-                assertThat(consumer.received).hasSize(MESSAGE_COUNT));
-            assertThat(channel.consumerCount(QUEUE)).isEqualTo(1);
-        }
+        return newConnection;
     }
 
-    private void publish(Channel channel, String body) {
-        try {
-            channel.basicPublish("", QUEUE, null, body.getBytes(UTF_8));
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
+    private void publish(Channel channel, String queue) {
+        IntStream.range(0, MESSAGE_COUNT)
+            .forEach(i -> {
+                try {
+                    channel.basicPublish("", queue, null, String.valueOf(i).getBytes(UTF_8));
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
     }
 }
