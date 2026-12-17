@@ -70,7 +70,6 @@ import reactor.rabbitmq.ChannelPool;
 import reactor.rabbitmq.QueueSpecification;
 import reactor.rabbitmq.RabbitFlux;
 import reactor.rabbitmq.Receiver;
-import reactor.rabbitmq.ReceiverOptions;
 import reactor.rabbitmq.Sender;
 import reactor.rabbitmq.SenderOptions;
 import reactor.util.retry.Retry;
@@ -728,7 +727,7 @@ public class ReactorRabbitMQChannelPool implements ChannelPool, Startable {
     }
 
     public Receiver createReceiver() {
-        return RabbitFlux.createReceiver(new ReceiverOptions().connectionMono(connectionMono));
+        return new RecoveryAwareReceiver(connectionMono);
     }
 
     @Override
