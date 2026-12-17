@@ -55,6 +55,11 @@ public class UidMsnConverter {
     }
 
     private void addAllUnSynchronized(Collection<MessageUid> addedUids) {
+        if (!isEmpty() && allAfterLastUid(addedUids)) {
+            // Mails delivered to the selected mailbox: appending them avoids sorting the whole mailbox again
+            appendAll(addedUids);
+            return;
+        }
         if (usesInts) {
             if (uidsAsInts.isEmpty()) {
                 // Avoids intermediary tree structure
@@ -70,6 +75,19 @@ public class UidMsnConverter {
                 addAllToNonEmptyLongStructure(addedUids);
             }
         }
+    }
+
+    private boolean allAfterLastUid(Collection<MessageUid> addedUids) {
+        MessageUid lastUid = getLastUid().orElseThrow();
+        return addedUids.stream().allMatch(uid -> uid.compareTo(lastUid) > 0);
+    }
+
+    private void appendAll(Collection<MessageUid> addedUids) {
+        addedUids.stream()
+            .mapToLong(MessageUid::asLong)
+            .sorted()
+            .distinct()
+            .forEach(uid -> addUidUnSynchronized(MessageUid.of(uid)));
     }
 
     private void addAllToNonEmptyLongStructure(Collection<MessageUid> addedUids) {

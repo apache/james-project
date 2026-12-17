@@ -353,6 +353,49 @@ class UidMsnConverterTest {
     }
 
     @Test
+    void addAllOfUidsAfterTheLastOneShouldSortAndDeduplicateThem() {
+        testee.addUid(messageUid1);
+
+        testee.addAll(ImmutableList.of(messageUid4,
+            messageUid2,
+            messageUid4,
+            messageUid3));
+
+        assertThat(mapTesteeInternalDataToMsnByUid().entrySet())
+            .containsExactlyElementsOf(ImmutableMap.of(
+                1, messageUid1,
+                2, messageUid2,
+                3, messageUid3,
+                4, messageUid4).entrySet());
+    }
+
+    @Test
+    void addAllOfUidsAfterTheLastOneShouldSupportIntOverflow() {
+        testee.addUid(MessageUid.of(17));
+
+        testee.addAll(ImmutableList.of(MessageUid.of(Integer.MAX_VALUE + 2L),
+            MessageUid.of(36),
+            MessageUid.of(Integer.MAX_VALUE + 1L)));
+
+        assertThat(mapTesteeInternalDataToMsnByUid())
+            .isEqualTo(ImmutableMap.of(1, MessageUid.of(17),
+                2, MessageUid.of(36),
+                3, MessageUid.of(Integer.MAX_VALUE + 1L),
+                4, MessageUid.of(Integer.MAX_VALUE + 2L)));
+    }
+
+    @Test
+    void addAllOfAnEmptyCollectionShouldNotChangeTheMapping() {
+        testee.addUid(messageUid1);
+        testee.addUid(messageUid2);
+
+        testee.addAll(ImmutableList.of());
+
+        assertThat(mapTesteeInternalDataToMsnByUid())
+            .isEqualTo(ImmutableMap.of(1, messageUid1, 2, messageUid2));
+    }
+
+    @Test
     void addAllWithOutOfOrderIteratorShouldLeadToMonoticMSNToUIDConversion() {
         testee.addAll(ImmutableList.of(
             messageUid2,
