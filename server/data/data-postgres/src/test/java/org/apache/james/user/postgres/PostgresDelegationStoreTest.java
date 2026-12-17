@@ -28,6 +28,8 @@ import org.apache.james.backends.postgres.PostgresExtension;
 import org.apache.james.core.Username;
 import org.apache.james.user.api.DelegationStore;
 import org.apache.james.user.api.DelegationStoreContract;
+import org.apache.james.user.api.UsersRepositoryException;
+import org.apache.james.user.lib.model.DefaultUser;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -166,6 +168,21 @@ public class PostgresDelegationStoreTest implements DelegationStoreContract {
 
         assertThat(Flux.from(testee().authorizedUsers(ALICE)).collectList().block())
             .isEmpty();
+    }
+
+    @Test
+    void updateUserShouldNotTurnARowHoldingOnlyDelegationsIntoAnAccount() throws Exception {
+        // ALICE was read, then deleted and her row upserted to hold BOB's access to her account
+        postgresDelegationStore = new PostgresDelegationStore(postgresUsersDAO, any -> Mono.just(true));
+        addUser(BOB);
+        Mono.from(testee().addAuthorizedUser(BOB).forUser(ALICE)).block();
+        DefaultUser alice = new DefaultUser(ALICE, PostgresUsersRepositoryConfiguration.DEFAULT.getPreferredAlgorithm(),
+            PostgresUsersRepositoryConfiguration.DEFAULT.getPreferredAlgorithm());
+        alice.setPassword("password");
+
+        assertThatThrownBy(() -> postgresUsersDAO.updateUser(alice))
+            .isInstanceOf(UsersRepositoryException.class);
+        assertThat(postgresUsersDAO.contains(ALICE)).isFalse();
     }
 
     @Test

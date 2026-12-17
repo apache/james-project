@@ -109,6 +109,9 @@ public class PostgresUsersDAO implements UsersDAO {
                 .set(HASHED_PASSWORD, defaultUser.getHashedPassword())
                 .set(ALGORITHM, defaultUser.getHashAlgorithm().asString())
                 .where(USERNAME.eq(user.getUserName().asString()))
+                // A row holding only delegations is not an account: setting its password would grant its authorized
+                // users access to a new account, see addUser
+                .and(IS_ACCOUNT)
                 .returning(USERNAME)))
             .map(record -> record.get(USERNAME))
             .blockOptional()
