@@ -44,7 +44,6 @@ import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.MessageIdManager;
 import org.apache.james.mailbox.SessionProvider;
 import org.apache.james.mailbox.events.MailboxEvents.MessageContentDeletionEvent;
-import org.apache.james.mailbox.events.MailboxEvents.MessageUnreferencedEvent;
 import org.apache.james.mailbox.model.MessageId;
 import org.apache.james.mime4j.MimeIOException;
 import org.apache.james.mime4j.codec.DecodeMonitor;
@@ -96,23 +95,22 @@ public class DeletedMessageVaultDeletionListener implements EventListener.Reacti
 
     @Override
     public boolean isHandling(Event event) {
-        return event instanceof MessageContentDeletionEvent || event instanceof MessageUnreferencedEvent;
+        return event instanceof MessageContentDeletionEvent;
     }
 
     /**
      * A {@link MessageContentDeletionEvent} says a mailbox lost the message: it is copied for an owner who lost access to it.
-     * A {@link MessageUnreferencedEvent} says no mailbox references the message and its blobs are still stored: it is copied
-     * if not done yet (the two events have no order), then its blobs are deleted. Subclasses overriding this method must keep
-     * that deletion.
+     * Without additional references, no mailbox references the message and its blobs are still stored: it is copied if not
+     * done yet (the events have no order), then its blobs are deleted. Subclasses overriding this method must keep that deletion.
      */
     @Override
     public Publisher<Void> reactiveEvent(Event event) {
-        if (event instanceof MessageUnreferencedEvent messageUnreferencedEvent) {
-            return copy(messageUnreferencedEvent.contentDeletion())
-                .then(deleteBlobs(messageUnreferencedEvent.contentDeletion()));
-        }
         if (event instanceof MessageContentDeletionEvent contentDeletionEvent) {
-            return copy(contentDeletionEvent);
+            if (contentDeletionEvent.hasAdditionalReferences()) {
+                return copy(contentDeletionEvent);
+            }
+            return copy(contentDeletionEvent)
+                .then(deleteBlobs(contentDeletionEvent));
         }
         return Mono.empty();
     }
@@ -122,7 +120,7 @@ public class DeletedMessageVaultDeletionListener implements EventListener.Reacti
             .onErrorResume(ObjectNotFoundException.class, e -> Mono.from(deletedMessageVault.contains(contentDeletionEvent.getUsername(), contentDeletionEvent.messageId()))
                 .doOnNext(contained -> {
                     if (contained) {
-                        LOGGER.info("Blobs of message {} are already deleted: its MessageUnreferencedEvent copied it for {}", contentDeletionEvent.messageId(), contentDeletionEvent.getUsername().asString());
+                        LOGGER.info("Blobs of message {} are already deleted: the event without additional references copied it for {}", contentDeletionEvent.messageId(), contentDeletionEvent.getUsername().asString());
                     } else {
                         LOGGER.warn("Message {} is not copied to the deleted message vault of {}: its blobs were deleted before this event was handled", contentDeletionEvent.messageId(), contentDeletionEvent.getUsername().asString());
                     }
