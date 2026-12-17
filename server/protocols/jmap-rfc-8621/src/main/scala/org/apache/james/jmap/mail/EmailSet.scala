@@ -434,13 +434,19 @@ case class EmailCreationRequest(mailboxIds: MailboxIds,
     val parameterBuilder = Map.newBuilder[String, String]
       .addAll(parametersWithoutNameAndCharset(typeAsField))
 
-    attachment.name.foreach(name => parameterBuilder.addOne("name", EncoderUtil.encodeEncodedWord(name.value, Usage.TEXT_TOKEN)))
     attachment.charset.map(c => c.value).orElse(Option(typeAsField.getCharset))
       .foreach(charset => parameterBuilder.addOne("charset", charset))
 
-    Fields.contentType(typeAsField.getMimeType,
+    val field = Fields.contentType(typeAsField.getMimeType,
       parameterBuilder.result.asJava)
+    attachment.name.map(name => withName(field, name)).getOrElse(field)
   }
+
+  // Mail clients decode an RFC 2047 encoded word in the name parameter. Fields.contentType(String, Map) cannot carry it:
+  // it writes a value starting with "=?" as an encoded word of the whole value, so that it reads back literally.
+  private def withName(field: ContentTypeField, name: Name): ContentTypeField =
+    Fields.contentType(field.getBody + "; " +
+      EncoderUtil.encodeHeaderParameter("name", EncoderUtil.encodeEncodedWord(name.value, Usage.TEXT_TOKEN)))
 
   private def parametersWithoutNameAndCharset(typeAsField: ContentTypeField): Map[String, String] =
     typeAsField.getParameters
