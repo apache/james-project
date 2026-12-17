@@ -23,6 +23,8 @@ import static jakarta.mail.Folder.READ_WRITE;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.Socket;
@@ -32,6 +34,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
 import java.util.zip.Deflater;
+import java.util.zip.Inflater;
 
 import jakarta.mail.FetchProfile;
 import jakarta.mail.Session;
@@ -210,6 +213,71 @@ class IMAPServerCompressTest extends AbstractIMAPServerTest {
             out.flush();
             assertThat(in.readLine()).startsWith("i0 OK");
         }
+    }
+
+    @Test
+    void responsesOfSuccessiveCommandsShouldNotReferenceEachOther() throws Exception {
+        try (Socket socket = new Socket("127.0.0.1", port)) {
+            socket.setSoTimeout(10000);
+            InputStream in = socket.getInputStream();
+            OutputStream out = socket.getOutputStream();
+            readClearLine(in);
+            out.write(("a LOGIN " + USER.asString() + " " + USER_PASS + "\r\n").getBytes(StandardCharsets.US_ASCII));
+            assertThat(readClearLine(in)).startsWith("a OK");
+            out.write("c COMPRESS DEFLATE\r\n".getBytes(StandardCharsets.US_ASCII));
+            assertThat(readClearLine(in)).startsWith("c OK");
+
+            Deflater deflater = new Deflater(Deflater.DEFAULT_COMPRESSION, true);
+            Inflater inflater = new Inflater(true);
+            Inflater freshInflater = new Inflater(true);
+            try {
+                compressedResponse(in, out, deflater, inflater, "n1");
+                byte[] second = compressedResponse(in, out, deflater, inflater, "n2");
+
+                // A decompressor that never saw the first response decodes the second one
+                freshInflater.setInput(second);
+                byte[] inflated = new byte[1024];
+                int length = freshInflater.inflate(inflated);
+                assertThat(new String(inflated, 0, length, StandardCharsets.US_ASCII)).startsWith("n2 OK NOOP");
+            } finally {
+                deflater.end();
+                inflater.end();
+                freshInflater.end();
+            }
+        }
+    }
+
+    private static byte[] compressedResponse(InputStream in, OutputStream out, Deflater deflater, Inflater inflater, String tag) throws Exception {
+        deflater.setInput((tag + " NOOP\r\n").getBytes(StandardCharsets.US_ASCII));
+        byte[] command = new byte[1024];
+        out.write(command, 0, deflater.deflate(command, 0, command.length, Deflater.SYNC_FLUSH));
+        out.flush();
+
+        ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+        StringBuilder response = new StringBuilder();
+        byte[] buffer = new byte[1024];
+        byte[] inflated = new byte[4096];
+        while (!response.toString().matches("(?s)(.*\r\n)?" + tag + " OK[^\r]*\r\n")) {
+            int read = in.read(buffer);
+            assertThat(read).isPositive();
+            compressed.write(buffer, 0, read);
+            inflater.setInput(buffer, 0, read);
+            int length;
+            while ((length = inflater.inflate(inflated)) > 0) {
+                response.append(new String(inflated, 0, length, StandardCharsets.US_ASCII));
+            }
+        }
+        return compressed.toByteArray();
+    }
+
+    private static String readClearLine(InputStream in) throws Exception {
+        // Byte by byte: nothing following the line, possibly compressed, is consumed
+        StringBuilder line = new StringBuilder();
+        int read;
+        while ((read = in.read()) != -1 && read != '\n') {
+            line.append((char) read);
+        }
+        return line.toString();
     }
 
     @Test
