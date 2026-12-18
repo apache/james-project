@@ -22,11 +22,7 @@ package org.apache.james.transport.matchers;
 import java.util.Collection;
 
 import org.apache.james.core.MailAddress;
-import org.apache.james.util.FunctionalUtils;
-import org.apache.mailet.Attribute;
-import org.apache.mailet.AttributeName;
 import org.apache.mailet.AttributeUtils;
-import org.apache.mailet.AttributeValue;
 import org.apache.mailet.Mail;
 import org.apache.mailet.base.GenericMatcher;
 
@@ -42,22 +38,12 @@ import com.google.common.collect.ImmutableList;
  * 
  */
 public class SMTPIsAuthNetwork extends GenericMatcher {
-
-    /**
-     * The mail attribute which is set if the client is allowed to relay
-     */
-    private static final AttributeName SMTP_AUTH_NETWORK_NAME = AttributeName.of("org.apache.james.SMTPIsAuthNetwork");
-
     @Override
     public Collection<MailAddress> match(Mail mail) {
         return AttributeUtils
-            .getValueAndCastFromMail(mail, SMTP_AUTH_NETWORK_NAME, Boolean.class)
-            .filter(FunctionalUtils.identityPredicate())
-            .map(any -> mail.getRecipients())
+            .getValueAndCastFromMail(mail, Mail.CLIENT_IP_IS_AUTHORIZED.getName(), Boolean.class)
+            .filter(Boolean::booleanValue)
+            .map(ignored -> mail.getRecipients())
             .orElse(ImmutableList.of());
-    }
-
-    public static Attribute makeAttribute(Boolean value) {
-        return new Attribute(SMTP_AUTH_NETWORK_NAME, AttributeValue.of(value));
     }
 }
