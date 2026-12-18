@@ -133,6 +133,17 @@ class HashCollisionsTest extends AnyWordSpec with Matchers {
     }
   }
 
+  "Set deserialization" should {
+    // The hash code of a Long is the one of the exclusive or of its halves
+    "reject many elements sharing a hash code" in {
+      accumulatingSetReads[Long].reads(Json.toJson((1L to 100L).map(i => i << 32 | i))).isError should be(true)
+    }
+
+    "accept many usual elements" in {
+      accumulatingSetReads[Long].reads(Json.toJson(1L to 10000L)).map(_.size).asOpt should be(Some(10000))
+    }
+  }
+
   "Rights deserialization" should {
     // Leading null characters do not change the hash code of a name, unlike the one of the prefixed string
     "reject many entry keys sharing a hash code" in {

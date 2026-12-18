@@ -109,7 +109,13 @@ package object json {
   // Preferred over the play-json collection Reads by the serializers of this package, as defined in their lexical scope
   implicit def accumulatingListReads[A](implicit elementReads: Reads[A]): Reads[List[A]] = accumulatingSeqReads[A].map(_.toList)
   implicit def accumulatingImmutableSeqReads[A](implicit elementReads: Reads[A]): Reads[Seq[A]] = accumulatingSeqReads[A].map(values => values)
-  implicit def accumulatingSetReads[A](implicit elementReads: Reads[A]): Reads[Set[A]] = accumulatingSeqReads[A].map(_.toSet)
+  implicit def accumulatingSetReads[A](implicit elementReads: Reads[A]): Reads[Set[A]] =
+    json => accumulatingSeqReads[A].reads(json).flatMap(values =>
+      if (HashCollisions.areTooMany(values)) {
+        JsError(HashCollisions.ERROR_MESSAGE)
+      } else {
+        JsSuccess(values.toSet)
+      })
 
   @nowarn
   def mapWrites[K, V](keyWriter: K => String, valueWriter: Writes[V]): OWrites[Map[K, V]] =
