@@ -225,10 +225,9 @@ object HeaderURL {
 }
 
 object BracketHeader {
-  def sanitize(string: String): String = string match {
-    case s if s.startsWith("<") => sanitize(s.substring(1))
-    case s if s.endsWith(">") => sanitize(s.substring(0, s.length - 1))
-    case s => s
+  def sanitize(string: String): String = {
+    val withoutPrefix: String = string.dropWhile(_ == '<')
+    withoutPrefix.substring(0, withoutPrefix.lastIndexWhere(_ != '>') + 1)
   }
 }
 
