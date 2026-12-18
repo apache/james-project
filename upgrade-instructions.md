@@ -57,6 +57,7 @@ Change list:
  - [The james.protocols.mdc.hostname option is removed](#the-jamesprotocolsmdchostname-option-is-removed)
  - [Shipped SMTP and LMTP configurations limit the message size to 50M](#shipped-smtp-and-lmtp-configurations-limit-the-message-size-to-50m)
  - [JAMES-4230 Upgrade all nodes together when the deleted message vault is enabled](#james-4230-upgrade-all-nodes-together-when-the-deleted-message-vault-is-enabled)
+ - [Shipped SMTP and LMTP configurations limit mails to 1000 recipients](#shipped-smtp-and-lmtp-configurations-limit-mails-to-1000-recipients)
 
 ### JAMES-4230 Upgrade all nodes together when the deleted message vault is enabled
 
@@ -314,6 +315,32 @@ Concerned products: deployments based on the sample `smtpserver.xml` and `lmtpse
 The shipped configurations now set `maxmessagesize` to `50M` instead of `0` (unlimited), and LMTP accepts a size unit
 as SMTP does. Existing configuration files are not changed. Deployments built on the new samples that accept larger
 messages must raise `maxmessagesize`, `0` meaning unlimited.
+
+### Shipped SMTP and LMTP configurations limit mails to 1000 recipients
+
+Date: 19/12/2026
+
+Concerned products: all the products with a SMTP or a LMTP server
+
+The shipped `smtpserver.xml` and `lmtpserver.xml` now enable `MaxRcptHandler`: the recipients after the 1000th one of a mail
+are answered `452 4.5.3`. The accepted recipients are kept: clients are expected to send the mail again to the other ones,
+as defined by RFC 5321.
+
+Existing configuration files are not changed, hence have no limit. We recommend adding the handler at the beginning of each
+`handlerchain` of `smtpserver.xml` and `lmtpserver.xml`:
+
+```xml
+<handler class="org.apache.james.smtpserver.fastfail.MaxRcptHandler">
+    <maxRcpt>1000</maxRcpt>
+</handler>
+```
+
+`RemoteDelivery` only sends the mail again to the other recipients when `sendpartial` is `true`, and counts each 1000
+recipients as a retry: the recipients remaining after `maxRetries` bounce. Raise `maxRcpt` on the servers receiving mails with
+more recipients from another James server.
+
+For the servers already configuring `MaxRcptHandler`, `0` now means no limit and a missing `maxRcpt` means 1000, instead of
+refusing all the recipients. Negative values prevent the startup.
 
 ### POP3 UIDL unique-ids include the mailbox UIDVALIDITY
 

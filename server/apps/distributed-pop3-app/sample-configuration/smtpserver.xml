@@ -47,6 +47,10 @@
         <addressBracketsEnforcement>true</addressBracketsEnforcement>
         <smtpGreeting>Apache JAMES awesome SMTP Server</smtpGreeting>
         <handlerchain coreHandlersPackage="org.apache.james.smtpserver.NoAuthCmdHandlerLoader">
+            <!-- Limits the recipients of a mail, 0 meaning no limit. Remove this handler to accept any number of recipients -->
+            <handler class="org.apache.james.smtpserver.fastfail.MaxRcptHandler">
+                <maxRcpt>1000</maxRcpt>
+            </handler>
             <handler class="org.apache.james.smtpserver.fastfail.ValidRcptHandler"/>
         </handlerchain>
     </smtpserver>
@@ -85,6 +89,10 @@
         <addressBracketsEnforcement>true</addressBracketsEnforcement>
         <smtpGreeting>Apache JAMES awesome SMTP Server</smtpGreeting>
         <handlerchain>
+            <!-- Limits the recipients of a mail, 0 meaning no limit. Remove this handler to accept any number of recipients -->
+            <handler class="org.apache.james.smtpserver.fastfail.MaxRcptHandler">
+                <maxRcpt>1000</maxRcpt>
+            </handler>
             <handler class="org.apache.james.smtpserver.fastfail.ValidRcptHandler"/>
             <!-- Discloses a delegatee restricted to sending on behalf of the delegator in the Sender header field -->
             <handler class="org.apache.james.smtpserver.DelegatedSenderHook"/>
@@ -126,6 +134,10 @@
         <addressBracketsEnforcement>true</addressBracketsEnforcement>
         <smtpGreeting>Apache JAMES awesome SMTP Server</smtpGreeting>
         <handlerchain>
+            <!-- Limits the recipients of a mail, 0 meaning no limit. Remove this handler to accept any number of recipients -->
+            <handler class="org.apache.james.smtpserver.fastfail.MaxRcptHandler">
+                <maxRcpt>1000</maxRcpt>
+            </handler>
             <handler class="org.apache.james.smtpserver.fastfail.ValidRcptHandler"/>
             <!-- Discloses a delegatee restricted to sending on behalf of the delegator in the Sender header field -->
             <handler class="org.apache.james.smtpserver.DelegatedSenderHook"/>

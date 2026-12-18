@@ -45,6 +45,10 @@
         </errorMessages>
         -->
         <handlerchain>
+            <!-- Limits the recipients of a mail, 0 meaning no limit. Remove this handler to accept any number of recipients -->
+            <handler class="org.apache.james.smtpserver.fastfail.MaxRcptHandler">
+                <maxRcpt>1000</maxRcpt>
+            </handler>
             <handler class="org.apache.james.lmtpserver.CoreCmdHandlerLoader"/>
         </handlerchain>
     </lmtpserver>

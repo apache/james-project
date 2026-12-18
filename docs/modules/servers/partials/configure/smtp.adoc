@@ -109,6 +109,9 @@ Every `handler` element must have the string attribute `class`.
 They are inserted in order at the beginning of the handlerchain.
 The handlers of the `coreHandlersPackage` or `jmxHandlersPackage` do not need their own `handler` elements.
 
+The shipped configuration limits the recipients of a mail to 1000 with
+xref:{pages-path}/configure/smtp-hooks.adoc#_maxrcpthandler[MaxRcptHandler].
+
 See xref:{pages-path}/configure/smtp-hooks.adoc[this page] for a list of handlers that are included in James.
 
 | `disabledFeatures`
@@ -306,6 +309,9 @@ The `handlerchain` element may contain an arbitrary number of `handler` elements
 Every `handler` element must have the string attribute `class`.
 They are inserted in order at the beginning of the handlerchain.
 The handlers of the `coreHandlersPackage` or `jmxHandlersPackage` do not need their own `handler` elements.
+
+The shipped configuration limits the recipients of a mail to 1000 with
+xref:{pages-path}/configure/smtp-hooks.adoc#_maxrcpthandler[MaxRcptHandler].
 
 |===
 
