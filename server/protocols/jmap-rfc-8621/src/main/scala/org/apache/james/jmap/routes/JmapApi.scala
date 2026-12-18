@@ -34,6 +34,12 @@ import scala.jdk.CollectionConverters._
 
 object JMAPApi {
   val LOGGER: Logger = LoggerFactory.getLogger(classOf[JMAPApi])
+
+  /**
+   * The most levels of nested objects and arrays accepted in the arguments of a method call, the arguments being the first
+   * one. Each level of an Email/query filter uses two of them.
+   */
+  val MAX_ARGUMENTS_DEPTH: Int = 64
 }
 
 class JMAPApi (methods: Set[Method], defaultCapabilities: Set[CapabilityIdentifier], configuration: JmapRfc8621Configuration) {
@@ -99,10 +105,10 @@ class JMAPApi (methods: Set[Method], defaultCapabilities: Set[CapabilityIdentifi
     val idPaths = method.collect { case method: IdArguments => method.idPaths }.getOrElse(IdPaths.CONVENTIONAL)
     val context = invocation.processingContext
     // Deferred paths are computed on the expanded arguments, so that a `#update` result reference is deferred too.
-    val resolution = validateKeys(invocation.invocation)
+    val resolution = validateArguments(invocation.invocation)
       .flatMap(context.resolveResultReferences)
       // Result references bring objects of the former responses
-      .flatMap(validateKeys)
+      .flatMap(validateArguments)
       .flatMap(expanded => {
         val deferredPaths = method
           .collect { case method: DeferredCreationReferences => method.deferredCreationReferencePaths(expanded.arguments, context) }
@@ -112,7 +118,7 @@ class JMAPApi (methods: Set[Method], defaultCapabilities: Set[CapabilityIdentifi
 
     SFlux.fromPublisher(
       resolution match {
-        case Left(e @ (_: DuplicateArgumentException | _: AmbiguousArgumentException)) => SFlux.just[InvocationWithContext](InvocationWithContext(Invocation.error(
+        case Left(e @ (_: DuplicateArgumentException | _: AmbiguousArgumentException | _: TooDeepArgumentsException)) => SFlux.just[InvocationWithContext](InvocationWithContext(Invocation.error(
           errorCode = ErrorCode.InvalidArguments,
           description = e.message,
           methodCallId = invocation.invocation.methodCallId), invocation.processingContext))
@@ -148,6 +154,14 @@ class JMAPApi (methods: Set[Method], defaultCapabilities: Set[CapabilityIdentifi
               _ => SFlux.fromPublisher(method.process(capabilities, invocation, mailboxSession)))))
       .getOrElse(SFlux.just(InvocationWithContext(Invocation.error(ErrorCode.UnknownMethod, invocation.invocation.methodCallId), invocation.processingContext)))
       .onErrorResume(throwable => SMono.just(InvocationWithContext(Invocation.error(ErrorCode.ServerFail, throwable.getMessage, invocation.invocation.methodCallId), invocation.processingContext)))
+
+  // The depth is checked first: the arguments are then read recursively
+  private def validateArguments(invocation: Invocation): Either[ArgumentResolutionError, Invocation] =
+    if (JsonSize.isDeeperThan(invocation.arguments.value, JMAPApi.MAX_ARGUMENTS_DEPTH)) {
+      Left(TooDeepArgumentsException(JMAPApi.MAX_ARGUMENTS_DEPTH))
+    } else {
+      validateKeys(invocation)
+    }
 
   private def validateKeys(invocation: Invocation): Either[ArgumentResolutionError, Invocation] =
     if (JsonSize.existsKeys(invocation.arguments.value)(keys => keys.size > configuration.maxKeysInObject || SharedHashCodes.areTooMany(keys))) {
