@@ -23,7 +23,7 @@ import eu.timepit.refined.auto._
 import jakarta.inject.Inject
 import org.apache.james.jmap.core.CapabilityIdentifier.{CapabilityIdentifier, JMAP_CORE, JMAP_MAIL}
 import org.apache.james.jmap.core.Invocation.{Arguments, MethodName}
-import org.apache.james.jmap.core.{CapabilityIdentifier, Invocation, SessionTranslator}
+import org.apache.james.jmap.core.{CapabilityIdentifier, Invocation, JmapRfc8621Configuration, SessionTranslator}
 import org.apache.james.jmap.highlight.{SearchSnippetGetRequest, SearchSnippetGetResponse}
 import org.apache.james.jmap.json.SearchSnippetSerializer
 import org.apache.james.jmap.mail.UnparsedEmailId
@@ -44,6 +44,7 @@ import scala.util.Try
 class SearchSnippetGetMethod @Inject()(serializer: SearchSnippetSerializer,
                                        searchHighlighter: SearchHighlighter,
                                        messageIdFactory: MessageId.Factory,
+                                       val configuration: JmapRfc8621Configuration,
                                        val metricFactory: MetricFactory,
                                        val sessionSupplier: SessionSupplier,
                                        val sessionTranslator: SessionTranslator) extends MethodRequiringAccountId[SearchSnippetGetRequest] {
@@ -53,6 +54,7 @@ class SearchSnippetGetMethod @Inject()(serializer: SearchSnippetSerializer,
 
   override def getRequest(mailboxSession: MailboxSession, invocation: Invocation): Either[Exception, SearchSnippetGetRequest] = serializer.deserializeSearchSnippetGetRequest(invocation.arguments.value)
     .asEitherRequest
+    .flatMap(request => request.validate(configuration).map(_ => request))
 
   override def doProcess(capabilities: Set[CapabilityIdentifier], invocation: InvocationWithContext, mailboxSession: MailboxSession, request: SearchSnippetGetRequest): Publisher[InvocationWithContext] =
     processRequest(mailboxSession, invocation.invocation, request, capabilities)
