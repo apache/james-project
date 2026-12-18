@@ -30,7 +30,7 @@ import org.apache.james.jmap.http.MailboxesProvisioner
 import org.apache.james.jmap.json.MailboxSerializer
 import org.apache.james.jmap.mail.{Ids, Mailbox, MailboxFactory, MailboxGet, MailboxGetRequest, MailboxGetResponse, NotFound, PersonalNamespace, Subscriptions, UnparsedMailboxId}
 import org.apache.james.jmap.routes.SessionSupplier
-import org.apache.james.jmap.utils.quotas.{QuotaLoaderWithPreloadedDefault, QuotaLoaderWithPreloadedDefaultFactory}
+import org.apache.james.jmap.utils.quotas.{QuotaLoader, QuotaLoaderWithPreloadedDefaultFactory}
 import org.apache.james.mailbox.exception.MailboxNotFoundException
 import org.apache.james.mailbox.model.search.MailboxQuery
 import org.apache.james.mailbox.model.{MailboxId, MailboxMetaData, MailboxPath}
@@ -91,7 +91,7 @@ class MailboxGetMethod @Inject() (serializer: MailboxSerializer,
   override def doProcess(capabilities: Set[CapabilityIdentifier], invocation: InvocationWithContext, mailboxSession: MailboxSession, request: MailboxGetRequest): SMono[InvocationWithContext] = {
     val requestedProperties: Properties = request.properties.getOrElse(Mailbox.allProperties)
     (requestedProperties -- Mailbox.allProperties match {
-      case invalidProperties if invalidProperties.isEmpty() => getMailboxes(capabilities, request, mailboxSession)
+      case invalidProperties if invalidProperties.isEmpty() => getMailboxes(capabilities, request, Mailbox.propertiesFiltered(requestedProperties, capabilities), mailboxSession)
         .reduce(MailboxGetResults.empty())(MailboxGetResults.merge)
         .flatMap(mailboxes => retrieveState(capabilities, mailboxSession)
           .map(state => mailboxes.asResponse(request.accountId, state)))
@@ -121,22 +121,23 @@ class MailboxGetMethod @Inject() (serializer: MailboxSerializer,
       .flatMap(request => request.validate(configuration).map(_ => request))
   private def getMailboxes(capabilities: Set[CapabilityIdentifier],
                            mailboxGetRequest: MailboxGetRequest,
+                           returnedProperties: Properties,
                            mailboxSession: MailboxSession): SFlux[MailboxGetResults] =
     mailboxGetRequest.ids match {
       case None => provisioner.createMailboxesIfNeeded(mailboxSession)
-        .thenMany(getAllMailboxes(capabilities, mailboxSession))
+        .thenMany(getAllMailboxes(capabilities, returnedProperties, mailboxSession))
         .map(MailboxGetResults.found)
       case Some(Ids.EMPTY) => SFlux.empty
       case Some(ids) =>
-        SMono.zip(array => (array(0).asInstanceOf[QuotaLoaderWithPreloadedDefault],
+        SMono.zip(array => (array(0).asInstanceOf[QuotaLoader],
           array(1).asInstanceOf[Subscriptions]),
-          quotaFactory.loadFor(mailboxSession),
+          quotaFactory.loadFor(mailboxSession, returnedProperties),
           retrieveSubscriptions(mailboxSession))
           .flatMapMany {
             case (quotaLoader, subscriptions) => SFlux.fromIterable(ids.value)
               .flatMap(id => Try(mailboxIdFactory.fromString(id.id.value))
                 .fold(e => SMono.just(MailboxGetResults.notFound(id)),
-                  mailboxId => getMailboxResultById(capabilities, mailboxId, subscriptions, quotaLoader, mailboxSession)),
+                  mailboxId => getMailboxResultById(capabilities, mailboxId, subscriptions, quotaLoader, returnedProperties, mailboxSession)),
                 maxConcurrency = 5)
           }
     }
@@ -149,9 +150,10 @@ class MailboxGetMethod @Inject() (serializer: MailboxSerializer,
   private def getMailboxResultById(capabilities: Set[CapabilityIdentifier],
                                    mailboxId: MailboxId,
                                    subscriptions: Subscriptions,
-                                   quotaLoader: QuotaLoaderWithPreloadedDefault,
+                                   quotaLoader: QuotaLoader,
+                                   returnedProperties: Properties,
                                    mailboxSession: MailboxSession): SMono[MailboxGetResults] =
-    mailboxFactory.create(mailboxId, mailboxSession, quotaLoader, subscriptions)
+    mailboxFactory.create(mailboxId, mailboxSession, quotaLoader, subscriptions, returnedProperties)
       .map(mailbox => filterShared(capabilities, mailbox))
       .onErrorResume {
         case _: MailboxNotFoundException => SMono.just(MailboxGetResults.notFound(mailboxId))
@@ -169,12 +171,12 @@ class MailboxGetMethod @Inject() (serializer: MailboxSerializer,
     }
   }
 
-  private def getAllMailboxes(capabilities: Set[CapabilityIdentifier], mailboxSession: MailboxSession): SFlux[Mailbox] =
+  private def getAllMailboxes(capabilities: Set[CapabilityIdentifier], returnedProperties: Properties, mailboxSession: MailboxSession): SFlux[Mailbox] =
     SMono.zip(array => (array(0).asInstanceOf[Map[MailboxPath, MailboxMetaData]],
-          array(1).asInstanceOf[QuotaLoaderWithPreloadedDefault],
+          array(1).asInstanceOf[QuotaLoader],
           array(2).asInstanceOf[Subscriptions]),
         getAllMailboxesMetaData(capabilities, mailboxSession),
-        quotaFactory.loadFor(mailboxSession),
+        quotaFactory.loadFor(mailboxSession, returnedProperties),
         retrieveSubscriptions(mailboxSession))
       .flatMapMany {
         case (mailboxes, quotaLoader, subscriptions) => SFlux.fromIterable(mailboxes.values)
@@ -182,7 +184,8 @@ class MailboxGetMethod @Inject() (serializer: MailboxSerializer,
             mailboxSession = mailboxSession,
             subscriptions = subscriptions,
             allMailboxesMetadata = mailboxes,
-            quotaLoader = quotaLoader))
+            quotaLoader = quotaLoader),
+            maxConcurrency = 5)
       }
 
   private def getAllMailboxesMetaData(capabilities: Set[CapabilityIdentifier], mailboxSession: MailboxSession): SMono[Map[MailboxPath, MailboxMetaData]] =

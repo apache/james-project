@@ -10389,6 +10389,65 @@ trait MailboxSetMethodContract extends MailboxSetCreationDependencyContract with
   }
 
   @Test
+  def createSubfolderInSharedMailboxShouldReturnOwnerQuotasWhenHasReadRight(server: GuiceJamesServer): Unit = {
+    val ownerQuotas = s"""{
+                         |  "#private&${andreUsername.asString}": {
+                         |    "Storage": {"used": 0},
+                         |    "Message": {"used": 0}
+                         |  }
+                         |}""".stripMargin
+
+    val response = createSubfolderInSharedMailboxThenGetQuotas(server, new MailboxACL.Rfc4314Rights(Right.Lookup, Right.Read, Right.CreateMailbox))
+
+    assertThatJson(response).inPath("methodResponses[0][1].created.C42.quotas").isEqualTo(ownerQuotas)
+    assertThatJson(response).inPath("methodResponses[1][1].list[0].quotas").isEqualTo(ownerQuotas)
+  }
+
+  @Test
+  def createSubfolderInSharedMailboxShouldReturnSameQuotasAsGetWhenNoReadRight(server: GuiceJamesServer): Unit = {
+    val response = createSubfolderInSharedMailboxThenGetQuotas(server, new MailboxACL.Rfc4314Rights(Right.Lookup, Right.CreateMailbox))
+
+    assertThatJson(response).inPath("methodResponses[0][1].created.C42.quotas").isEqualTo("{}")
+    assertThatJson(response).inPath("methodResponses[1][1].list[0].quotas").isEqualTo("{}")
+  }
+
+  private def createSubfolderInSharedMailboxThenGetQuotas(server: GuiceJamesServer, rights: MailboxACL.Rfc4314Rights): String = {
+    val path = MailboxPath.forUser(andreUsername, "shared")
+    val sharedMailboxId: MailboxId = server.getProbe(classOf[MailboxProbeImpl]).createMailbox(path)
+    server.getProbe(classOf[ACLProbeImpl])
+      .replaceRights(path, bobUsername.asString, rights)
+
+    `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(s"""{
+               |   "using": [ "urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:apache:james:params:jmap:mail:shares", "urn:apache:james:params:jmap:mail:quota" ],
+               |   "methodCalls": [
+               |     [ "Mailbox/set",
+               |       {
+               |         "accountId": "$bobAccountId",
+               |         "create": {
+               |           "C42": {
+               |             "name": "child",
+               |             "parentId": "${sharedMailboxId.serialize}"
+               |           }
+               |         }
+               |       }, "c1"],
+               |     [ "Mailbox/get",
+               |       {
+               |         "accountId": "$bobAccountId",
+               |         "ids": ["#C42"],
+               |         "properties": ["id", "quotas"]
+               |       }, "c2"]]
+               |}""".stripMargin)
+    .when
+      .post
+    .`then`
+      .log().ifValidationFails()
+      .statusCode(SC_OK)
+      .extract.body.asString
+  }
+
+  @Test
   def renameSubfolderInSharedMailboxShouldSucceedWhenHasDeleteMailboxRight(server: GuiceJamesServer): Unit = {
     val parentPath = MailboxPath.forUser(andreUsername, "shared")
     val parentId: MailboxId = server.getProbe(classOf[MailboxProbeImpl]).createMailbox(parentPath)

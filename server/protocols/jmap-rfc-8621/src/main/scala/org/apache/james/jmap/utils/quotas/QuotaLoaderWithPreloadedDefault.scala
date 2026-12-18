@@ -20,14 +20,24 @@
 package org.apache.james.jmap.utils.quotas
 
 import jakarta.inject.Inject
+import org.apache.james.jmap.core.Properties
 import org.apache.james.jmap.mail.{QuotaRoot, Quotas}
 import org.apache.james.mailbox.MailboxSession
 import org.apache.james.mailbox.model.{MailboxPath, QuotaRoot => ModelQuotaRoot}
 import org.apache.james.mailbox.quota.UserQuotaRootResolver
 import reactor.core.scala.publisher.SMono
 
+import scala.collection.concurrent.TrieMap
 
 class QuotaLoaderWithPreloadedDefaultFactory @Inject()(quotaRootResolver: UserQuotaRootResolver, quotaReader: QuotaReader) {
+
+  // Only reads the quotas when they are part of the returned mailbox properties
+  def loadFor(session: MailboxSession, returnedProperties: Properties): SMono[QuotaLoader] =
+    if (returnedProperties.containsString("quotas")) {
+      loadFor(session)
+    } else {
+      SMono.just(NoQuotaLoader)
+    }
 
   def loadFor(session: MailboxSession): SMono[QuotaLoaderWithPreloadedDefault] =
     getUserDefaultQuotas(session)
@@ -43,15 +53,20 @@ class QuotaLoaderWithPreloadedDefaultFactory @Inject()(quotaRootResolver: UserQu
   }
 }
 
+/**
+ * Reads the quotas of each quota root at most once: an instance must not outlive the request it was loaded for.
+ */
 class QuotaLoaderWithPreloadedDefault(quotaRootResolver: UserQuotaRootResolver,
                                       quotaReader: QuotaReader,
                                       session: MailboxSession,
                                       preloadedUserDefaultQuotas: Quotas) extends QuotaLoader {
+  private val quotasByRoot: TrieMap[QuotaRoot, SMono[Quotas]] = TrieMap()
+
   override def getQuotas(mailboxPath: MailboxPath): SMono[Quotas] =
     if (mailboxPath.belongsTo(session)) {
       SMono.just(preloadedUserDefaultQuotas)
     } else {
-      val quotaRoot: ModelQuotaRoot = quotaRootResolver.getQuotaRoot(mailboxPath)
-      quotaReader.retrieveQuotas(QuotaRoot.toJmap(quotaRoot))
+      val quotaRoot: QuotaRoot = QuotaRoot.toJmap(quotaRootResolver.getQuotaRoot(mailboxPath))
+      quotasByRoot.getOrElseUpdate(quotaRoot, SMono.defer(() => quotaReader.retrieveQuotas(quotaRoot)).cache())
     }
 }

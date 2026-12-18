@@ -25,7 +25,7 @@ import org.apache.james.jmap.core.CapabilityIdentifier.JAMES_SHARES
 import org.apache.james.jmap.core.SetError.SetErrorDescription
 import org.apache.james.jmap.core.{ClientId, Id, IdOrCreationReference, Properties, ServerId, SetError}
 import org.apache.james.jmap.json.MailboxSerializer
-import org.apache.james.jmap.mail.{InvalidPatchException, InvalidUpdateException, IsSubscribed, MailboxCreationId, MailboxCreationRequest, MailboxCreationResponse, MailboxRights, MailboxSetRequest, Rights, SharedWithValidator, SortOrder, TotalEmails, TotalThreads, UnreadEmails, UnreadThreads, UnparsedMailboxId}
+import org.apache.james.jmap.mail.{InvalidPatchException, InvalidUpdateException, IsSubscribed, MailboxCreationId, MailboxCreationRequest, MailboxCreationResponse, MailboxFactory, MailboxRights, MailboxSetRequest, MayReadItems, Rights, SharedWithValidator, SortOrder, TotalEmails, TotalThreads, UnreadEmails, UnreadThreads, UnparsedMailboxId}
 import org.apache.james.jmap.method.MailboxSetCreatePerformer.{MailboxCreationFailure, MailboxCreationResults, MailboxCreationSuccess}
 import org.apache.james.jmap.routes.CreateProcessor.{BlockedByCycle, DependencyFailure, FailedCreation}
 import org.apache.james.jmap.routes.{CreateProcessor, ProcessingContext, SessionSupplier}
@@ -266,6 +266,14 @@ class MailboxSetCreatePerformer @Inject()(serializer: MailboxSerializer,
         throw e
     }
 
+  private def mayReadItems(mailboxSession: MailboxSession, path: MailboxPath, mailboxId: MailboxId): SMono[MayReadItems] =
+    if (path.belongsTo(mailboxSession)) {
+      SMono.just(MayReadItems(true))
+    } else {
+      SMono(mailboxManager.myRights(mailboxId, mailboxSession))
+        .map(rights => MayReadItems(rights.contains(JavaRight.Read)))
+    }
+
   private def createMailbox(mailboxSession: MailboxSession,
                             path: MailboxPath,
                             mailboxCreationRequest: MailboxCreationRequest): Either[Exception, MailboxCreationResponse] = {
@@ -284,7 +292,8 @@ class MailboxSetCreatePerformer @Inject()(serializer: MailboxSerializer,
       }
 
       val quotas = quotaFactory.loadFor(mailboxSession)
-        .flatMap(quotaLoader => quotaLoader.getQuotas(path))
+        .flatMap(quotaLoader => mayReadItems(mailboxSession, path, mailboxId)
+          .flatMap(mayReadItems => MailboxFactory.getQuotas(path, mayReadItems, quotaLoader)))
         .block()
 
       Right(MailboxCreationResponse(
