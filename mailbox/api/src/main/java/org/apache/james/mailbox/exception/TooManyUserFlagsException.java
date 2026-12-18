@@ -59,6 +59,15 @@ public class TooManyUserFlagsException extends MailboxException {
     }
 
     /**
+     * Validates a count of user flags, prior to building the corresponding {@link Flags}.
+     */
+    public static void validateCount(int userFlagsCount) throws TooManyUserFlagsException {
+        if (userFlagsCount > MAX_USER_FLAGS_PER_MESSAGE) {
+            throw tooMany(userFlagsCount);
+        }
+    }
+
+    /**
      * Validates a flags update. An update adding no user flag is always accepted, so that a message
      * already above the limit can still have its system flags updated and its user flags removed.
      */
@@ -84,7 +93,7 @@ public class TooManyUserFlagsException extends MailboxException {
     public static TooManyUserFlagsException of(Flags flags) {
         String[] userFlags = flags.getUserFlags();
         if (userFlags.length > MAX_USER_FLAGS_PER_MESSAGE) {
-            return new TooManyUserFlagsException("A message can not have more than " + MAX_USER_FLAGS_PER_MESSAGE + " user flags (got " + userFlags.length + ")");
+            return tooMany(userFlags.length);
         }
         return new TooManyUserFlagsException("The user flags of a message can not exceed " + MAX_USER_FLAGS_TOTAL_SIZE + " bytes (got " + totalSize(userFlags) + ")");
     }
@@ -109,6 +118,10 @@ public class TooManyUserFlagsException extends MailboxException {
             }
         }
         return exceeding;
+    }
+
+    private static TooManyUserFlagsException tooMany(int userFlagsCount) {
+        return new TooManyUserFlagsException("A message can not have more than " + MAX_USER_FLAGS_PER_MESSAGE + " user flags (got " + userFlagsCount + ")");
     }
 
     private static boolean exceedsLimit(String[] userFlags) {

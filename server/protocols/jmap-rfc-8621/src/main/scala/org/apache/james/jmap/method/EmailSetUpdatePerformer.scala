@@ -131,10 +131,12 @@ private object FlagsDelta {
 
   /**
    * The flags JMAP reads as these keywords: their flag, plus the stored user flags JMAP reads as one of them,
-   * for instance the user flag $SEEN for the $seen keyword.
+   * for instance the user flag $SEEN for the $seen keyword. Keywords that are not stored need no removal.
    */
   def flagsToRemove(keywords: Set[Keyword], storedFlags: Flags): Flags = {
-    val flags = Keywords(keywords).asFlags
+    val flags = new Flags()
+    keywords.intersect(keywordsOf(storedFlags))
+      .foreach(keyword => flags.add(keyword.asFlags))
     storedFlags.getUserFlags
       .filter(userFlag => Keyword.parse(userFlag).toOption.exists(keywords.contains))
       .foreach(userFlag => flags.add(userFlag))
@@ -222,7 +224,7 @@ class EmailSetUpdatePerformer @Inject() (serializer: EmailSetSerializer,
       .asScala.toList
 
   private def updateFlagsByRange(mailboxId: MailboxId,
-                                 flags: Flags,
+                                 flags: => Flags,
                                  ranges: List[MessageRange],
                                  metaData: Map[MessageId, Iterable[ComposedMessageIdWithMetaData]],
                                  updateMode: FlagsUpdateMode,
@@ -270,7 +272,8 @@ class EmailSetUpdatePerformer @Inject() (serializer: EmailSetSerializer,
     SFlux.fromIterable(validUpdates)
       .concatMap[EmailUpdateResult]({
         case (messageId, updatePatch) =>
-          updateSingleMessage(messageId, updatePatch, metaData.get(messageId).toList.flatten, session)
+          SMono.defer(() => updateSingleMessage(messageId, updatePatch, metaData.get(messageId).toList.flatten, session))
+            .onErrorResume(e => SMono.just[EmailUpdateResult](EmailUpdateFailure(EmailSet.asUnparsed(messageId), e)))
       })
       .collectSeq()
 
