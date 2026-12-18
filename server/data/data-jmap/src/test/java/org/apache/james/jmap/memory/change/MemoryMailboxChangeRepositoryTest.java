@@ -23,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.spy;
 
+import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -32,6 +33,7 @@ import org.apache.james.jmap.api.change.MailboxChangeRepositoryContract;
 import org.apache.james.jmap.api.change.State;
 import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.TestId;
+import org.apache.james.util.concurrency.ConcurrentTestRunner;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -98,5 +100,33 @@ public class MemoryMailboxChangeRepositoryTest implements MailboxChangeRepositor
 
         assertThat(mailboxChangeRepository.getSinceState(accountId(), referenceChange.getState(), Optional.empty()).block().getCreated())
             .containsExactlyElementsOf(concurrentChange.getCreated());
+    }
+
+    @Test
+    void readsShouldSupportConcurrentSaves() throws Exception {
+        MailboxChange referenceChange = newChange();
+        mailboxChangeRepository.save(referenceChange).block();
+
+        ConcurrentTestRunner.builder()
+            .operation((threadNumber, step) -> {
+                mailboxChangeRepository.save(newChange()).block();
+                mailboxChangeRepository.getSinceState(accountId(), State.INITIAL, Optional.empty()).block();
+                mailboxChangeRepository.getSinceState(accountId(), referenceChange.getState(), Optional.empty()).block();
+                mailboxChangeRepository.getLatestState(accountId()).block();
+                mailboxChangeRepository.getLatestStateWithDelegation(accountId()).block();
+            })
+            .threadCount(8)
+            .operationCount(100)
+            .runSuccessfullyWithin(Duration.ofMinutes(1));
+    }
+
+    private MailboxChange newChange() {
+        return MailboxChange.builder()
+            .accountId(accountId())
+            .state(stateFactory.generate())
+            .date(DATE)
+            .isCountChange(false)
+            .created(ImmutableList.of(generateNewMailboxId()))
+            .build();
     }
 }

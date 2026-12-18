@@ -23,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.spy;
 
+import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -32,6 +33,7 @@ import org.apache.james.jmap.api.change.EmailChangeRepositoryContract;
 import org.apache.james.jmap.api.change.State;
 import org.apache.james.mailbox.model.MessageId;
 import org.apache.james.mailbox.model.TestMessageId;
+import org.apache.james.util.concurrency.ConcurrentTestRunner;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -94,5 +96,33 @@ public class MemoryEmailChangeRepositoryTest implements EmailChangeRepositoryCon
 
         assertThat(emailChangeRepository.getSinceState(accountId(), referenceChange.getState(), Optional.empty()).block().getCreated())
             .containsExactlyElementsOf(concurrentChange.getCreated());
+    }
+
+    @Test
+    void readsShouldSupportConcurrentSaves() throws Exception {
+        EmailChange referenceChange = newChange();
+        emailChangeRepository.save(referenceChange).block();
+
+        ConcurrentTestRunner.builder()
+            .operation((threadNumber, step) -> {
+                emailChangeRepository.save(newChange()).block();
+                emailChangeRepository.getSinceState(accountId(), State.INITIAL, Optional.empty()).block();
+                emailChangeRepository.getSinceState(accountId(), referenceChange.getState(), Optional.empty()).block();
+                emailChangeRepository.getLatestState(accountId()).block();
+                emailChangeRepository.getLatestStateWithDelegation(accountId()).block();
+            })
+            .threadCount(8)
+            .operationCount(100)
+            .runSuccessfullyWithin(Duration.ofMinutes(1));
+    }
+
+    private EmailChange newChange() {
+        return EmailChange.builder()
+            .accountId(accountId())
+            .state(generateNewState())
+            .date(DATE)
+            .isShared(false)
+            .created(generateNewMessageId())
+            .build();
     }
 }
