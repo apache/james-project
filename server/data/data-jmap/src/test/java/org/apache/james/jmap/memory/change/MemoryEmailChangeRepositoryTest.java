@@ -19,14 +19,21 @@
 
 package org.apache.james.jmap.memory.change;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.spy;
+
+import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 
+import org.apache.james.jmap.api.change.EmailChange;
 import org.apache.james.jmap.api.change.EmailChangeRepository;
 import org.apache.james.jmap.api.change.EmailChangeRepositoryContract;
 import org.apache.james.jmap.api.change.State;
 import org.apache.james.mailbox.model.MessageId;
 import org.apache.james.mailbox.model.TestMessageId;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 public class MemoryEmailChangeRepositoryTest implements EmailChangeRepositoryContract {
 
@@ -50,5 +57,42 @@ public class MemoryEmailChangeRepositoryTest implements EmailChangeRepositoryCon
     @Override
     public MessageId generateNewMessageId() {
         return TestMessageId.of(ThreadLocalRandom.current().nextLong());
+    }
+
+    @Test
+    void getSinceStateShouldSupportChangesSavedWhileReading() {
+        EmailChange oldChange = spy(EmailChange.builder()
+            .accountId(accountId())
+            .state(generateNewState())
+            .date(DATE.minusHours(2))
+            .isShared(false)
+            .created(generateNewMessageId())
+            .build());
+        EmailChange referenceChange = EmailChange.builder()
+            .accountId(accountId())
+            .state(generateNewState())
+            .date(DATE.minusHours(1))
+            .isShared(false)
+            .created(generateNewMessageId())
+            .build();
+        EmailChange concurrentChange = EmailChange.builder()
+            .accountId(accountId())
+            .state(generateNewState())
+            .date(DATE)
+            .isShared(false)
+            .created(generateNewMessageId())
+            .build();
+        State oldState = oldChange.getState();
+        emailChangeRepository.save(oldChange).block();
+        emailChangeRepository.save(referenceChange).block();
+
+        // Saves a change in the middle of the iteration looking up the reference state
+        doAnswer(invocation -> {
+            emailChangeRepository.save(concurrentChange).block();
+            return oldState;
+        }).when(oldChange).getState();
+
+        assertThat(emailChangeRepository.getSinceState(accountId(), referenceChange.getState(), Optional.empty()).block().getCreated())
+            .containsExactlyElementsOf(concurrentChange.getCreated());
     }
 }
