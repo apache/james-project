@@ -22,6 +22,7 @@ package org.apache.james.transport.mailets;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -34,9 +35,7 @@ import java.util.stream.Stream;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 
-import org.apache.commons.lang3.NotImplementedException;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.tuple.Pair;
 import org.apache.james.core.Domain;
 import org.apache.james.core.MailAddress;
 import org.apache.james.domainlist.api.DomainList;
@@ -53,7 +52,6 @@ import org.apache.james.util.MemoizedSupplier;
 import org.apache.mailet.Attribute;
 import org.apache.mailet.AttributeName;
 import org.apache.mailet.AttributeValue;
-import org.apache.mailet.DsnParameters;
 import org.apache.mailet.DsnParameters.RecipientDsnParameters;
 import org.apache.mailet.LoopPrevention;
 import org.apache.mailet.Mail;
@@ -101,32 +99,15 @@ public class RecipientRewriteTableProcessor {
             return new RewrittenRecipient(this.originalAddress, this.executionResult.getNewRecipients());
         }
 
-        DsnParameters applyOnDsnParameters(DsnParameters dsnParameters) {
-            ImmutableMap<MailAddress, RecipientDsnParameters> rcptParameters = dsnParameters.getRcptParameters();
-
-            Optional<RecipientDsnParameters> originalRcptParameter = Optional.ofNullable(rcptParameters.get(originalAddress));
-
-            return originalRcptParameter.map(parameters -> {
-                Map<MailAddress, RecipientDsnParameters> newRcptParameters = executionResult.getNewRecipients().stream()
-                    .map(newRcpt -> Pair.of(newRcpt, parameters))
-                    .collect(ImmutableMap.toImmutableMap(Pair::getKey, Pair::getValue));
-                Map<MailAddress, RecipientDsnParameters> rcptParametersWithoutOriginal = rcptParameters.entrySet().stream()
-                    .filter(rcpt -> !rcpt.getKey().equals(originalAddress))
-                    .collect(ImmutableMap.toImmutableMap(Map.Entry::getKey, Map.Entry::getValue));
-
-                return dsnParameters.withRcptParameters(ImmutableMap.<MailAddress, RecipientDsnParameters>builder()
-                    .putAll(rcptParametersWithoutOriginal)
-                    .putAll(newRcptParameters)
-                    .build());
-            }).orElse(dsnParameters);
+        void applyOnDsnParameters(Map<MailAddress, RecipientDsnParameters> rcptParameters) {
+            Optional.ofNullable(rcptParameters.remove(originalAddress))
+                .ifPresent(parameters -> executionResult.getNewRecipients()
+                    .forEach(newRcpt -> Preconditions.checkArgument(rcptParameters.putIfAbsent(newRcpt, parameters) == null,
+                        "Several DSN parameters for recipient %s", newRcpt)));
         }
     }
 
     private static class RrtExecutionResult {
-        private static RrtExecutionResult empty() {
-            return new RrtExecutionResult(ImmutableSet.of(), ImmutableSet.of());
-        }
-
         private static RrtExecutionResult error(MailAddress mailAddress) {
             return new RrtExecutionResult(ImmutableSet.of(), ImmutableSet.of(mailAddress));
         }
@@ -137,18 +118,6 @@ public class RecipientRewriteTableProcessor {
 
         private static RrtExecutionResult success(List<MailAddress> mailAddresses) {
             return new RrtExecutionResult(ImmutableSet.copyOf(mailAddresses), ImmutableSet.of());
-        }
-
-        private static RrtExecutionResult merge(RrtExecutionResult result1, RrtExecutionResult result2) {
-            return new RrtExecutionResult(
-                ImmutableSet.<MailAddress>builder()
-                    .addAll(result1.getNewRecipients())
-                    .addAll(result2.getNewRecipients())
-                    .build(),
-                ImmutableSet.<MailAddress>builder()
-                    .addAll(result1.getRecipientWithError())
-                    .addAll(result2.getRecipientWithError())
-                    .build());
         }
 
         private final ImmutableSet<MailAddress> newRecipients;
@@ -374,23 +343,24 @@ public class RecipientRewriteTableProcessor {
 
     private void applyDecisionOnDSNParameters(Mail mail, List<Decision> decisions) {
         mail.dsnParameters()
-            .map(dsnParameters -> decisions.stream()
-                .reduce(dsnParameters, (parameters, decision) -> decision.applyOnDsnParameters(parameters), (a, b) -> {
-                    throw new NotImplementedException("No combiner needed as we are not in a multi-threaded environment");
-                }))
+            .map(dsnParameters -> {
+                Map<MailAddress, RecipientDsnParameters> rcptParameters = new LinkedHashMap<>(dsnParameters.getRcptParameters());
+                decisions.forEach(decision -> decision.applyOnDsnParameters(rcptParameters));
+                return dsnParameters.withRcptParameters(ImmutableMap.copyOf(rcptParameters));
+            })
             .ifPresent(mail::setDsnParameters);
     }
 
     private void applyDecisionsOnMailRecipients(Mail mail, List<Decision> decisions) throws MessagingException {
-        RrtExecutionResult executionResults = decisions.stream()
-            .map(Decision::executionResult)
-            .reduce(RrtExecutionResult.empty(), RrtExecutionResult::merge);
+        ImmutableSet<MailAddress> recipientsWithError = decisions.stream()
+            .flatMap(decision -> decision.executionResult().getRecipientWithError().stream())
+            .collect(ImmutableSet.toImmutableSet());
 
-        if (!executionResults.recipientWithError.isEmpty()) {
+        if (!recipientsWithError.isEmpty()) {
             MailImpl newMail = MailImpl.builder()
                 .name(mail.getName())
                 .sender(mail.getMaybeSender())
-                .addRecipients(executionResults.recipientWithError)
+                .addRecipients(recipientsWithError)
                 .mimeMessage(mail.getMessage())
                 .state(errorProcessor.getValue())
                 .build();
@@ -398,7 +368,7 @@ public class RecipientRewriteTableProcessor {
             LifecycleUtil.dispose(newMail);
         }
 
-        if (executionResults.newRecipients.isEmpty()) {
+        if (decisions.stream().allMatch(decision -> decision.executionResult().getNewRecipients().isEmpty())) {
             mail.setState(Mail.GHOST);
         }
 
