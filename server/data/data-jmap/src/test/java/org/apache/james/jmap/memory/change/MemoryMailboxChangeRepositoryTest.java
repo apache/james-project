@@ -19,14 +19,25 @@
 
 package org.apache.james.jmap.memory.change;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.spy;
+
+import java.time.Duration;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.apache.james.jmap.api.change.MailboxChange;
 import org.apache.james.jmap.api.change.MailboxChangeRepository;
 import org.apache.james.jmap.api.change.MailboxChangeRepositoryContract;
 import org.apache.james.jmap.api.change.State;
 import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.TestId;
+import org.apache.james.util.concurrency.ConcurrentTestRunner;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import com.google.common.collect.ImmutableList;
 
 public class MemoryMailboxChangeRepositoryTest implements MailboxChangeRepositoryContract {
     MailboxChangeRepository mailboxChangeRepository;
@@ -52,5 +63,70 @@ public class MemoryMailboxChangeRepositoryTest implements MailboxChangeRepositor
     @Override
     public MailboxId generateNewMailboxId() {
         return TestId.of(idCounter.incrementAndGet());
+    }
+
+    @Test
+    void getSinceStateShouldSupportChangesSavedWhileReading() {
+        MailboxChange oldChange = spy(MailboxChange.builder()
+            .accountId(ACCOUNT_ID)
+            .state(stateFactory.generate())
+            .date(DATE.minusHours(2))
+            .isCountChange(false)
+            .created(ImmutableList.of(generateNewMailboxId()))
+            .build());
+        MailboxChange referenceChange = MailboxChange.builder()
+            .accountId(ACCOUNT_ID)
+            .state(stateFactory.generate())
+            .date(DATE.minusHours(1))
+            .isCountChange(false)
+            .created(ImmutableList.of(generateNewMailboxId()))
+            .build();
+        MailboxChange concurrentChange = MailboxChange.builder()
+            .accountId(ACCOUNT_ID)
+            .state(stateFactory.generate())
+            .date(DATE)
+            .isCountChange(false)
+            .created(ImmutableList.of(generateNewMailboxId()))
+            .build();
+        State oldState = oldChange.getState();
+        mailboxChangeRepository.save(oldChange).block();
+        mailboxChangeRepository.save(referenceChange).block();
+
+        // Saves a change in the middle of the iteration looking up the reference state
+        doAnswer(invocation -> {
+            mailboxChangeRepository.save(concurrentChange).block();
+            return oldState;
+        }).when(oldChange).getState();
+
+        assertThat(mailboxChangeRepository.getSinceState(ACCOUNT_ID, referenceChange.getState(), Optional.empty()).block().getCreated())
+            .containsExactlyElementsOf(concurrentChange.getCreated());
+    }
+
+    @Test
+    void readsShouldSupportConcurrentSaves() throws Exception {
+        MailboxChange referenceChange = newChange();
+        mailboxChangeRepository.save(referenceChange).block();
+
+        ConcurrentTestRunner.builder()
+            .operation((threadNumber, step) -> {
+                mailboxChangeRepository.save(newChange()).block();
+                mailboxChangeRepository.getSinceState(ACCOUNT_ID, State.INITIAL, Optional.empty()).block();
+                mailboxChangeRepository.getSinceState(ACCOUNT_ID, referenceChange.getState(), Optional.empty()).block();
+                mailboxChangeRepository.getLatestState(ACCOUNT_ID).block();
+                mailboxChangeRepository.getLatestStateWithDelegation(ACCOUNT_ID).block();
+            })
+            .threadCount(8)
+            .operationCount(100)
+            .runSuccessfullyWithin(Duration.ofMinutes(1));
+    }
+
+    private MailboxChange newChange() {
+        return MailboxChange.builder()
+            .accountId(ACCOUNT_ID)
+            .state(stateFactory.generate())
+            .date(DATE)
+            .isCountChange(false)
+            .created(ImmutableList.of(generateNewMailboxId()))
+            .build();
     }
 }
