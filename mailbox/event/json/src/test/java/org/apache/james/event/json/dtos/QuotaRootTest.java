@@ -19,73 +19,86 @@
 
 package org.apache.james.event.json.dtos;
 
-import static org.apache.james.event.json.SerializerFixture.DTO_JSON_SERIALIZE;
+import static org.apache.james.event.json.EventFieldFixture.COUNT_QUOTA;
+import static org.apache.james.event.json.EventFieldFixture.QUOTA_ROOT;
+import static org.apache.james.event.json.EventFieldFixture.SIZE_QUOTA;
+import static org.apache.james.event.json.EventFieldFixture.deserializeWithField;
+import static org.apache.james.event.json.EventFieldFixture.quotaUsageUpdated;
+import static org.apache.james.event.json.EventFieldFixture.serializeField;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Optional;
 
 import org.apache.james.core.Domain;
+import org.apache.james.events.DeserializationResult;
+import org.apache.james.mailbox.events.MailboxEvents.QuotaUsageUpdatedEvent;
 import org.apache.james.mailbox.model.QuotaRoot;
 import org.junit.jupiter.api.Test;
 
-import play.api.libs.json.JsError;
-import play.api.libs.json.JsNull$;
-import play.api.libs.json.JsNumber;
-import play.api.libs.json.JsString;
-import scala.math.BigDecimal;
-
 class QuotaRootTest {
+    private static String write(QuotaRoot value) {
+        return serializeField(quotaUsageUpdated(value, COUNT_QUOTA, SIZE_QUOTA), "/QuotaUsageUpdatedEvent/quotaRoot");
+    }
+
+    private static DeserializationResult deserialize(String json) {
+        return deserializeWithField(quotaUsageUpdated(QUOTA_ROOT, COUNT_QUOTA, SIZE_QUOTA), "/QuotaUsageUpdatedEvent/quotaRoot", json);
+    }
+
+    private static QuotaRoot read(String json) {
+        return ((QuotaUsageUpdatedEvent) deserialize(json).event()).getQuotaRoot();
+    }
+
     @Test
     void quotaRootWithDomainShouldBeWellSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.quotaRootWrites().writes(QuotaRoot.quotaRoot("bob@domain.tld", Optional.of(Domain.of("domain.tld")))))
-            .isEqualTo(new JsString("bob@domain.tld"));
+        assertThat(write(QuotaRoot.quotaRoot("bob@domain.tld", Optional.of(Domain.of("domain.tld")))))
+            .isEqualTo("\"bob@domain.tld\"");
     }
 
     @Test
     void quotaRootWithDomainShouldBeWellDeSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.quotaRootReads().reads(new JsString("#private&bob@domain.tld")).get())
+        assertThat(read("\"#private&bob@domain.tld\""))
             .isEqualTo(QuotaRoot.quotaRoot("#private&bob@domain.tld", Optional.of(Domain.of("domain.tld"))));
     }
 
     @Test
     void quotaRootShouldBeWellSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.quotaRootWrites().writes(QuotaRoot.quotaRoot("bob", Optional.empty())))
-            .isEqualTo(new JsString("bob"));
+        assertThat(write(QuotaRoot.quotaRoot("bob", Optional.empty())))
+            .isEqualTo("\"bob\"");
     }
 
     @Test
     void quotaRootShouldBeWellDeSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.quotaRootReads().reads(new JsString("#private&bob")).get())
+        assertThat(read("\"#private&bob\""))
             .isEqualTo(QuotaRoot.quotaRoot("#private&bob", Optional.empty()));
     }
 
     @Test
     void quotaRootWithAndShouldBeWellDeSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.quotaRootReads().reads(new JsString("#private&bob&marley")).get())
+        assertThat(read("\"#private&bob&marley\""))
             .isEqualTo(QuotaRoot.quotaRoot("#private&bob&marley", Optional.empty()));
     }
 
     @Test
     void emptyQuotaRootShouldBeWellSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.quotaRootWrites().writes(QuotaRoot.quotaRoot("", Optional.empty())))
-            .isEqualTo(new JsString(""));
+        assertThat(write(QuotaRoot.quotaRoot("", Optional.empty())))
+            .isEqualTo("\"\"");
     }
 
     @Test
     void emptyQuotaRootDeserializationShouldFail() {
-        assertThat(DTO_JSON_SERIALIZE.quotaRootReads().reads(new JsString("")).isError())
-            .isTrue();
+        assertThat(deserialize("\"\"").isSuccess())
+            .isFalse();
     }
 
     @Test
     void emptyQuotaRootShouldReturnErrorWhenNull() {
-        assertThat(DTO_JSON_SERIALIZE.quotaRootReads().reads(JsNull$.MODULE$))
-            .isInstanceOf(JsError.class);
+        assertThat(deserialize("null").isSuccess())
+            .isFalse();
     }
 
     @Test
     void emptyQuotaRootShouldReturnErrorWhenNotString() {
-        assertThat(DTO_JSON_SERIALIZE.quotaRootReads().reads(new JsNumber(BigDecimal.valueOf(18))))
-            .isInstanceOf(JsError.class);
+        assertThat(deserialize("18").isSuccess())
+            .isFalse();
     }
 }

@@ -19,46 +19,65 @@
 
 package org.apache.james.event.json.dtos;
 
-import static org.apache.james.event.json.SerializerFixture.DTO_JSON_SERIALIZE;
+import static org.apache.james.event.json.EventFieldFixture.META_DATA;
+import static org.apache.james.event.json.EventFieldFixture.META_DATA_POINTER;
+import static org.apache.james.event.json.EventFieldFixture.added;
+import static org.apache.james.event.json.EventFieldFixture.deserializeWithField;
+import static org.apache.james.event.json.EventFieldFixture.metaData;
+import static org.apache.james.event.json.EventFieldFixture.readMetaData;
+import static org.apache.james.event.json.EventFieldFixture.serializeField;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import jakarta.mail.Flags;
+
+import org.apache.james.events.DeserializationResult;
+import org.apache.james.mailbox.MessageUid;
 import org.apache.james.mailbox.ModSeq;
+import org.apache.james.mailbox.model.TestMessageId;
 import org.junit.jupiter.api.Test;
 
-import play.api.libs.json.JsError;
-import play.api.libs.json.JsNull$;
-import play.api.libs.json.JsNumber;
-import play.api.libs.json.JsString;
-import scala.math.BigDecimal;
-
 class ModSeqTest {
+    private static final String POINTER = META_DATA_POINTER + "/modSeq";
+
+    private static String write(ModSeq value) {
+        return serializeField(added(metaData(MessageUid.of(123456), value, new Flags(), TestMessageId.of(42))), POINTER);
+    }
+
+    private static DeserializationResult deserialize(String json) {
+        return deserializeWithField(added(META_DATA), POINTER, json);
+    }
+
+    private static ModSeq read(String json) {
+        return readMetaData(POINTER, json).getModSeq();
+    }
+
     @Test
     void modSeqShouldBeWellSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.modSeqWrites().writes(ModSeq.of(18)))
-            .isEqualTo(new JsNumber(BigDecimal.valueOf(18)));
+        assertThat(write(ModSeq.of(18)))
+            .isEqualTo("18");
     }
 
     @Test
     void modSeqShouldBeWellDeSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.modSeqReads().reads(new JsNumber(BigDecimal.valueOf(18))).get())
+        assertThat(read("18"))
             .isEqualTo(ModSeq.of(18));
     }
 
     @Test
     void modSeqShouldReturnErrorWhenFloat() {
-        assertThat(DTO_JSON_SERIALIZE.modSeqReads().reads(new JsNumber(BigDecimal.valueOf(18.5))))
-            .isInstanceOf(JsError.class);
+        assertThat(deserialize("18.5").isSuccess())
+            .isFalse();
     }
 
     @Test
     void modSeqShouldReturnErrorWhenString() {
-        assertThat(DTO_JSON_SERIALIZE.modSeqReads().reads(new JsString("18")))
-            .isInstanceOf(JsError.class);
+        assertThat(deserialize("\"18\"").isSuccess())
+            .isFalse();
     }
 
     @Test
     void modSeqShouldReturnErrorWhenNull() {
-        assertThat(DTO_JSON_SERIALIZE.modSeqReads().reads(JsNull$.MODULE$))
-            .isInstanceOf(JsError.class);
+        assertThat(deserialize("null").isSuccess())
+            .isFalse();
     }
 }

@@ -25,7 +25,6 @@ import static org.apache.james.event.json.SerializerFixture.EVENT_SERIALIZER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.util.NoSuchElementException;
 
 import org.apache.james.core.Username;
 import org.apache.james.events.Event;
@@ -65,7 +64,7 @@ class MessageMoveEventSerializationTest {
 
     @Test
     void messageMoveEventShouldBeWellDeSerialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(JSON).get())
+        assertThat(EVENT_SERIALIZER.asEvent(JSON).event())
             .isEqualTo(EVENT);
     }
 
@@ -100,7 +99,7 @@ class MessageMoveEventSerializationTest {
 
             @Test
             void messageMoveEventShouldBeWellDeSerialized() {
-                assertThat(EVENT_SERIALIZER.fromJson(json).get())
+                assertThat(EVENT_SERIALIZER.asEvent(json).event())
                     .isEqualTo(event);
             }
         }
@@ -134,7 +133,7 @@ class MessageMoveEventSerializationTest {
 
             @Test
             void messageMoveEventShouldBeWellDeSerialized() {
-                assertThat(EVENT_SERIALIZER.fromJson(json).get())
+                assertThat(EVENT_SERIALIZER.asEvent(json).event())
                     .isEqualTo(event);
             }
         }
@@ -168,7 +167,7 @@ class MessageMoveEventSerializationTest {
 
             @Test
             void messageMoveEventShouldBeWellDeSerialized() {
-                assertThat(EVENT_SERIALIZER.fromJson(json).get())
+                assertThat(EVENT_SERIALIZER.asEvent(json).event())
                     .isEqualTo(event);
             }
         }
@@ -179,7 +178,7 @@ class MessageMoveEventSerializationTest {
 
         @Test
         void nullPreviousMailboxIdsShouldBeRejected() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson("{" +
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent("{" +
                 "  \"MessageMoveEvent\": {" +
                 "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
                 "    \"user\": \"bob@domain.tld\"," +
@@ -187,26 +186,26 @@ class MessageMoveEventSerializationTest {
                 "    \"targetMailboxIds\": [\"36\"]," +
                 "    \"messageIds\": [\"42\"]" +
                 "  }" +
-                "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void missingEventIdMailboxIdsShouldBeRejected() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson("{" +
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent("{" +
                 "  \"MessageMoveEvent\": {" +
                 "    \"user\": \"bob@domain.tld\"," +
-                "    \"previousMailboxIds\": null," +
+                "    \"previousMailboxIds\": [\"35\"]," +
                 "    \"targetMailboxIds\": [\"36\"]," +
                 "    \"messageIds\": [\"42\"]" +
                 "  }" +
-                "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void nonCollectionPreviousMailboxIdsShouldBeRejected() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson("{" +
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent("{" +
                 "  \"MessageMoveEvent\": {" +
                 "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
                 "    \"user\": \"bob@domain.tld\"," +
@@ -214,13 +213,13 @@ class MessageMoveEventSerializationTest {
                 "    \"targetMailboxIds\": [\"36\"]," +
                 "    \"messageIds\": [\"42\"]" +
                 "  }" +
-                "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void nonStringElementInPreviousMailboxIdsShouldBeRejected() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson("{" +
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent("{" +
                 "  \"MessageMoveEvent\": {" +
                 "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
                 "    \"user\": \"bob@domain.tld\"," +
@@ -228,13 +227,13 @@ class MessageMoveEventSerializationTest {
                 "    \"targetMailboxIds\": [\"36\"]," +
                 "    \"messageIds\": [\"42\"]" +
                 "  }" +
-                "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void nullElementInPreviousMailboxIdsShouldBeRejected() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson("{" +
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent("{" +
                 "  \"MessageMoveEvent\": {" +
                 "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
                 "    \"user\": \"bob@domain.tld\"," +
@@ -242,13 +241,13 @@ class MessageMoveEventSerializationTest {
                 "    \"targetMailboxIds\": [\"36\"]," +
                 "    \"messageIds\": [\"42\"]" +
                 "  }" +
-                "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void nullTargetMailboxIdsShouldBeRejected() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson("{" +
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent("{" +
                 "  \"MessageMoveEvent\": {" +
                 "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
                 "    \"user\": \"bob@domain.tld\"," +
@@ -256,13 +255,13 @@ class MessageMoveEventSerializationTest {
                 "    \"targetMailboxIds\": null," +
                 "    \"messageIds\": [\"42\"]" +
                 "  }" +
-                "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void nonCollectionTargetMailboxIdsShouldBeRejected() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson("{" +
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent("{" +
                 "  \"MessageMoveEvent\": {" +
                 "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
                 "    \"user\": \"bob@domain.tld\"," +
@@ -270,13 +269,13 @@ class MessageMoveEventSerializationTest {
                 "    \"targetMailboxIds\": 42," +
                 "    \"messageIds\": [\"42\"]" +
                 "  }" +
-                "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void nonStringElementInTargetMailboxIdsShouldBeRejected() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson("{" +
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent("{" +
                 "  \"MessageMoveEvent\": {" +
                 "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
                 "    \"user\": \"bob@domain.tld\"," +
@@ -284,13 +283,13 @@ class MessageMoveEventSerializationTest {
                 "    \"targetMailboxIds\": [42]," +
                 "    \"messageIds\": [\"42\"]" +
                 "  }" +
-                "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void nullElementInTargetMailboxIdsShouldBeRejected() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson("{" +
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent("{" +
                 "  \"MessageMoveEvent\": {" +
                 "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
                 "    \"user\": \"bob@domain.tld\"," +
@@ -298,26 +297,27 @@ class MessageMoveEventSerializationTest {
                 "    \"targetMailboxIds\": [null]," +
                 "    \"messageIds\": [\"42\"]" +
                 "  }" +
-                "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void nullMessageIdsShouldBeRejected() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson("{" +
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent("{" +
                 "  \"MessageMoveEvent\": {" +
+                "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
                 "    \"user\": \"bob@domain.tld\"," +
                 "    \"previousMailboxIds\": [\"36\"]," +
                 "    \"targetMailboxIds\": [\"42\"]," +
                 "    \"messageIds\": null" +
                 "  }" +
-                "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void nonCollectionMessageIdsShouldBeRejected() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson("{" +
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent("{" +
                 "  \"MessageMoveEvent\": {" +
                 "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
                 "    \"user\": \"bob@domain.tld\"," +
@@ -325,13 +325,13 @@ class MessageMoveEventSerializationTest {
                 "    \"targetMailboxIds\": [\"42\"]," +
                 "    \"messageIds\": 42" +
                 "  }" +
-                "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void nonStringElementInMessageIdsShouldBeRejected() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson("{" +
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent("{" +
                 "  \"MessageMoveEvent\": {" +
                 "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
                 "    \"user\": \"bob@domain.tld\"," +
@@ -339,13 +339,13 @@ class MessageMoveEventSerializationTest {
                 "    \"targetMailboxIds\": [\"42\"]," +
                 "    \"messageIds\": [42]" +
                 "  }" +
-                "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void nullElementInMessageIdsShouldBeRejected() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson("{" +
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent("{" +
                 "  \"MessageMoveEvent\": {" +
                 "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
                 "    \"user\": \"bob@domain.tld\"," +
@@ -353,8 +353,8 @@ class MessageMoveEventSerializationTest {
                 "    \"targetMailboxIds\": [\"42\"]," +
                 "    \"messageIds\": [null]" +
                 "  }" +
-                "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
     }
 }

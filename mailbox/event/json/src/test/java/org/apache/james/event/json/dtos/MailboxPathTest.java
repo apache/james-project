@@ -20,26 +20,42 @@
 package org.apache.james.event.json.dtos;
 
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
-import static org.apache.james.event.json.SerializerFixture.DTO_JSON_SERIALIZE;
+import static org.apache.james.event.json.EventFieldFixture.MAILBOX_ADDED;
+import static org.apache.james.event.json.EventFieldFixture.MAILBOX_ID;
+import static org.apache.james.event.json.EventFieldFixture.SESSION_ID;
+import static org.apache.james.event.json.EventFieldFixture.USERNAME;
+import static org.apache.james.event.json.EventFieldFixture.deserializeWithField;
+import static org.apache.james.event.json.EventFieldFixture.serializeField;
+import static org.apache.james.event.json.SerializerFixture.EVENT_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.apache.james.core.Username;
-import org.apache.james.event.json.DTOs;
+import org.apache.james.events.DeserializationResult;
+import org.apache.james.mailbox.events.MailboxEvents.MailboxAdded;
 import org.apache.james.mailbox.model.MailboxConstants;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.junit.jupiter.api.Test;
-
-import play.api.libs.json.JsError;
-import play.api.libs.json.Json;
 
 class MailboxPathTest {
     private static final String MAILBOX_NAME = "mailboxName";
     public static final Username USER = Username.of("user");
     private static final MailboxPath MAILBOX_PATH = new MailboxPath(MailboxConstants.USER_NAMESPACE, USER, MAILBOX_NAME);
 
+    private static String write(MailboxPath value) {
+        return serializeField(new MailboxAdded(SESSION_ID, USERNAME, value, MAILBOX_ID, EVENT_ID), "/MailboxAdded/mailboxPath");
+    }
+
+    private static DeserializationResult deserialize(String json) {
+        return deserializeWithField(MAILBOX_ADDED, "/MailboxAdded/mailboxPath", json);
+    }
+
+    private static MailboxPath read(String json) {
+        return ((MailboxAdded) deserialize(json).event()).getMailboxPath();
+    }
+
     @Test
     void mailboxPathShouldBeWellSerialized() {
-        assertThatJson(DTO_JSON_SERIALIZE.mailboxPathWrites().writes(DTOs.MailboxPath$.MODULE$.fromJava(MAILBOX_PATH)).toString())
+        assertThatJson(write(MAILBOX_PATH))
             .isEqualTo(
                 "{" +
                     "  \"namespace\":\"#private\"," +
@@ -50,8 +66,7 @@ class MailboxPathTest {
 
     @Test
     void mailboxPathWithEmptyNamespaceShouldBeWellSerialized() {
-        assertThatJson(DTO_JSON_SERIALIZE.mailboxPathWrites().writes(DTOs.MailboxPath$.MODULE$.fromJava(
-            new MailboxPath("", USER, MAILBOX_NAME))).toString())
+        assertThatJson(write(new MailboxPath("", USER, MAILBOX_NAME)))
             .isEqualTo(
                 "{" +
                     "  \"namespace\":\"#private\"," +
@@ -62,83 +77,80 @@ class MailboxPathTest {
 
     @Test
     void mailboxPathWithShouldBeWellDeSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.mailboxPathReads().reads(Json.parse("{" +
+        assertThat(read("{" +
             "  \"namespace\":\"#private\"," +
             "  \"user\":\"user\"," +
             "  \"name\":\"mailboxName\"" +
-            "}")).get())
-            .isEqualTo(DTOs.MailboxPath$.MODULE$.fromJava(
-                new MailboxPath(MailboxConstants.USER_NAMESPACE, USER, MAILBOX_NAME)));
-    }
-
-    @Test
-    void mailboxPathDeserializationShouldFailWhenNoNamespace() {
-        assertThat(DTO_JSON_SERIALIZE.mailboxPathReads().reads(Json.parse("{" +
-                "  \"user\":\"user\"," +
-                "  \"name\":\"mailboxName\"" +
-                "}"))
-            .get().toJava())
+            "}"))
             .isEqualTo(new MailboxPath(MailboxConstants.USER_NAMESPACE, USER, MAILBOX_NAME));
     }
 
     @Test
-    void mailboxPathDeserializationShouldFailWhenNullNamespace() {
-        assertThat(DTO_JSON_SERIALIZE.mailboxPathReads().reads(Json.parse("{" +
+    void mailboxPathDeserializationShouldDefaultToUserNamespaceWhenNoNamespace() {
+        assertThat(read("{" +
+                "  \"user\":\"user\"," +
+                "  \"name\":\"mailboxName\"" +
+                "}"))
+            .isEqualTo(new MailboxPath(MailboxConstants.USER_NAMESPACE, USER, MAILBOX_NAME));
+    }
+
+    @Test
+    void mailboxPathDeserializationShouldDefaultToUserNamespaceWhenNullNamespace() {
+        assertThat(read("{" +
                 "  \"namespace\":null," +
                 "  \"user\":\"user\"," +
                 "  \"name\":\"mailboxName\"" +
                 "}"))
-            .get().toJava())
             .isEqualTo(new MailboxPath(MailboxConstants.USER_NAMESPACE, USER, MAILBOX_NAME));
     }
 
     @Test
     void mailboxPathDeserializationShouldFailWhenLongNamespace() {
-        assertThat(DTO_JSON_SERIALIZE.mailboxPathReads().reads(Json.parse("{" +
+        assertThat(deserialize("{" +
             "  \"namespace\":18," +
             "  \"user\":\"user\"," +
             "  \"name\":\"mailboxName\"" +
-            "}")))
-            .isInstanceOf(JsError.class);
+            "}").isSuccess())
+            .isFalse();
     }
 
     @Test
     void mailboxPathDeserializationShouldFailWhenLongUser() {
-        assertThat(DTO_JSON_SERIALIZE.mailboxPathReads().reads(Json.parse("{" +
+        assertThat(deserialize("{" +
             "  \"namespace\":\"#private\"," +
             "  \"user\":42," +
             "  \"name\":\"mailboxName\"" +
-            "}")))
-            .isInstanceOf(JsError.class);
+            "}").isSuccess())
+            .isFalse();
     }
 
     @Test
     void mailboxPathDeserializationShouldFailWhenMissingMailboxName() {
-        assertThat(DTO_JSON_SERIALIZE.mailboxPathReads().reads(Json.parse("{" +
+        assertThat(deserialize("{" +
             "  \"namespace\":\"#private\"," +
             "  \"user\":\"user\"" +
-            "}")))
-            .isInstanceOf(JsError.class);
+            "}").isSuccess())
+            .isFalse();
     }
 
     @Test
     void mailboxPathDeserializationShouldFailWhenNullMailboxName() {
-        assertThat(DTO_JSON_SERIALIZE.mailboxPathReads().reads(Json.parse("{" +
+        assertThat(deserialize("{" +
             "  \"namespace\":\"#private\"," +
             "  \"user\":\"user\"," +
             "  \"name\":null" +
-            "}")))
-            .isInstanceOf(JsError.class);
+            "}").isSuccess())
+            .isFalse();
     }
 
     @Test
     void mailboxPathDeserializationShouldFailWhenLongMailboxName() {
-        assertThat(DTO_JSON_SERIALIZE.mailboxPathReads().reads(Json.parse("{" +
+        assertThat(deserialize("{" +
             "  \"namespace\":\"#private\"," +
             "  \"user\":\"user\"," +
             "  \"name\":42" +
-            "}")))
-            .isInstanceOf(JsError.class);
+            "}").isSuccess())
+            .isFalse();
     }
 
 }

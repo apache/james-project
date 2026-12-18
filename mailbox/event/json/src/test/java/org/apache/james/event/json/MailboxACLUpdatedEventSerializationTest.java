@@ -25,7 +25,6 @@ import static org.apache.james.event.json.SerializerFixture.EVENT_SERIALIZER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.util.NoSuchElementException;
 
 import org.apache.james.core.Username;
 import org.apache.james.mailbox.MailboxSession;
@@ -81,7 +80,7 @@ class MailboxACLUpdatedEventSerializationTest {
 
     @Test
     void mailboxACLUpdatedShouldBeDeserialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(MAILBOX_ACL_UPDATED_JSON).get())
+        assertThat(EVENT_SERIALIZER.asEvent(MAILBOX_ACL_UPDATED_JSON).event())
             .isEqualTo(MAILBOX_ACL_UPDATED);
     }
 
@@ -89,7 +88,7 @@ class MailboxACLUpdatedEventSerializationTest {
     class DeserializationErrors {
         @Test
         void mailboxACLUpdatedShouldThrowWhenMissingSessionId() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"MailboxACLUpdated\":{" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -104,13 +103,13 @@ class MailboxACLUpdatedEventSerializationTest {
                     "    \"mailboxId\":\"23\"," +
                     "    \"user\":\"user\"" +
                     "   }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void mailboxACLUpdatedShouldThrowWhenMissingEventId() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"MailboxACLUpdated\":{" +
                     "    \"sessionId\":42," +
@@ -125,13 +124,13 @@ class MailboxACLUpdatedEventSerializationTest {
                     "    \"mailboxId\":\"23\"," +
                     "    \"user\":\"user\"" +
                     "   }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void mailboxACLUpdatedShouldThrowWhenMissingUser() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"MailboxACLUpdated\":{" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -145,13 +144,13 @@ class MailboxACLUpdatedEventSerializationTest {
                     "    \"mailboxId\":\"23\"," +
                     "    \"sessionId\":6" +
                     "   }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void mailboxACLUpdatedShouldThrowWhenMissingACLDiff() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"MailboxACLUpdated\":{" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -163,13 +162,13 @@ class MailboxACLUpdatedEventSerializationTest {
                     "    \"sessionId\":6," +
                     "    \"user\":\"user\"" +
                     "   }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void mailboxACLUpdatedShouldThrowWhenMissingMailboxId() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"MailboxACLUpdated\":{" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -184,21 +183,16 @@ class MailboxACLUpdatedEventSerializationTest {
                     "    \"sessionId\":6," +
                     "    \"user\":\"user\"" +
                     "   }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void mailboxACLUpdatedShouldThrowWhenMissingMailboxPath() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"MailboxACLUpdated\":{" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
-                    "    \"mailboxPath\":{" +
-                    "       \"namespace\":230192.06," +
-                    "       \"user\":\"bob\"," +
-                    "       \"name\":\"mailboxName\"" +
-                    "      }," +
                     "    \"aclDiff\":{" +
                     "       \"oldACL\":{}," +
                     "       \"newACL\":{\"$any\":\"ar\"}}," +
@@ -206,8 +200,8 @@ class MailboxACLUpdatedEventSerializationTest {
                     "    \"sessionId\":6," +
                     "    \"user\":\"user\"" +
                     "   }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
     }
 

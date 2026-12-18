@@ -19,37 +19,47 @@
 
 package org.apache.james.event.json.dtos;
 
-import static org.apache.james.event.json.SerializerFixture.DTO_JSON_SERIALIZE;
+import static org.apache.james.event.json.EventFieldFixture.META_DATA;
+import static org.apache.james.event.json.EventFieldFixture.META_DATA_POINTER;
+import static org.apache.james.event.json.EventFieldFixture.added;
+import static org.apache.james.event.json.EventFieldFixture.deserializeWithField;
+import static org.apache.james.event.json.EventFieldFixture.readMetaData;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
-import java.util.NoSuchElementException;
 
+import org.apache.james.events.DeserializationResult;
+import org.apache.james.mailbox.model.MessageMetaData;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-import play.api.libs.json.Json;
-
 class MessageMetaDataTest {
+    private static DeserializationResult deserialize(String json) {
+        return deserializeWithField(added(META_DATA), META_DATA_POINTER, json);
+    }
+
+    private static MessageMetaData read(String json) {
+        return readMetaData(META_DATA_POINTER, json);
+    }
+
     @Nested
     class StructureTest {
         @Test
         void deserializeShouldThrowWhenNoFlags() {
-            assertThatThrownBy(() -> DTO_JSON_SERIALIZE.messageMetaDataReads().reads(Json.parse("{" +
+            assertThatThrownBy(() -> read("{" +
                     "        \"uid\": 123456," +
                     "        \"modSeq\": 35," +
                     "        \"size\": 45,  " +
                     "        \"internalDate\": \"2018-12-14T09:41:51.541Z\"," +
                     "        \"messageId\": \"42\"" +
                     "}"))
-                    .get())
-                .isInstanceOf(NoSuchElementException.class);
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void deserializeShouldThrowWhenNoUid() {
-            assertThatThrownBy(() -> DTO_JSON_SERIALIZE.messageMetaDataReads().reads(Json.parse("{" +
+            assertThatThrownBy(() -> read("{" +
                     "        \"modSeq\": 35," +
                     "        \"flags\": {" +
                     "          \"systemFlags\":[\"Answered\",\"Draft\"], " +
@@ -58,13 +68,12 @@ class MessageMetaDataTest {
                     "        \"internalDate\": \"2018-12-14T09:41:51.541Z\"," +
                     "        \"messageId\": \"42\"" +
                     "}"))
-                    .get())
-                .isInstanceOf(NoSuchElementException.class);
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void deserializeShouldThrowWhenNoModSeq() {
-            assertThatThrownBy(() -> DTO_JSON_SERIALIZE.messageMetaDataReads().reads(Json.parse("{" +
+            assertThatThrownBy(() -> read("{" +
                     "        \"uid\": 123456," +
                     "        \"flags\": {" +
                     "          \"systemFlags\":[\"Answered\",\"Draft\"], " +
@@ -73,13 +82,12 @@ class MessageMetaDataTest {
                     "        \"internalDate\": \"2018-12-14T09:41:51.541Z\"," +
                     "        \"messageId\": \"42\"" +
                     "}"))
-                    .get())
-                .isInstanceOf(NoSuchElementException.class);
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void deserializeShouldThrowWhenNoSize() {
-            assertThatThrownBy(() -> DTO_JSON_SERIALIZE.messageMetaDataReads().reads(Json.parse("{" +
+            assertThatThrownBy(() -> read("{" +
                     "        \"uid\": 123456," +
                     "        \"modSeq\": 35," +
                     "        \"flags\": {" +
@@ -88,13 +96,12 @@ class MessageMetaDataTest {
                     "        \"internalDate\": \"2018-12-14T09:41:51.541Z\"," +
                     "        \"messageId\": \"42\"" +
                     "}"))
-                    .get())
-                .isInstanceOf(NoSuchElementException.class);
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void deserializeShouldThrowWhenNoInternalDate() {
-            assertThatThrownBy(() -> DTO_JSON_SERIALIZE.messageMetaDataReads().reads(Json.parse("{" +
+            assertThatThrownBy(() -> read("{" +
                     "        \"uid\": 123456," +
                     "        \"modSeq\": 35," +
                     "        \"flags\": {" +
@@ -103,13 +110,12 @@ class MessageMetaDataTest {
                     "        \"size\": 45,  " +
                     "        \"messageId\": \"42\"" +
                     "}"))
-                    .get())
-                .isInstanceOf(NoSuchElementException.class);
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void deserializeShouldThrowWhenNoMessageId() {
-            assertThatThrownBy(() -> DTO_JSON_SERIALIZE.messageMetaDataReads().reads(Json.parse("{" +
+            assertThatThrownBy(() -> read("{" +
                     "        \"uid\": 123456," +
                     "        \"modSeq\": 35," +
                     "        \"flags\": {" +
@@ -118,8 +124,7 @@ class MessageMetaDataTest {
                     "        \"size\": 45,  " +
                     "        \"internalDate\": \"2018-12-14T09:41:51.541Z\"" +
                     "}"))
-                    .get())
-                .isInstanceOf(NoSuchElementException.class);
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
     }
 
@@ -127,7 +132,7 @@ class MessageMetaDataTest {
     class ModSeqTest {
         @Test
         void deserializeShouldThrowWhenNullModSeq() {
-            assertThatThrownBy(() -> DTO_JSON_SERIALIZE.messageMetaDataReads().reads(Json.parse("{" +
+            assertThatThrownBy(() -> read("{" +
                     "        \"uid\": 123456," +
                     "        \"modSeq\": null," +
                     "        \"flags\": {" +
@@ -137,13 +142,12 @@ class MessageMetaDataTest {
                     "        \"internalDate\": \"2018-12-14T09:41:51.541Z\"," +
                     "        \"messageId\": \"42\"" +
                     "}"))
-                    .get())
-                .isInstanceOf(NoSuchElementException.class);
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void deserializeShouldThrowWhenStringModSeq() {
-            assertThatThrownBy(() -> DTO_JSON_SERIALIZE.messageMetaDataReads().reads(Json.parse("{" +
+            assertThatThrownBy(() -> read("{" +
                     "        \"uid\": 123456," +
                     "        \"modSeq\": \"42\"," +
                     "        \"flags\": {" +
@@ -153,8 +157,7 @@ class MessageMetaDataTest {
                     "        \"internalDate\": \"2018-12-14T09:41:51.541Z\"," +
                     "        \"messageId\": \"42\"" +
                     "}"))
-                    .get())
-                .isInstanceOf(NoSuchElementException.class);
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
     }
 
@@ -162,7 +165,7 @@ class MessageMetaDataTest {
     class SizeTest {
         @Test
         void deserializeShouldThrowWhenNullSize() {
-            assertThatThrownBy(() -> DTO_JSON_SERIALIZE.messageMetaDataReads().reads(Json.parse("{" +
+            assertThatThrownBy(() -> read("{" +
                     "        \"uid\": 123456," +
                     "        \"size\": null," +
                     "        \"flags\": {" +
@@ -172,13 +175,12 @@ class MessageMetaDataTest {
                     "        \"internalDate\": \"2018-12-14T09:41:51.541Z\"," +
                     "        \"messageId\": \"42\"" +
                     "}"))
-                    .get())
-                .isInstanceOf(NoSuchElementException.class);
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void deserializeShouldThrowWhenStringSize() {
-            assertThatThrownBy(() -> DTO_JSON_SERIALIZE.messageMetaDataReads().reads(Json.parse("{" +
+            assertThatThrownBy(() -> read("{" +
                     "        \"uid\": 123456," +
                     "        \"size\": \"42\"," +
                     "        \"flags\": {" +
@@ -188,8 +190,7 @@ class MessageMetaDataTest {
                     "        \"internalDate\": \"2018-12-14T09:41:51.541Z\"," +
                     "        \"messageId\": \"42\"" +
                     "}"))
-                    .get())
-                .isInstanceOf(NoSuchElementException.class);
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
     }
 
@@ -197,7 +198,7 @@ class MessageMetaDataTest {
     class DeserializationErrorOnInternalDate {
         @Test
         void deSerializeShouldThrowWhenInternalDateIsNotInISOFormatBecauseOfMissingTWord() {
-            assertThatThrownBy(() -> DTO_JSON_SERIALIZE.messageMetaDataReads().reads(Json.parse("{" +
+            assertThatThrownBy(() -> read("{" +
                     "        \"uid\": 123456," +
                     "        \"size\": 42," +
                     "        \"flags\": {" +
@@ -207,13 +208,12 @@ class MessageMetaDataTest {
                     "        \"internalDate\": \"2018-12-14 12:52:36+07:00\"," +
                     "        \"messageId\": \"42\"" +
                     "}"))
-                    .get())
-                .isInstanceOf(NoSuchElementException.class);
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void deSerializeShouldThrowWhenInternalDateContainsOnlyDate() {
-            assertThatThrownBy(() -> DTO_JSON_SERIALIZE.messageMetaDataReads().reads(Json.parse("{" +
+            assertThatThrownBy(() -> read("{" +
                     "        \"uid\": 123456," +
                     "        \"size\": 42," +
                     "        \"flags\": {" +
@@ -223,13 +223,12 @@ class MessageMetaDataTest {
                     "        \"internalDate\": \"2018-12-14\"," +
                     "        \"messageId\": \"42\"" +
                     "}"))
-                    .get())
-                .isInstanceOf(NoSuchElementException.class);
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void deSerializeShouldThrowWhenInternalDateIsMissingHourPart() {
-            assertThatThrownBy(() -> DTO_JSON_SERIALIZE.messageMetaDataReads().reads(Json.parse("{" +
+            assertThatThrownBy(() -> read("{" +
                     "        \"uid\": 123456," +
                     "        \"size\": 42," +
                     "        \"flags\": {" +
@@ -239,13 +238,12 @@ class MessageMetaDataTest {
                     "        \"internalDate\": \"2018-12-14TZ\"," +
                     "        \"messageId\": \"42\"" +
                     "}"))
-                    .get())
-                .isInstanceOf(NoSuchElementException.class);
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
-        void deSerializeShouldBeAJsErrorWhenInternalDateIsMissingTimeZone() {
-            assertThat(DTO_JSON_SERIALIZE.messageMetaDataReads().reads(Json.parse("{" +
+        void deSerializeShouldFailWhenInternalDateIsMissingTimeZone() {
+            assertThat(deserialize("{" +
                     "        \"uid\": 123456," +
                     "        \"size\": 42," +
                     "        \"flags\": {" +
@@ -254,14 +252,13 @@ class MessageMetaDataTest {
                     "        \"modSeq\": 45,  " +
                     "        \"internalDate\": \"2018-12-14T09:41:51.541\"," +
                     "        \"messageId\": \"42\"" +
-                    "}"))
-                    .isError())
-                .isTrue();
+                    "}").isSuccess())
+                .isFalse();
         }
 
         @Test
         void deSerializeShouldThrowWhenInternalDateIsMissingHours() {
-            assertThatThrownBy(() -> DTO_JSON_SERIALIZE.messageMetaDataReads().reads(Json.parse("{" +
+            assertThatThrownBy(() -> read("{" +
                     "        \"uid\": 123456," +
                     "        \"size\": 42," +
                     "        \"flags\": {" +
@@ -271,13 +268,12 @@ class MessageMetaDataTest {
                     "        \"internalDate\": \"2018-12-14Z\"," +
                     "        \"messageId\": \"42\"" +
                     "}"))
-                    .get())
-                .isInstanceOf(NoSuchElementException.class);
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void deSerializeShouldThrowWhenInternalDateIsEmpty() {
-            assertThatThrownBy(() -> DTO_JSON_SERIALIZE.messageMetaDataReads().reads(Json.parse("{" +
+            assertThatThrownBy(() -> read("{" +
                     "        \"uid\": 123456," +
                     "        \"size\": 42," +
                     "        \"flags\": {" +
@@ -287,13 +283,12 @@ class MessageMetaDataTest {
                     "        \"internalDate\": \"\"," +
                     "        \"messageId\": \"42\"" +
                     "}"))
-                    .get())
-                .isInstanceOf(NoSuchElementException.class);
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void deSerializeShouldThrowWhenInternalDateIsNull() {
-            assertThatThrownBy(() -> DTO_JSON_SERIALIZE.messageMetaDataReads().reads(Json.parse("{" +
+            assertThatThrownBy(() -> read("{" +
                     "        \"uid\": 123456," +
                     "        \"size\": 42," +
                     "        \"flags\": {" +
@@ -303,13 +298,12 @@ class MessageMetaDataTest {
                     "        \"internalDate\": null," +
                     "        \"messageId\": \"42\"" +
                     "}"))
-                    .get())
-                .isInstanceOf(NoSuchElementException.class);
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void deSerializeShouldParseValidISOInstants() {
-            assertThat(DTO_JSON_SERIALIZE.messageMetaDataReads().reads(Json.parse("{" +
+            assertThat(read("{" +
                     "        \"uid\": 123456," +
                     "        \"size\": 42," +
                     "        \"flags\": {" +
@@ -318,15 +312,14 @@ class MessageMetaDataTest {
                     "        \"modSeq\": 45,  " +
                     "        \"internalDate\": \"2018-12-14T09:41:51+00:00\"," +
                     "        \"messageId\": \"42\"" +
-                    "}"))
-                    .get()
-                    .internalDate())
+                    "}")
+                    .getInternalDate().toInstant())
                 .isEqualTo(Instant.parse("2018-12-14T09:41:51Z"));
         }
 
         @Test
         void deSerializeShouldParseWhenInternalDateIsMissingMilliSeconds() {
-            assertThat(DTO_JSON_SERIALIZE.messageMetaDataReads().reads(Json.parse("{" +
+            assertThat(read("{" +
                     "        \"uid\": 123456," +
                     "        \"size\": 42," +
                     "        \"flags\": {" +
@@ -335,9 +328,8 @@ class MessageMetaDataTest {
                     "        \"modSeq\": 45,  " +
                     "        \"internalDate\": \"2018-12-14T09:41:51+00:00\"," +
                     "        \"messageId\": \"42\"" +
-                    "}"))
-                    .get()
-                    .internalDate())
+                    "}")
+                    .getInternalDate().toInstant())
                 .isEqualTo(Instant.parse("2018-12-14T09:41:51Z"));
         }
     }

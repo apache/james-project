@@ -20,217 +20,179 @@
 package org.apache.james.event.json.dtos;
 
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
-import static org.apache.james.event.json.SerializerFixture.DTO_JSON_SERIALIZE;
+import static org.apache.james.event.json.EventFieldFixture.META_DATA_POINTER;
+import static org.apache.james.event.json.EventFieldFixture.added;
+import static org.apache.james.event.json.EventFieldFixture.metaData;
+import static org.apache.james.event.json.EventFieldFixture.readMetaData;
+import static org.apache.james.event.json.EventFieldFixture.serializeField;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.util.NoSuchElementException;
-
 import jakarta.mail.Flags;
 
-import org.apache.james.event.json.DTOs;
+import org.apache.james.mailbox.MessageUid;
+import org.apache.james.mailbox.ModSeq;
+import org.apache.james.mailbox.model.TestMessageId;
 import org.junit.jupiter.api.Test;
 
-import play.api.libs.json.Json;
-
 class FlagsTest {
+    private static final String POINTER = META_DATA_POINTER + "/flags";
+
+    private static String write(Flags value) {
+        return serializeField(added(metaData(MessageUid.of(123456), ModSeq.of(35), value, TestMessageId.of(42))), POINTER);
+    }
+
+    private static Flags read(String json) {
+        return readMetaData(POINTER, json).getFlags();
+    }
+
     @Test
     void emptyFlagsShouldBeWellSerialized() {
-        assertThatJson(DTO_JSON_SERIALIZE.flagWrites().writes(DTOs.Flags$.MODULE$.fromJavaFlags(
-            new Flags()))
-            .toString())
+        assertThatJson(write(new Flags()))
             .isEqualTo("{\"systemFlags\":[],\"userFlags\":[]}");
     }
 
     @Test
     void answeredShouldBeWellSerialized() {
-        assertThatJson(DTO_JSON_SERIALIZE.flagWrites().writes(DTOs.Flags$.MODULE$.fromJavaFlags(
-            new Flags(Flags.Flag.ANSWERED)))
-            .toString())
+        assertThatJson(write(new Flags(Flags.Flag.ANSWERED)))
             .isEqualTo("{\"systemFlags\":[\"Answered\"],\"userFlags\":[]}");
     }
 
     @Test
     void deletedShouldBeWellSerialized() {
-        assertThatJson(DTO_JSON_SERIALIZE.flagWrites().writes(DTOs.Flags$.MODULE$.fromJavaFlags(
-            new Flags(Flags.Flag.DELETED)))
-            .toString())
+        assertThatJson(write(new Flags(Flags.Flag.DELETED)))
             .isEqualTo("{\"systemFlags\":[\"Deleted\"],\"userFlags\":[]}");
     }
 
     @Test
     void draftShouldBeWellSerialized() {
-        assertThatJson(DTO_JSON_SERIALIZE.flagWrites().writes(DTOs.Flags$.MODULE$.fromJavaFlags(
-            new Flags(Flags.Flag.DRAFT)))
-            .toString())
+        assertThatJson(write(new Flags(Flags.Flag.DRAFT)))
             .isEqualTo("{\"systemFlags\":[\"Draft\"],\"userFlags\":[]}");
     }
 
     @Test
     void flaggedShouldBeWellSerialized() {
-        assertThatJson(DTO_JSON_SERIALIZE.flagWrites().writes(DTOs.Flags$.MODULE$.fromJavaFlags(
-            new Flags(Flags.Flag.FLAGGED)))
-            .toString())
+        assertThatJson(write(new Flags(Flags.Flag.FLAGGED)))
             .isEqualTo("{\"systemFlags\":[\"Flagged\"],\"userFlags\":[]}");
     }
 
     @Test
     void recentShouldBeWellSerialized() {
-        assertThatJson(DTO_JSON_SERIALIZE.flagWrites().writes(DTOs.Flags$.MODULE$.fromJavaFlags(
-            new Flags(Flags.Flag.RECENT)))
-            .toString())
+        assertThatJson(write(new Flags(Flags.Flag.RECENT)))
             .isEqualTo("{\"systemFlags\":[\"Recent\"],\"userFlags\":[]}");
     }
 
     @Test
     void seenShouldBeWellSerialized() {
-        assertThatJson(DTO_JSON_SERIALIZE.flagWrites().writes(DTOs.Flags$.MODULE$.fromJavaFlags(
-            new Flags(Flags.Flag.SEEN)))
-            .toString())
+        assertThatJson(write(new Flags(Flags.Flag.SEEN)))
             .isEqualTo("{\"systemFlags\":[\"Seen\"],\"userFlags\":[]}");
     }
 
     @Test
     void userFlagShouldBeWellSerialized() {
-        assertThatJson(DTO_JSON_SERIALIZE.flagWrites().writes(DTOs.Flags$.MODULE$.fromJavaFlags(
-            new Flags("user flag")))
-            .toString())
+        assertThatJson(write(new Flags("user flag")))
             .isEqualTo("{\"systemFlags\":[],\"userFlags\":[\"user flag\"]}");
     }
 
     @Test
     void emptyFlagsShouldBeWellDeSerialized() {
-        assertThat(DTOs.Flags$.MODULE$.toJavaFlags(
-            DTO_JSON_SERIALIZE.flagsReads().reads(Json.parse("{\"systemFlags\":[],\"userFlags\":[]}"))
-                .get()))
+        assertThat(read("{\"systemFlags\":[],\"userFlags\":[]}"))
             .isEqualTo(new Flags());
     }
 
     @Test
     void answeredShouldBeWellDeSerialized() {
-        assertThat(DTOs.Flags$.MODULE$.toJavaFlags(
-            DTO_JSON_SERIALIZE.flagsReads().reads(Json.parse("{\"systemFlags\":[\"Answered\"],\"userFlags\":[]}"))
-                .get()))
+        assertThat(read("{\"systemFlags\":[\"Answered\"],\"userFlags\":[]}"))
             .isEqualTo(new Flags(Flags.Flag.ANSWERED));
     }
 
     @Test
     void deletedShouldBeWellDeSerialized() {
-        assertThat(DTOs.Flags$.MODULE$.toJavaFlags(
-            DTO_JSON_SERIALIZE.flagsReads().reads(Json.parse("{\"systemFlags\":[\"Deleted\"],\"userFlags\":[]}"))
-                .get()))
+        assertThat(read("{\"systemFlags\":[\"Deleted\"],\"userFlags\":[]}"))
             .isEqualTo(new Flags(Flags.Flag.DELETED));
     }
 
     @Test
     void draftShouldBeWellDeSerialized() {
-        assertThat(DTOs.Flags$.MODULE$.toJavaFlags(
-            DTO_JSON_SERIALIZE.flagsReads().reads(Json.parse("{\"systemFlags\":[\"Draft\"],\"userFlags\":[]}"))
-                .get()))
+        assertThat(read("{\"systemFlags\":[\"Draft\"],\"userFlags\":[]}"))
             .isEqualTo(new Flags(Flags.Flag.DRAFT));
     }
 
     @Test
     void flaggedShouldBeWellDeSerialized() {
-        assertThat(DTOs.Flags$.MODULE$.toJavaFlags(
-            DTO_JSON_SERIALIZE.flagsReads().reads(Json.parse("{\"systemFlags\":[\"Flagged\"],\"userFlags\":[]}"))
-                .get()))
+        assertThat(read("{\"systemFlags\":[\"Flagged\"],\"userFlags\":[]}"))
             .isEqualTo(new Flags(Flags.Flag.FLAGGED));
     }
 
     @Test
     void recentShouldBeWellDeSerialized() {
-        assertThat(DTOs.Flags$.MODULE$.toJavaFlags(
-            DTO_JSON_SERIALIZE.flagsReads().reads(Json.parse("{\"systemFlags\":[\"Recent\"],\"userFlags\":[]}"))
-                .get()))
+        assertThat(read("{\"systemFlags\":[\"Recent\"],\"userFlags\":[]}"))
             .isEqualTo(new Flags(Flags.Flag.RECENT));
     }
 
     @Test
     void seenShouldBeWellDeSerialized() {
-        assertThat(DTOs.Flags$.MODULE$.toJavaFlags(
-            DTO_JSON_SERIALIZE.flagsReads().reads(Json.parse("{\"systemFlags\":[\"Seen\"],\"userFlags\":[]}"))
-                .get()))
+        assertThat(read("{\"systemFlags\":[\"Seen\"],\"userFlags\":[]}"))
             .isEqualTo(new Flags(Flags.Flag.SEEN));
     }
 
     @Test
     void userFlagShouldBeWellDeSerialized() {
-        assertThat(DTOs.Flags$.MODULE$.toJavaFlags(
-            DTO_JSON_SERIALIZE.flagsReads().reads(Json.parse("{\"systemFlags\":[],\"userFlags\":[\"user flag\"]}"))
-                .get()))
+        assertThat(read("{\"systemFlags\":[],\"userFlags\":[\"user flag\"]}"))
             .isEqualTo(new Flags("user flag"));
     }
 
     @Test
     void deserializeShouldThrowWhenUnknownSystemFlag() {
-        assertThatThrownBy(() -> DTOs.Flags$.MODULE$.toJavaFlags(
-            DTO_JSON_SERIALIZE.flagsReads().reads(Json.parse("{\"systemFlags\":[\"unknown\"],\"userFlags\":[]}"))
-                .get()))
-            .isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> read("{\"systemFlags\":[\"unknown\"],\"userFlags\":[]}"))
+            .hasMessageStartingWith("Could not deserialize event: ");
     }
 
     @Test
     void deserializeShouldThrowWhenBadCaseSystemFlag() {
-        assertThatThrownBy(() -> DTOs.Flags$.MODULE$.toJavaFlags(
-            DTO_JSON_SERIALIZE.flagsReads().reads(Json.parse("{\"systemFlags\":[\"AnSwErEd\"],\"userFlags\":[]}"))
-                .get()))
-            .isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> read("{\"systemFlags\":[\"AnSwErEd\"],\"userFlags\":[]}"))
+            .hasMessageStartingWith("Could not deserialize event: ");
     }
 
     @Test
     void deserializeShouldThrowWhenNullSystemFlag() {
-        assertThatThrownBy(() -> DTOs.Flags$.MODULE$.toJavaFlags(
-            DTO_JSON_SERIALIZE.flagsReads().reads(Json.parse("{\"systemFlags\":null,\"userFlags\":[]}"))
-                .get()))
-            .isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> read("{\"systemFlags\":null,\"userFlags\":[]}"))
+            .hasMessageStartingWith("Could not deserialize event: ");
     }
 
     @Test
     void deserializeShouldThrowWhenSystemFlagContainsNullElements() {
-        assertThatThrownBy(() -> DTOs.Flags$.MODULE$.toJavaFlags(
-            DTO_JSON_SERIALIZE.flagsReads().reads(Json.parse("{\"systemFlags\":[null,\"Draft\"],\"userFlags\":[]}"))
-                .get()))
-            .isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> read("{\"systemFlags\":[null,\"Draft\"],\"userFlags\":[]}"))
+            .hasMessageStartingWith("Could not deserialize event: ");
     }
 
     @Test
     void deserializeShouldThrowWhenSystemFlagContainsNotStringElements() {
-        assertThatThrownBy(() -> DTOs.Flags$.MODULE$.toJavaFlags(
-            DTO_JSON_SERIALIZE.flagsReads().reads(Json.parse("{\"systemFlags\":[42,\"Draft\"],\"userFlags\":[]}"))
-                .get()))
-            .isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> read("{\"systemFlags\":[42,\"Draft\"],\"userFlags\":[]}"))
+            .hasMessageStartingWith("Could not deserialize event: ");
     }
 
     @Test
     void deserializeShouldThrowWhenUserFlagsContainsNullElements() {
-        assertThatThrownBy(() -> DTOs.Flags$.MODULE$.toJavaFlags(
-            DTO_JSON_SERIALIZE.flagsReads().reads(Json.parse("{\"systemFlags\":[],\"userFlags\":[null, \"a\"]}"))
-                .get()))
-            .isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> read("{\"systemFlags\":[],\"userFlags\":[null, \"a\"]}"))
+            .hasMessageStartingWith("Could not deserialize event: ");
     }
 
     @Test
     void deserializeShouldThrowWhenUserFlagsContainsNonStringElements() {
-        assertThatThrownBy(() -> DTOs.Flags$.MODULE$.toJavaFlags(
-            DTO_JSON_SERIALIZE.flagsReads().reads(Json.parse("{\"systemFlags\":[],\"userFlags\":[42, \"a\"]}"))
-                .get()))
-            .isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> read("{\"systemFlags\":[],\"userFlags\":[42, \"a\"]}"))
+            .hasMessageStartingWith("Could not deserialize event: ");
     }
 
     @Test
     void deserializeShouldThrowWhenNoUserFlags() {
-        assertThatThrownBy(() -> DTOs.Flags$.MODULE$.toJavaFlags(
-            DTO_JSON_SERIALIZE.flagsReads().reads(Json.parse("{\"systemFlags\":[]}"))
-                .get()))
-            .isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> read("{\"systemFlags\":[]}"))
+            .hasMessageStartingWith("Could not deserialize event: ");
     }
 
     @Test
     void deserializeShouldThrowWhenNoSystemFlags() {
-        assertThatThrownBy(() -> DTOs.Flags$.MODULE$.toJavaFlags(
-            DTO_JSON_SERIALIZE.flagsReads().reads(Json.parse("{\"userFlags\":[]}"))
-                .get()))
-            .isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> read("{\"userFlags\":[]}"))
+            .hasMessageStartingWith("Could not deserialize event: ");
     }
 }

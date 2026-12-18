@@ -19,46 +19,61 @@
 
 package org.apache.james.event.json.dtos;
 
-import static org.apache.james.event.json.SerializerFixture.DTO_JSON_SERIALIZE;
+import static org.apache.james.event.json.EventFieldFixture.MAILBOX_ADDED;
+import static org.apache.james.event.json.EventFieldFixture.MAILBOX_PATH;
+import static org.apache.james.event.json.EventFieldFixture.SESSION_ID;
+import static org.apache.james.event.json.EventFieldFixture.USERNAME;
+import static org.apache.james.event.json.EventFieldFixture.deserializeWithField;
+import static org.apache.james.event.json.EventFieldFixture.serializeField;
+import static org.apache.james.event.json.SerializerFixture.EVENT_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.apache.james.events.DeserializationResult;
+import org.apache.james.mailbox.events.MailboxEvents.MailboxAdded;
+import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.TestId;
 import org.junit.jupiter.api.Test;
 
-import play.api.libs.json.JsError;
-import play.api.libs.json.JsNull$;
-import play.api.libs.json.JsNumber;
-import play.api.libs.json.JsString;
-import scala.math.BigDecimal;
-
 class MailboxIdTest {
+    private static String write(MailboxId value) {
+        return serializeField(new MailboxAdded(SESSION_ID, USERNAME, MAILBOX_PATH, value, EVENT_ID), "/MailboxAdded/mailboxId");
+    }
+
+    private static DeserializationResult deserialize(String json) {
+        return deserializeWithField(MAILBOX_ADDED, "/MailboxAdded/mailboxId", json);
+    }
+
+    private static MailboxId read(String json) {
+        return ((MailboxAdded) deserialize(json).event()).getMailboxId();
+    }
+
     @Test
     void mailboxIdShouldBeWellSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.mailboxIdWrites().writes(TestId.of(18)))
-            .isEqualTo(new JsString("18"));
+        assertThat(write(TestId.of(18)))
+            .isEqualTo("\"18\"");
     }
 
     @Test
     void mailboxIdShouldBeWellDeSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.mailboxIdReads().reads(new JsString("18")).get())
+        assertThat(read("\"18\""))
             .isEqualTo(TestId.of(18));
     }
 
     @Test
     void mailboxIdDeserializationShouldReturnErrorWhenNumber() {
-        assertThat(DTO_JSON_SERIALIZE.mailboxIdReads().reads(new JsNumber(BigDecimal.valueOf(18))))
-            .isInstanceOf(JsError.class);
+        assertThat(deserialize("18").isSuccess())
+            .isFalse();
     }
 
     @Test
     void mailboxIdDeserializationShouldReturnErrorWhenNull() {
-        assertThat(DTO_JSON_SERIALIZE.mailboxIdReads().reads(JsNull$.MODULE$))
-            .isInstanceOf(JsError.class);
+        assertThat(deserialize("null").isSuccess())
+            .isFalse();
     }
 
     @Test
     void mailboxIdDeserializationShouldFailWhenInvalid() {
-        assertThat(DTO_JSON_SERIALIZE.mailboxIdReads().reads(new JsString("invalid")).isError())
-            .isTrue();
+        assertThat(deserialize("\"invalid\"").isSuccess())
+            .isFalse();
     }
 }
