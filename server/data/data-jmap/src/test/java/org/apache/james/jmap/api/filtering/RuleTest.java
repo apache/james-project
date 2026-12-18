@@ -70,6 +70,13 @@ class RuleTest {
     }
 
     @Test
+    void idsSharingAHashCodeShouldBeOrdered() {
+        assertThat(Rule.Id.of("Aa"))
+            .hasSameHashCodeAs(Rule.Id.of("BB"))
+            .isLessThan(Rule.Id.of("BB"));
+    }
+
+    @Test
     void innerClassAppendInMailboxesShouldMatchBeanContract() {
         EqualsVerifier.forClass(Rule.Action.AppendInMailboxes.class)
             .verify();

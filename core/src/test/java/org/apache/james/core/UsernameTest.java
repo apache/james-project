@@ -23,11 +23,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.Lists;
 
 import nl.jqno.equalsverifier.EqualsVerifier;
 
@@ -300,5 +304,30 @@ class UsernameTest {
     @ValueSource(strings = {"anyone@domain.tld", "owner@domain.tld", "bob-@domain.tld", "b$ob@domain.tld", "b-ob", "anyone2"})
     void ofShouldAcceptUsernamesThatCanBeGrantedMailboxRights(String username) {
         assertThat(Username.of(username).asString()).isEqualTo(username);
+    }
+
+    @Test
+    void compareToShouldBeConsistentWithEquals() {
+        ImmutableList<Username> usernames = ImmutableList.of(
+            Username.of("bob"),
+            Username.of("BOB"),
+            Username.of("bob@domain.tld"),
+            Username.of("Bob@DOMAIN.tld"),
+            Username.of("bob@other.tld"),
+            Username.of("alice@domain.tld"));
+
+        assertThat(Lists.cartesianProduct(usernames, usernames))
+            .allSatisfy(pair -> {
+                Username first = pair.get(0);
+                Username second = pair.get(1);
+                assertThat(first.compareTo(second) == 0).isEqualTo(first.equals(second));
+                assertThat(Integer.signum(first.compareTo(second))).isEqualTo(-Integer.signum(second.compareTo(first)));
+            });
+    }
+
+    @Test
+    void compareToShouldOrderByLocalPartThenByDomain() {
+        assertThat(Stream.of("bob", "alice@b.tld", "alice", "alice@a.tld").map(Username::of).sorted())
+            .containsExactly(Username.of("alice"), Username.of("alice@a.tld"), Username.of("alice@b.tld"), Username.of("bob"));
     }
 }

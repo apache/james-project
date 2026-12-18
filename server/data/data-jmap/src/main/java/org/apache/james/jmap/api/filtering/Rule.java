@@ -34,7 +34,7 @@ import com.google.common.collect.ImmutableList;
 
 public class Rule {
 
-    public static class Id {
+    public static class Id implements Comparable<Id> {
 
         public static Id of(String id) {
             Preconditions.checkArgument(StringUtils.isNotBlank(id), "`id` is mandatory");
@@ -49,6 +49,11 @@ public class Rule {
 
         public String asString() {
             return value;
+        }
+
+        @Override
+        public int compareTo(Id other) {
+            return value.compareTo(other.value);
         }
 
         @Override
