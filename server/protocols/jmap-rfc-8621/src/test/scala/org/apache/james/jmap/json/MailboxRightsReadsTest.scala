@@ -19,8 +19,9 @@
 
 package org.apache.james.jmap.json
 
-import java.time.Duration
+import java.lang.management.ManagementFactory
 
+import com.sun.management.ThreadMXBean
 import org.apache.james.jmap.mail.{Right, Rights}
 import org.apache.james.mailbox.model.MailboxACL.EntryKey
 import org.apache.james.mailbox.model.TestId
@@ -30,6 +31,13 @@ import play.api.libs.json.{JsError, JsObject, JsPath, JsSuccess, Json, JsonValid
 
 class MailboxRightsReadsTest extends AnyWordSpec with Matchers {
   private val serializer: MailboxSerializer = new MailboxSerializer(new TestId.Factory)
+  private val threads: ThreadMXBean = ManagementFactory.getThreadMXBean.asInstanceOf[ThreadMXBean]
+
+  private def allocatedBytes(operation: => Any): Long = {
+    val before = threads.getCurrentThreadAllocatedBytes
+    operation
+    threads.getCurrentThreadAllocatedBytes - before
+  }
 
   "Deserialize Rights" should {
     "read each entry" in {
@@ -47,15 +55,21 @@ class MailboxRightsReadsTest extends AnyWordSpec with Matchers {
         (JsPath \ "cedric") -> Seq(JsonValidationError("error.expected.jsarray")))))
     }
 
-    "read invalid entries in a time proportional to their count" in {
-      val count = 100000
-      val input = JsObject((0 until count).map(i => s"user$i" -> Json.arr("xx")))
-      val start = System.nanoTime()
+    "report invalid keys" in {
+      val result = serializer.deserializeRights(Json.obj("" -> Json.arr("l"), "-" -> Json.arr("l"), "bob" -> Json.arr("l")))
 
-      val result = serializer.deserializeRights(input)
+      result.asEither.left.map(_.toMap) should be(Left(Map(
+        (JsPath \ "") -> Seq(JsonValidationError("Cannot parse an empty string")),
+        (JsPath \ "-") -> Seq(JsonValidationError("Cannot parse a string with empty name")))))
+    }
 
-      Duration.ofNanos(System.nanoTime() - start).toSeconds should be < 5L
-      result.asEither.left.map(_.size) should be(Left(count))
+    "allocate memory proportionally to the count of invalid entries" in {
+      def invalidEntries(count: Int): JsObject = JsObject((0 until count).map(i => s"user$i" -> Json.arr("xx")))
+      val (small, large) = (invalidEntries(2000), invalidEntries(4000))
+      serializer.deserializeRights(small).asEither.left.map(_.size) should be(Left(2000))
+
+      // Copying the errors already accumulated for each invalid entry multiplies it by 4
+      allocatedBytes(serializer.deserializeRights(large)) should be < 3 * allocatedBytes(serializer.deserializeRights(small))
     }
   }
 }
