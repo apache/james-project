@@ -127,6 +127,9 @@ public class DeletedMessageVaultDeletionListener implements EventListener.Reacti
             .doOnNext(contained -> {
                 if (contained) {
                     LOGGER.info("Blobs of message {} are already deleted: the event without additional references copied it for {}", contentDeletionEvent.messageId(), contentDeletionEvent.getUsername().asString());
+                } else if (contentDeletionEvent.hasAdditionalReferences()) {
+                    LOGGER.warn("Message {} is not copied to the deleted message vault of {}: its blobs were deleted before this event was handled",
+                        contentDeletionEvent.messageId(), contentDeletionEvent.getUsername().asString());
                 } else {
                     LOGGER.warn("Message {} is not copied to the deleted message vault of {}: its header blob {} or body blob {} is missing, the other one is left if it is still stored",
                         contentDeletionEvent.messageId(), contentDeletionEvent.getUsername().asString(), contentDeletionEvent.headerBlobId().orElse("none"), contentDeletionEvent.bodyBlobId());
