@@ -75,7 +75,7 @@ object ResponseSerializer {
     Reads.StringReads.reads(jsValue).flatMap(string => knownCapabilityIdentifiers.get(string)
       .map(JsSuccess(_))
       .getOrElse(refineV[Uri](string).fold(JsError(_), JsSuccess(_)))))
-  private implicit val capabilityIdentifiersReads: Reads[Set[CapabilityIdentifier]] = accumulatingSeqReads[CapabilityIdentifier].map(_.toSet)
+  private implicit val capabilityIdentifiersReads: Reads[Set[CapabilityIdentifier]] = accumulatingSetReads[CapabilityIdentifier]
   private implicit val invocationsReads: Reads[Seq[Invocation]] = accumulatingSeqReads[Invocation].map(_.toSeq)
   private implicit val requestObjectRead: Format[RequestObject] = Json.format[RequestObject]
 

@@ -86,6 +86,9 @@ sealed trait FilterQuery {
   def countNestedMailboxFilter: Int
 
   def countMailboxFilter: Int
+
+  // Nested operators do not build collections, which would copy the ids of their conditions
+  def foreachMailboxId(action: MailboxId => Unit): Unit
 }
 
 sealed trait Operator
@@ -107,6 +110,8 @@ case class FilterOperator(operator: Operator,
     case condition: FilterCondition => condition.countMailboxFilter
     case _ => 0
   }.sum
+
+  override def foreachMailboxId(action: MailboxId => Unit): Unit = conditions.foreach(_.foreachMailboxId(action))
 
   // The mailboxes of an OR made only of inMailbox conditions: matching any of them
   val inMailboxDisjunction: Option[Seq[MailboxId]] =
@@ -211,6 +216,11 @@ case class FilterCondition(inMailbox: Option[MailboxId],
   override def countNestedMailboxFilter: Int = countMailboxFilter
 
   override def countMailboxFilter: Int = Booleans.countTrue(inMailbox.isDefined, inMailboxOtherThan.isDefined)
+
+  override def foreachMailboxId(action: MailboxId => Unit): Unit = {
+    inMailbox.foreach(action)
+    inMailboxOtherThan.foreach(_.foreach(action))
+  }
 }
 
 case class EmailQueryRequest(accountId: AccountId,

@@ -145,6 +145,33 @@ trait EchoMethodContract {
   }
 
   @Test
+  def requestHoldingTooManyKeysSharingAHashCodeShouldBeRejected(): Unit = {
+    // "Aa" and "BB" share their hash code, hence so do their combinations
+    val createdIds: String = (0 until 2000)
+      .map(i => (0 until 11).map(bit => if ((i >> bit & 1) == 0) "Aa" else "BB").mkString("\"", "", "\":\"id\""))
+      .mkString(",")
+
+    val response: String = `given`()
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(s"""{"using":["urn:ietf:params:jmap:core"],"methodCalls":[["Core/echo",{},"c1"]],"createdIds":{$createdIds}}""")
+    .when()
+      .post()
+    .`then`
+      .statusCode(SC_BAD_REQUEST)
+      .extract()
+      .body()
+      .asString()
+
+    assertThatJson(response)
+      .isEqualTo(
+        """{
+          |  "status": 400,
+          |  "type": "urn:ietf:params:jmap:error:notRequest",
+          |  "detail": "${json-unit.ignore}"
+          |}""".stripMargin)
+  }
+
+  @Test
   @Tag(CategoryTags.BASIC_FEATURE)
   def echoMethodShouldRespondOKWithRFC8621VersionAndSupportedMethod(): Unit = {
 

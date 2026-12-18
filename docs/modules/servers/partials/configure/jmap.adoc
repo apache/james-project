@@ -191,7 +191,7 @@ This allows to prevent users from using some specific JMAP extensions.
 | Optional, default value is 1024. The max number of keys of each JSON object of the arguments of a method call, at any
 depth: for instance the number of people in the `sharedWith` property of a mailbox. The highest of `get.max.size`,
 `set.max.size` and `email.get.full.max.size` is used instead when it exceeds this value. The method call is rejected with
-`requestTooLarge`.
+`requestTooLarge`, as it is when more than 32 of the keys of an object share the same hash code.
 
 | authentication.strategy.rfc8621.xUser.secret
 | Optional. List[String] with delimiter ",". Disabled by default. Secret-value used to validate the X-User-Secret header when using the XUserAuthenticationStrategy. Use of this configuration property is highly advised.

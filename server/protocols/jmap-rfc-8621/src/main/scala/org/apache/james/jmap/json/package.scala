@@ -50,11 +50,11 @@ package object json {
 
   /**
    * Same as [[Reads.mapReads]], reporting the same errors, without copying the errors accumulated so far for every
-   * invalid entry: the cost stays proportional to the number of entries.
+   * invalid entry: the cost stays proportional to the number of entries. See also [[SharedHashCodes]].
    */
   def accumulatingMapReads[K, V](keyReads: String => JsResult[K])(implicit valueReads: Reads[V]): Reads[Map[K, V]] = {
     case JsObject(entries) =>
-      val values = Map.newBuilder[K, V]
+      val values = Vector.newBuilder[(K, V)]
       val errors = List.newBuilder[(JsPath, scala.collection.Seq[JsonValidationError])]
       var hasErrors = false
       entries.foreach { case (key, value) =>
@@ -65,7 +65,12 @@ package object json {
             errors ++= entryErrors.map { case (path, pathErrors) => (JsPath \ key) ++ path -> pathErrors }
         }
       }
-      if (hasErrors) JsError(errors.result()) else JsSuccess(values.result())
+      if (hasErrors) {
+        JsError(errors.result())
+      } else {
+        val readEntries = values.result()
+        SharedHashCodes.findError(readEntries.view.map(_._1)).getOrElse(JsSuccess(readEntries.toMap))
+      }
     case _ => JsError("error.expected.jsobject")
   }
 
@@ -93,7 +98,9 @@ package object json {
   // Preferred over the play-json collection Reads by the serializers of this package, as defined in their lexical scope
   implicit def accumulatingListReads[A](implicit elementReads: Reads[A]): Reads[List[A]] = accumulatingSeqReads[A].map(_.toList)
   implicit def accumulatingImmutableSeqReads[A](implicit elementReads: Reads[A]): Reads[Seq[A]] = accumulatingSeqReads[A].map(values => values)
-  implicit def accumulatingSetReads[A](implicit elementReads: Reads[A]): Reads[Set[A]] = accumulatingSeqReads[A].map(_.toSet)
+  implicit def accumulatingSetReads[A](implicit elementReads: Reads[A]): Reads[Set[A]] =
+    json => accumulatingSeqReads[A].reads(json)
+      .flatMap(values => SharedHashCodes.findError(values).getOrElse(JsSuccess(values.toSet)))
 
   // Builds the object at once: adding the entries one by one to a JsObject copies it for every entry
   def mapWrites[K, V](keyWriter: K => String, valueWriter: Writes[V]): OWrites[Map[K, V]] =

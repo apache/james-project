@@ -137,4 +137,9 @@ class EmailQuerySerializer @Inject()(mailboxIdFactory: MailboxId.Factory) {
   def serialize(emailQueryResponse: EmailQueryResponse): JsObject = Json.toJsObject(emailQueryResponse)
 
   def deserializeEmailQueryRequest(input: JsValue): JsResult[EmailQueryRequest] = Json.fromJson[EmailQueryRequest](input)
+    .flatMap(request => {
+      val mailboxIds = Vector.newBuilder[MailboxId]
+      request.filter.foreach(_.foreachMailboxId(mailboxIds += _))
+      SharedHashCodes.findError(mailboxIds.result()).getOrElse(JsSuccess(request))
+    })
 }
