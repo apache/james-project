@@ -23,8 +23,8 @@ import java.io.StringWriter
 import java.nio.charset.StandardCharsets
 import java.util.{Collection => JavaCollection}
 
-import com.fasterxml.jackson.core.JsonGenerator
 import com.fasterxml.jackson.core.util.ByteArrayBuilder
+import com.fasterxml.jackson.core.{JsonFactory, JsonGenerator}
 import com.fasterxml.jackson.databind.json.JsonMapper
 import com.fasterxml.jackson.databind.{DeserializationFeature, JsonNode}
 import jakarta.inject.Inject
@@ -36,7 +36,12 @@ import scala.jdk.CollectionConverters._
 import scala.util.Try
 
 class MailboxEventSerializer @Inject()(mailboxIdFactory: MailboxId.Factory, messageIdFactory: MessageId.Factory, quotaRootDeserializer: QuotaRootDeserializer) extends EventSerializer {
-  private val mapper: JsonMapper = JsonMapper.builder()
+  // Events use UIDs and usernames as field names, and Jackson copies its whole shared table of names for each new one it meets: do without it.
+  private val jsonFactory: JsonFactory = JsonFactory.builder()
+    .disable(JsonFactory.Feature.CANONICALIZE_FIELD_NAMES)
+    .disable(JsonFactory.Feature.INTERN_FIELD_NAMES)
+    .build()
+  private val mapper: JsonMapper = JsonMapper.builder(jsonFactory)
     .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
     .build()
   private val reader: MailboxEventReader = new MailboxEventReader(mailboxIdFactory, messageIdFactory, quotaRootDeserializer)
