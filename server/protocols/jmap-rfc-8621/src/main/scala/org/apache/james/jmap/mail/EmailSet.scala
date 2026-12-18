@@ -19,6 +19,7 @@
 package org.apache.james.jmap.mail
 
 import java.nio.charset.{StandardCharsets, Charset => NioCharset}
+import java.util
 import java.util.Date
 import java.util.concurrent.atomic.AtomicLong
 
@@ -431,14 +432,13 @@ case class EmailCreationRequest(mailboxIds: MailboxIds,
 
   private def contentTypeField(attachment: Attachment, blob: Blob): ContentTypeField = {
     val typeAsField: ContentTypeField = blob.contentType.asMime4J
-    val parameterBuilder = Map.newBuilder[String, String]
-      .addAll(parametersWithoutNameAndCharset(typeAsField))
+    val parameters = new util.LinkedHashMap[String, String](typeAsField.getParameters)
+    parameters.keySet.removeIf(name => name.equalsIgnoreCase("name") || name.equalsIgnoreCase("charset"))
 
     attachment.charset.map(c => c.value).orElse(Option(typeAsField.getCharset))
-      .foreach(charset => parameterBuilder.addOne("charset", charset))
+      .foreach(charset => parameters.put("charset", charset))
 
-    val field = Fields.contentType(typeAsField.getMimeType,
-      parameterBuilder.result.asJava)
+    val field = Fields.contentType(typeAsField.getMimeType, parameters)
     attachment.name.map(name => withName(field, name)).getOrElse(field)
   }
 
@@ -447,13 +447,6 @@ case class EmailCreationRequest(mailboxIds: MailboxIds,
   private def withName(field: ContentTypeField, name: Name): ContentTypeField =
     Fields.contentType(field.getBody + "; " +
       EncoderUtil.encodeHeaderParameter("name", EncoderUtil.encodeEncodedWord(name.value, Usage.TEXT_TOKEN)))
-
-  private def parametersWithoutNameAndCharset(typeAsField: ContentTypeField): Map[String, String] =
-    typeAsField.getParameters
-      .asScala
-      .filter(!_._1.equalsIgnoreCase("name"))
-      .filter(!_._1.equalsIgnoreCase("charset"))
-      .toMap
 
   private def validateHtmlBody(blobResolvers: BlobResolvers, mailboxSession: MailboxSession, sizeBudget: AttachmentsSizeBudget): SMono[ClientBodyPart] =
     htmlBody match {
