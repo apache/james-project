@@ -25,7 +25,8 @@ import nl.jqno.equalsverifier.EqualsVerifier
 import org.apache.james.jmap.mail.KeywordsFactory.{LENIENT_KEYWORDS_FACTORY, STRICT_KEYWORDS_FACTORY}
 import org.apache.james.jmap.mail.{Keyword, Keywords}
 import org.apache.james.mailbox.FlagsBuilder
-import org.assertj.core.api.Assertions.assertThat
+import org.apache.james.mailbox.exception.TooManyUserFlagsException
+import org.assertj.core.api.Assertions.{assertThat, assertThatThrownBy}
 import org.scalatest.matchers.must.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 
@@ -34,6 +35,7 @@ object KeywordsTest {
 }
 
 class KeywordsTest extends AnyWordSpec with Matchers {
+  private def userKeywords(count: Int): Set[Keyword] = (0 until count).map(i => Keyword.of(s"keyword$i").get).toSet
 
   "Respect Bean Contract" in {
     EqualsVerifier.forClass(classOf[Keywords]).verify()
@@ -61,6 +63,16 @@ class KeywordsTest extends AnyWordSpec with Matchers {
 
   "asFlags should build flags from keywords" in {
     assertThat(LENIENT_KEYWORDS_FACTORY.fromSet(Set(Keyword.ANSWERED)).get.asFlags).isEqualTo(new Flags(Flag.ANSWERED))
+  }
+
+  "asFlags should accept as many user flags as a message can have, in addition to system flags" in {
+    val keywords = userKeywords(TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE) + Keyword.ANSWERED
+    assertThat(Keywords(keywords).asFlags.getUserFlags).hasSize(TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE)
+  }
+
+  "asFlags should reject more user flags than a message can have" in {
+    val keywords = Keywords(userKeywords(TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE + 1))
+    assertThatThrownBy(() => keywords.asFlags).isInstanceOf(classOf[TooManyUserFlagsException])
   }
 
   "asFlags with recent and deleted from should build flags from keywords and recent originFlags" in {

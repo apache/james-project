@@ -6486,6 +6486,125 @@ trait EmailSetMethodContract {
   }
 
   @Test
+  def emailSetUpdateShouldApplyOtherUpdatesWhenTooManyKeywords(server: GuiceJamesServer): Unit = {
+    val bobPath = MailboxPath.inbox(bobUsername)
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(bobPath)
+    val messageId1: MessageId = server.getProbe(classOf[MailboxProbeImpl]).appendMessage(bobUsername.asString(), bobPath, AppendCommand.builder()
+      .withFlags(new Flags("music"))
+      .build(Fixture.createTestMessage)).getMessageId
+    val messageId2: MessageId = server.getProbe(classOf[MailboxProbeImpl]).appendMessage(bobUsername.asString(), bobPath, AppendCommand.builder()
+      .withFlags(new Flags("music"))
+      .build(Fixture.createTestMessage)).getMessageId
+    val tooManyKeywords: String = (0 to TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE)
+      .map(i => s""""keyword$i": true""")
+      .mkString(", ")
+
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(
+        s"""{
+           |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+           |  "methodCalls": [
+           |    ["Email/set", {
+           |      "accountId": "$bobAccountId",
+           |      "update": { "${messageId1.serialize}": {"keywords": { $tooManyKeywords }}, "${messageId2.serialize}": {"keywords/jazz": true} }
+           |    }, "c1"]]
+           |}""".stripMargin)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response)
+      .inPath(s"methodResponses[0][1].notUpdated.${messageId1.serialize}.type")
+      .isEqualTo("tooManyKeywords")
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].updated")
+      .isEqualTo(s"""{"${messageId2.serialize}": null}""")
+  }
+
+  @Test
+  def rangeFlagsAdditionShouldRejectTooManyKeywords(server: GuiceJamesServer): Unit = {
+    val bobPath = MailboxPath.inbox(bobUsername)
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(bobPath)
+    val messageIds: Seq[MessageId] = (0 until 4).map(_ => server.getProbe(classOf[MailboxProbeImpl]).appendMessage(bobUsername.asString(), bobPath, AppendCommand.builder()
+      .withFlags(new Flags("music"))
+      .build(Fixture.createTestMessage)).getMessageId)
+    val patch: String = (0 to TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE)
+      .map(i => s""""keywords/keyword$i": true""")
+      .mkString(", ")
+    val updates: String = messageIds.map(id => s""""${id.serialize}": { $patch }""").mkString(", ")
+
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(
+        s"""{
+           |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+           |  "methodCalls": [
+           |    ["Email/set", {
+           |      "accountId": "$bobAccountId",
+           |      "update": { $updates }
+           |    }, "c1"]]
+           |}""".stripMargin)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    messageIds.foreach(id => assertThatJson(response)
+      .inPath(s"methodResponses[0][1].notUpdated.${id.serialize}.type")
+      .isEqualTo("tooManyKeywords"))
+  }
+
+  @Test
+  def rangeFlagsRemovalShouldAcceptMoreKeywordsThanAMessageCanHave(server: GuiceJamesServer): Unit = {
+    val bobPath = MailboxPath.inbox(bobUsername)
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(bobPath)
+    val messageIds: Seq[MessageId] = (0 until 4).map(_ => server.getProbe(classOf[MailboxProbeImpl]).appendMessage(bobUsername.asString(), bobPath, AppendCommand.builder()
+      .withFlags(new Flags("music"))
+      .build(Fixture.createTestMessage)).getMessageId)
+    val patch: String = (0 to TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE)
+      .map(i => s""""keywords/keyword$i": null""")
+      .appended(""""keywords/music": null""")
+      .mkString(", ")
+    val updates: String = messageIds.map(id => s""""${id.serialize}": { $patch }""").mkString(", ")
+
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(
+        s"""{
+           |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+           |  "methodCalls": [
+           |    ["Email/set", {
+           |      "accountId": "$bobAccountId",
+           |      "update": { $updates }
+           |    }, "c1"]]
+           |}""".stripMargin)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].updated")
+      .isEqualTo(messageIds.map(id => s""""${id.serialize}": null""").mkString("{", ", ", "}"))
+    assertThat(server.getProbe(classOf[MessageIdProbe]).getMessages(messageIds.head, bobUsername).get(0).getFlags.getUserFlags)
+      .isEmpty()
+  }
+
+  @Test
   def rangeFlagsAdditionShouldUpdateStoredFlags(server: GuiceJamesServer): Unit = {
     val message: Message = Fixture.createTestMessage
 
