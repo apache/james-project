@@ -282,12 +282,12 @@ class MessageContentDeletionSerializationTest {
 
     @Test
     void eventWithoutAdditionalReferencesShouldBeWellDeserialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(JSON_WITHOUT_ADDITIONAL_REFERENCES).get()).isEqualTo(EVENT_WITHOUT_ADDITIONAL_REFERENCES);
+        assertThat(EVENT_SERIALIZER.asEvent(JSON_WITHOUT_ADDITIONAL_REFERENCES).event()).isEqualTo(EVENT_WITHOUT_ADDITIONAL_REFERENCES);
     }
 
     @Test
     void eventWithoutTheFieldShouldHaveAdditionalReferences() {
-        assertThat(((MessageContentDeletionEvent) EVENT_SERIALIZER.fromJson(JSON).get()).hasAdditionalReferences()).isTrue();
+        assertThat(((MessageContentDeletionEvent) EVENT_SERIALIZER.asEvent(JSON).event()).hasAdditionalReferences()).isTrue();
     }
 
     @Test
@@ -298,8 +298,8 @@ class MessageContentDeletionSerializationTest {
 
     @Test
     void messageContentDeletionEventShouldBeWellDeserialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(JSON).get()).isEqualTo(EVENT);
-        assertThat(EVENT_SERIALIZER.fromJson(JSON_WITHOUT_HEADER_CONTENT).get()).isEqualTo(EVENT_WITHOUT_HEADER_CONTENT);
+        assertThat(EVENT_SERIALIZER.asEvent(JSON).event()).isEqualTo(EVENT);
+        assertThat(EVENT_SERIALIZER.asEvent(JSON_WITHOUT_HEADER_CONTENT).event()).isEqualTo(EVENT_WITHOUT_HEADER_CONTENT);
     }
 
     @Test
@@ -309,12 +309,12 @@ class MessageContentDeletionSerializationTest {
 
     @Test
     void messageContentDeletionEventWithMailboxPathShouldBeWellDeserialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(JSON_WITH_MAILBOX_PATH).get()).isEqualTo(EVENT_WITH_MAILBOX_PATH);
+        assertThat(EVENT_SERIALIZER.asEvent(JSON_WITH_MAILBOX_PATH).event()).isEqualTo(EVENT_WITH_MAILBOX_PATH);
     }
 
     @Test
     void messageContentDeletionEventWithoutFlagsShouldBeWellDeserialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(JSON_WITHOUT_FLAGS).get())
+        assertThat(EVENT_SERIALIZER.asEvent(JSON_WITHOUT_FLAGS).event())
             .isEqualTo(new MessageContentDeletionEvent(
                 EVENT_ID,
                 USERNAME,
@@ -333,7 +333,7 @@ class MessageContentDeletionSerializationTest {
 
     @Test
     void legacyMessageContentDeletionEventWithoutMailboxACLShouldBeWellDeserialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(LEGACY_JSON_WITHOUT_MAILBOX_ACL).get())
+        assertThat(EVENT_SERIALIZER.asEvent(LEGACY_JSON_WITHOUT_MAILBOX_ACL).event())
             .isEqualTo(new MessageContentDeletionEvent(
                 EVENT_ID,
                 USERNAME,

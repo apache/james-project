@@ -19,36 +19,53 @@
 
 package org.apache.james.event.json.dtos;
 
-import static org.apache.james.event.json.SerializerFixture.DTO_JSON_SERIALIZE;
+import static org.apache.james.event.json.EventFieldFixture.MAILBOX_ID;
+import static org.apache.james.event.json.EventFieldFixture.MAILBOX_PATH;
+import static org.apache.james.event.json.EventFieldFixture.SESSION_ID;
+import static org.apache.james.event.json.EventFieldFixture.USERNAME;
+import static org.apache.james.event.json.EventFieldFixture.deserializeWithField;
+import static org.apache.james.event.json.SerializerFixture.EVENT_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.apache.james.events.DeserializationResult;
 import org.apache.james.mailbox.acl.ACLDiff;
+import org.apache.james.mailbox.events.MailboxEvents.MailboxACLUpdated;
 import org.apache.james.mailbox.model.MailboxACL;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import com.google.common.collect.ImmutableMap;
 
-import play.api.libs.json.JsError;
-import play.api.libs.json.JsNull$;
-import play.api.libs.json.JsNumber;
-import play.api.libs.json.JsString;
-import play.api.libs.json.Json;
-import scala.math.BigDecimal;
-
 class ACLDiffTest {
+    private static final MailboxACLUpdated ACL_UPDATED = new MailboxACLUpdated(SESSION_ID, USERNAME, MAILBOX_PATH, new ACLDiff(new MailboxACL(), new MailboxACL()), MAILBOX_ID, EVENT_ID);
+
+    private static DeserializationResult deserialize(String json) {
+        return deserializeWithField(ACL_UPDATED, "/MailboxACLUpdated/aclDiff", json);
+    }
+
+    private static ACLDiff read(String json) {
+        return ((MailboxACLUpdated) deserialize(json).event()).getAclDiff();
+    }
+
+    private static DeserializationResult deserializeEntryKey(String entryKey) {
+        return deserializeWithField(ACL_UPDATED, "/MailboxACLUpdated/aclDiff/newACL", "{\"" + entryKey + "\":\"a\"}");
+    }
+
+    private static DeserializationResult deserializeRights(String json) {
+        return deserializeWithField(ACL_UPDATED, "/MailboxACLUpdated/aclDiff/newACL", "{\"$any\":" + json + "}");
+    }
+
     @Test
     void deSerializeShouldThrowWhenNewACLIsMissing() {
-        assertThat(DTO_JSON_SERIALIZE.aclDiffReads().reads(Json.parse(
-            "{\"oldACL\":{}}")))
-            .isInstanceOf(JsError.class);
+        assertThat(deserialize(
+            "{\"oldACL\":{}}").isSuccess())
+            .isFalse();
     }
 
     @Test
     void deSerializeShouldAcceptDoubleRight() {
-        assertThat(DTO_JSON_SERIALIZE.aclDiffReads().reads(Json.parse(
+        assertThat(read(
             "{\"oldACL\":{\"$any\":\"aa\"},\"newACL\":{}}"))
-            .get().toJava())
             .isEqualTo(new ACLDiff(new MailboxACL(ImmutableMap.of(
                 new MailboxACL.EntryKey("any", MailboxACL.NameType.group, false),
                 new MailboxACL.Rfc4314Rights(MailboxACL.Right.Administer))),
@@ -57,9 +74,8 @@ class ACLDiffTest {
 
     @Test
     void deSerializeShouldAcceptEmptyRight() {
-        assertThat(DTO_JSON_SERIALIZE.aclDiffReads().reads(Json.parse(
+        assertThat(read(
             "{\"oldACL\":{\"$any\":\"\"},\"newACL\":{}}"))
-            .get().toJava())
             .isEqualTo(new ACLDiff(new MailboxACL(ImmutableMap.of(
                 new MailboxACL.EntryKey("any", MailboxACL.NameType.group, false),
                 new MailboxACL.Rfc4314Rights())),
@@ -68,41 +84,29 @@ class ACLDiffTest {
 
     @Test
     void deSerializeShouldThrowWhenOldACLIsMissing() {
-        assertThat(DTO_JSON_SERIALIZE.aclDiffReads().reads(Json.parse(
-            "{\"newACL\":{}}")))
-            .isInstanceOf(JsError.class);
+        assertThat(deserialize(
+            "{\"newACL\":{}}").isSuccess())
+            .isFalse();
     }
 
     @Nested
     class EntryKeyTest {
         @Test
         void deSerializeShouldFailWhenNotIncludedNameInEntryKey() {
-            assertThat(DTO_JSON_SERIALIZE.aclEntryKeyReads().reads(new JsString("$")).isError())
-                .isTrue();
+            assertThat(deserializeEntryKey("$").isSuccess())
+                .isFalse();
         }
 
         @Test
         void deSerializeShouldFailWhenNameInEntryKeyIsEmpty() {
-            assertThat(DTO_JSON_SERIALIZE.aclEntryKeyReads().reads(new JsString("")).isError())
-                .isTrue();
+            assertThat(deserializeEntryKey("").isSuccess())
+                .isFalse();
         }
 
         @Test
         void deSerializeShouldFailWhenNameInEntryKeyIsNotWellFormatted() {
-            assertThat(DTO_JSON_SERIALIZE.aclEntryKeyReads().reads(new JsString("-")).isError())
-                .isTrue();
-        }
-
-        @Test
-        void deSerializeShouldThrowWhenNameInEntryKeyIsNull() {
-            assertThat(DTO_JSON_SERIALIZE.aclEntryKeyReads().reads(JsNull$.MODULE$))
-                .isInstanceOf(JsError.class);
-        }
-
-        @Test
-        void deSerializeShouldThrowWhenNameInEntryKeyIsNotString() {
-            assertThat(DTO_JSON_SERIALIZE.aclEntryKeyReads().reads(new JsNumber(BigDecimal.valueOf(18))))
-                .isInstanceOf(JsError.class);
+            assertThat(deserializeEntryKey("-").isSuccess())
+                .isFalse();
         }
     }
 
@@ -110,20 +114,20 @@ class ACLDiffTest {
     class RightTest {
         @Test
         void deSerializeShouldFailWhenUnsupportedRightInNewACL() {
-            assertThat(DTO_JSON_SERIALIZE.aclRightsReads().reads(new JsString("\"unsupported\"")).isError())
-                .isTrue();
+            assertThat(deserializeRights("\"unsupported\"").isSuccess())
+                .isFalse();
         }
 
         @Test
         void deSerializeShouldThrowWhenNull() {
-            assertThat(DTO_JSON_SERIALIZE.aclRightsReads().reads(JsNull$.MODULE$))
-                .isInstanceOf(JsError.class);
+            assertThat(deserializeRights("null").isSuccess())
+                .isFalse();
         }
 
         @Test
         void deSerializeShouldThrowWhenRightIsNotString() {
-            assertThat(DTO_JSON_SERIALIZE.aclRightsReads().reads(new JsNumber(BigDecimal.valueOf(18))))
-                .isInstanceOf(JsError.class);
+            assertThat(deserializeRights("18").isSuccess())
+                .isFalse();
         }
     }
 }

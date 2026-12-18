@@ -19,70 +19,93 @@
 
 package org.apache.james.event.json.dtos;
 
-import static org.apache.james.event.json.SerializerFixture.DTO_JSON_SERIALIZE;
+import static org.apache.james.event.json.EventFieldFixture.MAILBOX_ID;
+import static org.apache.james.event.json.EventFieldFixture.MAILBOX_PATH;
+import static org.apache.james.event.json.EventFieldFixture.SESSION_ID;
+import static org.apache.james.event.json.EventFieldFixture.USERNAME;
+import static org.apache.james.event.json.EventFieldFixture.deserializeWithField;
+import static org.apache.james.event.json.SerializerFixture.EVENT_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.apache.james.events.DeserializationResult;
+import org.apache.james.mailbox.events.MailboxEvents.FlagsUpdated;
 import org.junit.jupiter.api.Test;
 
-import play.api.libs.json.JsError;
-import play.api.libs.json.Json;
+import com.google.common.collect.ImmutableList;
 
 class UpdatedFlagsTest {
+    private static DeserializationResult deserialize(String json) {
+        return deserializeWithField(new FlagsUpdated(SESSION_ID, USERNAME, MAILBOX_PATH, MAILBOX_ID, ImmutableList.of(), EVENT_ID),
+            "/FlagsUpdated/updatedFlags", "[" + json + "]");
+    }
+
+    @Test
+    void flagsUpdatedShouldBeWellDeSerialized() {
+        assertThat(deserialize(
+            "      {" +
+                "        \"uid\": 123456," +
+                "        \"modSeq\": 35," +
+                "        \"oldFlags\": {\"systemFlags\":[\"Deleted\",\"Seen\"],\"userFlags\":[\"Old Flag 1\"]}," +
+                "        \"newFlags\": {\"systemFlags\":[\"Answered\",\"Draft\"],\"userFlags\":[\"New Flag 1\"]}" +
+                "      }").isSuccess())
+            .isTrue();
+    }
+
     @Test
     void flagsUpdatedShouldThrowWhenMoqSeqIsAString() {
-        assertThat(DTO_JSON_SERIALIZE.updatedFlagsReads().reads(Json.parse(
+        assertThat(deserialize(
             "      {" +
                 "        \"uid\": 123456," +
                 "        \"modSeq\": \"35\"," +
                 "        \"oldFlags\": {\"systemFlags\":[\"Deleted\",\"Seen\"],\"userFlags\":[\"Old Flag 1\"]}," +
                 "        \"newFlags\": {\"systemFlags\":[\"Answered\",\"Draft\"],\"userFlags\":[\"New Flag 1\"]}" +
-                "      }")))
-            .isInstanceOf(JsError.class);
+                "      }").isSuccess())
+            .isFalse();
     }
 
     @Test
     void flagsUpdatedShouldThrowWhenMoqSeqIsNull() {
-        assertThat(DTO_JSON_SERIALIZE.updatedFlagsReads().reads(Json.parse(
+        assertThat(deserialize(
             "      {" +
                 "        \"uid\": 123456," +
                 "        \"modSeq\": null," +
                 "        \"oldFlags\": {\"systemFlags\":[\"Deleted\",\"Seen\"],\"userFlags\":[\"Old Flag 1\"]}," +
                 "        \"newFlags\": {\"systemFlags\":[\"Answered\",\"Draft\"],\"userFlags\":[\"New Flag 1\"]}" +
-                "      }")))
-            .isInstanceOf(JsError.class);
+                "      }").isSuccess())
+            .isFalse();
     }
 
     @Test
     void flagsUpdatedShouldThrowWhenMoqSeqIsNotAnInteger() {
-        assertThat(DTO_JSON_SERIALIZE.updatedFlagsReads().reads(Json.parse(
+        assertThat(deserialize(
             "      {" +
                 "        \"uid\": 123456," +
                 "        \"modSeq\": 35.2567454," +
                 "        \"oldFlags\": {\"systemFlags\":[\"Deleted\",\"Seen\"],\"userFlags\":[\"Old Flag 1\"]}," +
                 "        \"newFlags\": {\"systemFlags\":[\"Answered\",\"Draft\"],\"userFlags\":[\"New Flag 1\"]}" +
-                "      }")))
-            .isInstanceOf(JsError.class);
+                "      }").isSuccess())
+            .isFalse();
     }
 
     @Test
     void flagsUpdatedShouldThrowWhenOldFlagIsMissing() {
-        assertThat(DTO_JSON_SERIALIZE.updatedFlagsReads().reads(Json.parse(
+        assertThat(deserialize(
             "      {" +
                 "        \"uid\": 123456," +
                 "        \"modSeq\": 35," +
                 "        \"newFlags\": {\"systemFlags\":[\"Answered\",\"Draft\"],\"userFlags\":[\"New Flag 1\"]}" +
-                "      }")))
-            .isInstanceOf(JsError.class);
+                "      }").isSuccess())
+            .isFalse();
     }
 
     @Test
     void flagsUpdatedShouldThrowWhenNewFlagIsMissing() {
-        assertThat(DTO_JSON_SERIALIZE.updatedFlagsReads().reads(Json.parse(
+        assertThat(deserialize(
             "      {" +
                 "        \"uid\": 123456," +
                 "        \"modSeq\": 35," +
                 "        \"oldFlags\": {\"systemFlags\":[\"Deleted\",\"Seen\"],\"userFlags\":[\"Old Flag 1\"]}" +
-                "      }")))
-            .isInstanceOf(JsError.class);
+                "      }").isSuccess())
+            .isFalse();
     }
 }

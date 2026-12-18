@@ -29,7 +29,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.Instant;
 import java.util.Date;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.Optional;
 
 import jakarta.mail.Flags;
@@ -178,19 +177,19 @@ class ExpungedSerializationTest {
 
     @Test
     void expungedShouldBeWellDeSerialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(DEFAULT_EXPUNGED_EVENT_JSON).get())
+        assertThat(EVENT_SERIALIZER.asEvent(DEFAULT_EXPUNGED_EVENT_JSON).event())
             .isEqualTo(DEFAULT_EXPUNGED_EVENT);
     }
 
     @Test
     void previousExpungedFormatShouldBeWellDeserialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(DEFAULT_BACKWARD_EXPUNGED_EVENT_JSON).get())
+        assertThat(EVENT_SERIALIZER.asEvent(DEFAULT_BACKWARD_EXPUNGED_EVENT_JSON).event())
             .isEqualTo(BACKWARD_EXPUNGED_EVENT);
     }
 
     @Test
     void expungedWithMovedToMailboxIdShouldBeWellDeserialized() {
-        assertThat(EVENT_SERIALIZER.fromJson("{" +
+        assertThat(EVENT_SERIALIZER.asEvent("{" +
             "  \"Expunged\": {" +
             "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
             "    \"path\": {" +
@@ -215,7 +214,7 @@ class ExpungedSerializationTest {
             "    \"user\": \"user\"," +
             "    \"movedToMailboxId\": \"28\"" +
             "  }" +
-            "}").get())
+            "}").event())
             .isEqualTo(new Expunged(SESSION_ID, USERNAME, MAILBOX_PATH, MAILBOX_ID, BACKWARD_EXPUNGED, EVENT_ID, Optional.of(MOVED_MAILBOX_ID)));
     }
 
@@ -248,7 +247,7 @@ class ExpungedSerializationTest {
 
         @Test
         void expungedShouldBeWellDeSerializedWhenMapKeyIsEmpty() {
-            assertThat(EVENT_SERIALIZER.fromJson(emptyExpungedEventJson).get())
+            assertThat(EVENT_SERIALIZER.asEvent(emptyExpungedEventJson).event())
                 .isEqualTo(emptyExpungedEvent);
         }
     }
@@ -257,7 +256,7 @@ class ExpungedSerializationTest {
     class DeserializationErrors {
         @Test
         void expungedShouldThrowWhenMissingSessionId() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"Expunged\": {" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -281,13 +280,13 @@ class ExpungedSerializationTest {
                     "    }," +
                     "    \"user\": \"user\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void expungedShouldThrowWhenMissingEventId() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"Expunged\": {" +
                     "    \"sessionId\":42," +
@@ -300,13 +299,13 @@ class ExpungedSerializationTest {
                     "    \"expunged\": {}," +
                     "    \"user\": \"user\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void expungedShouldThrowWhenMissingUser() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"Expunged\": {" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -330,13 +329,13 @@ class ExpungedSerializationTest {
                     "    }," +
                     "    \"sessionId\": 42" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void expungedShouldThrowWhenMissingMailboxId() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"Expunged\": {" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -360,13 +359,13 @@ class ExpungedSerializationTest {
                     "    \"sessionId\": 42," +
                     "    \"user\": \"user\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void expungedShouldThrowWhenMissingPath() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"Expunged\": {" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -386,13 +385,13 @@ class ExpungedSerializationTest {
                     "    \"sessionId\": 42," +
                     "    \"user\": \"user\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void expungedShouldThrowWhenMapKeyIsNull() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"Expunged\": {" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -406,13 +405,13 @@ class ExpungedSerializationTest {
                     "    \"sessionId\": 42," +
                     "    \"user\": \"user\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void expungedShouldThrowWhenMissingExpunged() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"Expunged\": {" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -425,8 +424,8 @@ class ExpungedSerializationTest {
                     "    \"sessionId\": 42," +
                     "    \"user\": \"user\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
     }
 }

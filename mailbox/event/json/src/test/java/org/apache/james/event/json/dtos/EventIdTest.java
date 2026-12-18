@@ -19,46 +19,62 @@
 
 package org.apache.james.event.json.dtos;
 
-import static org.apache.james.event.json.SerializerFixture.DTO_JSON_SERIALIZE;
+import static org.apache.james.event.json.EventFieldFixture.MAILBOX_ADDED;
+import static org.apache.james.event.json.EventFieldFixture.MAILBOX_ID;
+import static org.apache.james.event.json.EventFieldFixture.MAILBOX_PATH;
+import static org.apache.james.event.json.EventFieldFixture.SESSION_ID;
+import static org.apache.james.event.json.EventFieldFixture.USERNAME;
+import static org.apache.james.event.json.EventFieldFixture.deserializeWithField;
+import static org.apache.james.event.json.EventFieldFixture.serializeField;
+import static org.apache.james.event.json.SerializerFixture.EVENT_ID;
+import static org.apache.james.event.json.SerializerFixture.SERIALIZED_EVENT_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import org.apache.james.event.json.SerializerFixture;
+import org.apache.james.events.DeserializationResult;
+import org.apache.james.events.Event.EventId;
+import org.apache.james.mailbox.events.MailboxEvents.MailboxAdded;
 import org.junit.jupiter.api.Test;
 
-import play.api.libs.json.JsError;
-import play.api.libs.json.JsNull$;
-import play.api.libs.json.JsNumber;
-import play.api.libs.json.JsString;
-import scala.math.BigDecimal;
-
 class EventIdTest {
+    private static String write(EventId value) {
+        return serializeField(new MailboxAdded(SESSION_ID, USERNAME, MAILBOX_PATH, MAILBOX_ID, value), "/MailboxAdded/eventId");
+    }
+
+    private static DeserializationResult deserialize(String json) {
+        return deserializeWithField(MAILBOX_ADDED, "/MailboxAdded/eventId", json);
+    }
+
+    private static EventId read(String json) {
+        return deserialize(json).event().getEventId();
+    }
+
     @Test
     void eventIdShouldBeWellSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.eventIdWrites().writes(SerializerFixture.EVENT_ID))
-            .isEqualTo(new JsString(SerializerFixture.SERIALIZED_EVENT_ID));
+        assertThat(write(EVENT_ID))
+            .isEqualTo("\"" + SERIALIZED_EVENT_ID + "\"");
     }
 
     @Test
     void eventIdShouldBeWellDeSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.eventIdReads().reads(new JsString(SerializerFixture.SERIALIZED_EVENT_ID)).get())
-            .isEqualTo(SerializerFixture.EVENT_ID);
+        assertThat(read("\"" + SERIALIZED_EVENT_ID + "\""))
+            .isEqualTo(EVENT_ID);
     }
 
     @Test
     void eventIdDeserializationShouldReturnErrorWhenNumber() {
-        assertThat(DTO_JSON_SERIALIZE.eventIdReads().reads(new JsNumber(BigDecimal.valueOf(18))))
-            .isInstanceOf(JsError.class);
+        assertThat(deserialize("18").isSuccess())
+            .isFalse();
     }
 
     @Test
     void eventIdDeserializationShouldReturnErrorWhenNull() {
-        assertThat(DTO_JSON_SERIALIZE.eventIdReads().reads(JsNull$.MODULE$))
-            .isInstanceOf(JsError.class);
+        assertThat(deserialize("null").isSuccess())
+            .isFalse();
     }
 
     @Test
     void eventIdDeserializationShouldFailWhenInvalid() {
-        assertThat(DTO_JSON_SERIALIZE.eventIdReads().reads(new JsString("invalid")).isError())
-            .isTrue();
+        assertThat(deserialize("\"invalid\"").isSuccess())
+            .isFalse();
     }
 }

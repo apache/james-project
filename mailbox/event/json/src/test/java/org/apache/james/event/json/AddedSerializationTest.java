@@ -30,7 +30,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.util.Date;
-import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.SortedMap;
 
@@ -184,19 +183,19 @@ class AddedSerializationTest {
 
     @Test
     void addedShouldBeWellDeSerialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(DEFAULT_ADDED_EVENT_JSON).get())
+        assertThat(EVENT_SERIALIZER.asEvent(DEFAULT_ADDED_EVENT_JSON).event())
             .isEqualTo(DEFAULT_ADDED_EVENT);
     }
 
     @Test
     void previousAddedFormatShouldBeWellDeserialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(DEFAULT_BACKWARD_ADDED_EVENT_JSON).get())
+        assertThat(EVENT_SERIALIZER.asEvent(DEFAULT_BACKWARD_ADDED_EVENT_JSON).event())
             .isEqualTo(BACKWARD_ADDED_EVENT);
     }
 
     @Test
     void addedWithMovedFromMailboxIdShouldBeWellDeserialized() {
-        assertThat(EVENT_SERIALIZER.fromJson("{" +
+        assertThat(EVENT_SERIALIZER.asEvent("{" +
             "  \"Added\": {" +
             "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
             "    \"path\": {" +
@@ -221,7 +220,7 @@ class AddedSerializationTest {
             "    \"user\": \"user\"," +
             "    \"movedFromMailboxId\": \"28\"" +
             "  }" +
-            "}").get())
+            "}").event())
             .isEqualTo(new Added(SESSION_ID, USERNAME, MAILBOX_PATH, MAILBOX_ID, BACKWARD_ADDED, EVENT_ID, !IS_DELIVERY, IS_APPENDED, Optional.of(MOVED_FROM_MAILBOX_ID)));
     }
 
@@ -258,7 +257,7 @@ class AddedSerializationTest {
 
         @Test
         void addedShouldBeWellDeSerializedWhenMapKeyIsEmpty() {
-            assertThat(EVENT_SERIALIZER.fromJson(emptyAddedEventJson).get())
+            assertThat(EVENT_SERIALIZER.asEvent(emptyAddedEventJson).event())
                 .isEqualTo(emptyAddedEvent);
         }
     }
@@ -267,7 +266,7 @@ class AddedSerializationTest {
     class DeserializationErrors {
         @Test
         void addedShouldThrowWhenMissingEventId() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"Added\": {" +
                     "    \"sessionId\":42," +
@@ -291,13 +290,13 @@ class AddedSerializationTest {
                     "    }," +
                     "    \"user\": \"user\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void addedShouldThrowWhenMissingSessionId() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"Added\": {" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -321,13 +320,13 @@ class AddedSerializationTest {
                     "    }," +
                     "    \"user\": \"user\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void addedShouldThrowWhenMissingUser() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"Added\": {" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -351,13 +350,13 @@ class AddedSerializationTest {
                     "    }," +
                     "    \"sessionId\": 42" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void addedShouldThrowWhenMissingMailboxId() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"Added\": {" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -381,13 +380,13 @@ class AddedSerializationTest {
                     "    \"sessionId\": 42," +
                     "    \"user\": \"user\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void addedShouldThrowWhenMissingPath() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"Added\": {" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -407,13 +406,13 @@ class AddedSerializationTest {
                     "    \"sessionId\": 42," +
                     "    \"user\": \"user\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void addedShouldThrowWhenMapKeyIsNull() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"Added\": {" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -427,13 +426,13 @@ class AddedSerializationTest {
                     "    \"sessionId\": 42," +
                     "    \"user\": \"user\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void addedShouldThrowWhenMissingAdded() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"Added\": {" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -446,8 +445,8 @@ class AddedSerializationTest {
                     "    \"sessionId\": 42," +
                     "    \"user\": \"user\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
     }
 }

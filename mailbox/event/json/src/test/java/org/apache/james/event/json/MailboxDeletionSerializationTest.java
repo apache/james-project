@@ -26,7 +26,6 @@ import static org.apache.james.mailbox.model.MailboxConstants.USER_NAMESPACE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.util.NoSuchElementException;
 import java.util.Optional;
 
 import org.apache.commons.lang3.tuple.Pair;
@@ -145,7 +144,7 @@ class MailboxDeletionSerializationTest {
 
     @Test
     void mailboxDeletionShouldBeWellDeSerialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(DEFAULT_EVENT_JSON).get())
+        assertThat(EVENT_SERIALIZER.asEvent(DEFAULT_EVENT_JSON).event())
             .isEqualTo(DEFAULT_MAILBOX_DELETION_EVENT);
     }
 
@@ -157,7 +156,7 @@ class MailboxDeletionSerializationTest {
 
     @Test
     void legacyMailboxDeletionShouldBeWellDeSerialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(LEGACY_EVENT_JSON).get())
+        assertThat(EVENT_SERIALIZER.asEvent(LEGACY_EVENT_JSON).event())
             .isEqualTo(EMPTY_ACL_MAILBOX_DELETION_EVENT);
     }
 
@@ -165,7 +164,7 @@ class MailboxDeletionSerializationTest {
     class DeserializationErrors {
         @Test
         void mailboxDeletionShouldThrowWhenMissingSessionId() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"MailboxDeletion\":{" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -180,13 +179,13 @@ class MailboxDeletionSerializationTest {
                     "    \"totalDeletedSize\":100," +
                     "    \"mailboxId\":\"789\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void mailboxDeletionShouldThrowWhenMissingEventId() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"MailboxDeletion\":{" +
                     "    \"sessionId\":42," +
@@ -201,13 +200,13 @@ class MailboxDeletionSerializationTest {
                     "    \"totalDeletedSize\":100," +
                     "    \"mailboxId\":\"789\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void mailboxDeletionShouldThrowWhenMissingUser() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"MailboxDeletion\":{" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -222,13 +221,13 @@ class MailboxDeletionSerializationTest {
                     "    \"totalDeletedSize\":100," +
                     "    \"mailboxId\":\"789\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void mailboxDeletionShouldThrowWhenMissingQuotaRoot() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"MailboxDeletion\":{" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -243,13 +242,13 @@ class MailboxDeletionSerializationTest {
                     "    \"totalDeletedSize\":100," +
                     "    \"mailboxId\":\"789\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void mailboxDeletionShouldThrowWhenMissingQuotaCount() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"MailboxDeletion\":{" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -264,13 +263,13 @@ class MailboxDeletionSerializationTest {
                     "    \"totalDeletedSize\":100," +
                     "    \"mailboxId\":\"789\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void mailboxDeletionShouldThrowWhenMissingQuotaSize() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"MailboxDeletion\":{" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -285,13 +284,13 @@ class MailboxDeletionSerializationTest {
                     "    \"deletedMessageCount\":60," +
                     "    \"mailboxId\":\"789\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void mailboxDeletionShouldThrowWhenMissingMailboxId() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"MailboxDeletion\":{" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -306,13 +305,13 @@ class MailboxDeletionSerializationTest {
                     "    \"deletedMessageCount\":60," +
                     "    \"totalDeletedSize\":100" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void mailboxDeletionShouldThrowWhenMissingPath() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"MailboxDeletion\":{" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -323,8 +322,8 @@ class MailboxDeletionSerializationTest {
                     "    \"totalDeletedSize\":100," +
                     "    \"mailboxId\":\"789\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
     }
 }

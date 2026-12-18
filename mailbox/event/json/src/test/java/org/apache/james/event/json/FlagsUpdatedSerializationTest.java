@@ -28,7 +28,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
-import java.util.NoSuchElementException;
 
 import jakarta.mail.Flags;
 
@@ -136,7 +135,7 @@ class FlagsUpdatedSerializationTest {
 
     @Test
     void flagsUpdatedShouldBeWellDeSerialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(DEFAULT_EVENT_JSON).get())
+        assertThat(EVENT_SERIALIZER.asEvent(DEFAULT_EVENT_JSON).event())
             .isEqualTo(DEFAULT_EVENT);
     }
 
@@ -171,7 +170,7 @@ class FlagsUpdatedSerializationTest {
 
         @Test
         void flagsUpdatedShouldBeWellDeSerialized() {
-            assertThat(EVENT_SERIALIZER.fromJson(EVENT_JSON_WITH_EMPTY_UPDATED_FLAGS).get())
+            assertThat(EVENT_SERIALIZER.asEvent(EVENT_JSON_WITH_EMPTY_UPDATED_FLAGS).event())
                 .isEqualTo(emptyUpdatedFlagsEvent);
         }
     }
@@ -279,7 +278,7 @@ class FlagsUpdatedSerializationTest {
 
         @Test
         void flagsUpdatedShouldBeWellDeSerialized() {
-            assertThat(EVENT_SERIALIZER.fromJson(EVENT_WITH_MESSAGE_IDS_JSON).get())
+            assertThat(EVENT_SERIALIZER.asEvent(EVENT_WITH_MESSAGE_IDS_JSON).event())
                 .isEqualTo(eventWithMessageIds);
         }
 
@@ -302,7 +301,7 @@ class FlagsUpdatedSerializationTest {
             FlagsUpdated eventWithoutInternalDate = new FlagsUpdated(SESSION_ID, USERNAME,
                 MAILBOX_PATH, MAILBOX_ID, ImmutableList.of(updatedFlagsWithoutInternalDate1, updatedFlagsWithoutInternalDate2), EVENT_ID);
 
-            assertThat(EVENT_SERIALIZER.fromJson(EVENT_WITH_MESSAGE_IDS_WITHOUT_INTERNAL_DATE_JSON).get())
+            assertThat(EVENT_SERIALIZER.asEvent(EVENT_WITH_MESSAGE_IDS_WITHOUT_INTERNAL_DATE_JSON).event())
                 .isEqualTo(eventWithoutInternalDate);
         }
     }
@@ -311,7 +310,7 @@ class FlagsUpdatedSerializationTest {
     class DeserializationError {
         @Test
         void flagsUpdatedShouldThrowWhenMissingSessionId() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"FlagsUpdated\": {" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -337,13 +336,13 @@ class FlagsUpdatedSerializationTest {
                     "    ]," +
                     "    \"user\": \"user\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void flagsUpdatedShouldThrowWhenMissingEventId() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"FlagsUpdated\": {" +
                     "    \"sessionId\":42," +
@@ -356,13 +355,13 @@ class FlagsUpdatedSerializationTest {
                     "    \"updatedFlags\": []," +
                     "    \"user\": \"user\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void flagsUpdatedShouldThrowWhenMissingUser() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"FlagsUpdated\": {" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -388,13 +387,13 @@ class FlagsUpdatedSerializationTest {
                     "      }" +
                     "    ]" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void flagsUpdatedShouldThrowWhenMissingMailboxId() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"FlagsUpdated\": {" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -420,13 +419,13 @@ class FlagsUpdatedSerializationTest {
                     "    ]," +
                     "    \"user\": \"user\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void flagsUpdatedShouldThrowWhenMissingMailboxPath() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"FlagsUpdated\": {" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -453,8 +452,8 @@ class FlagsUpdatedSerializationTest {
                     "    ]," +
                     "    \"user\": \"user\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
     }
 }
