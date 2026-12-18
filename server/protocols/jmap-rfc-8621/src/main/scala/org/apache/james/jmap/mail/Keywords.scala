@@ -20,6 +20,7 @@ package org.apache.james.jmap.mail
 
 import jakarta.mail.Flags
 import org.apache.james.mailbox.FlagsBuilder
+import org.apache.james.mailbox.exception.TooManyUserFlagsException
 
 import scala.util.{Failure, Success, Try}
 
@@ -76,8 +77,13 @@ object Keywords {
 
 final case class Keywords(keywords: Set[Keyword]) {
 
-  def asFlags: Flags = keywords.foldLeft(new FlagsBuilder)((flag: FlagsBuilder, keyword: Keyword) => flag.add(keyword.asFlags))
-    .build()
+  @throws[TooManyUserFlagsException]
+  def asFlags: Flags = {
+    TooManyUserFlagsException.validateCount(keywords.count(_.asSystemFlag.isEmpty))
+
+    keywords.foldLeft(new FlagsBuilder)((flag: FlagsBuilder, keyword: Keyword) => flag.add(keyword.asFlags))
+      .build()
+  }
 
   def asFlagsWithRecentAndDeletedFrom(originFlags: Flags): Flags = {
     val flags = asFlags
