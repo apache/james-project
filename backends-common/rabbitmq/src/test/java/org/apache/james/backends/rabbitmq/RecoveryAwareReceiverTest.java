@@ -186,6 +186,23 @@ class RecoveryAwareReceiverTest {
     }
 
     @Test
+    void disposedAutoAckConsumersShouldLeaveNoOpenChannelWhenTheirCancellationFails() throws Exception {
+        AtomicReference<Channel> consumerChannel = new AtomicReference<>();
+        Receiver receiver = new RecoveryAwareReceiver(connectionPool.getResilientConnection());
+        Disposable subscription = receiver.consumeAutoAck(ENDED_QUEUE, new ConsumeOptions()
+                .consumerTag(ENDED_CONSUMER_TAG)
+                .channelCallback(consumerChannel::set))
+            .subscribe();
+        await().atMost(Duration.ofSeconds(10)).until(() -> consumerChannel.get() != null && consumerChannel.get().consumerCount(ENDED_QUEUE) == 1);
+        ((AutorecoveringChannel) consumerChannel.get()).getDelegate().basicCancel(ENDED_CONSUMER_TAG);
+
+        subscription.dispose();
+        receiver.close();
+
+        assertThat(consumerChannel.get().isOpen()).isFalse();
+    }
+
+    @Test
     void endingASubscriptionShouldNotStopAnotherSubscriptionOfTheSameFlux() throws Exception {
         Receiver receiver = new RecoveryAwareReceiver(connectionPool.getResilientConnection());
         Set<String> received = ConcurrentHashMap.newKeySet();
