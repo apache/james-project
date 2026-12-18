@@ -37,6 +37,7 @@ import org.apache.james.jmap.api.model.AccountId;
 
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ArrayListMultimap;
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Multimap;
 import com.google.common.collect.Multimaps;
 
@@ -66,14 +67,14 @@ public class MemoryMailboxChangeRepository implements MailboxChangeRepository {
         Preconditions.checkNotNull(state);
 
         if (state.equals(State.INITIAL)) {
-            return Flux.fromIterable(mailboxChangeMap.get(accountId))
+            return storedChanges(accountId)
                 .filter(Predicate.not(MailboxChange::isShared))
                 .sort(Comparator.comparing(MailboxChange::getDate))
                 .collect(new MailboxChangeCollector(state, maxChanges.orElse(defaultLimit)));
         }
 
         return findByState(accountId, state)
-            .flatMapMany(currentState -> Flux.fromIterable(mailboxChangeMap.get(accountId))
+            .flatMapMany(currentState -> storedChanges(accountId)
                 .filter(change -> change.getDate().isAfter(currentState.getDate()))
                 .filter(Predicate.not(MailboxChange::isShared))
                 .sort(Comparator.comparing(MailboxChange::getDate)))
@@ -86,20 +87,20 @@ public class MemoryMailboxChangeRepository implements MailboxChangeRepository {
         Preconditions.checkNotNull(state);
         maxChanges.ifPresent(limit -> Preconditions.checkArgument(limit.getValue() > 0, "maxChanges must be a positive integer"));
         if (state.equals(State.INITIAL)) {
-            return Flux.fromIterable(mailboxChangeMap.get(accountId))
+            return storedChanges(accountId)
                 .sort(Comparator.comparing(MailboxChange::getDate))
                 .collect(new MailboxChangeCollector(state, maxChanges.orElse(defaultLimit)));
         }
 
         return findByState(accountId, state)
-            .flatMapMany(currentState -> Flux.fromIterable(mailboxChangeMap.get(accountId))
+            .flatMapMany(currentState -> storedChanges(accountId)
                 .filter(change -> change.getDate().isAfter(currentState.getDate()))
                 .sort(Comparator.comparing(MailboxChange::getDate)))
             .collect(new MailboxChangeCollector(state, maxChanges.orElse(defaultLimit)));
     }
 
     private Mono<MailboxChange> findByState(AccountId accountId, State state) {
-        return Flux.fromIterable(mailboxChangeMap.get(accountId))
+        return storedChanges(accountId)
             .filter(change -> change.getState().equals(state))
             .switchIfEmpty(Mono.error(() -> new ChangeNotFoundException(state, String.format("State '%s' could not be found", state.getValue()))))
             .single();
@@ -107,7 +108,7 @@ public class MemoryMailboxChangeRepository implements MailboxChangeRepository {
 
     @Override
     public Mono<State> getLatestState(AccountId accountId) {
-        return Flux.fromIterable(mailboxChangeMap.get(accountId))
+        return storedChanges(accountId)
             .filter(change -> !change.isShared())
             .sort(Comparator.comparing(MailboxChange::getDate))
             .map(MailboxChange::getState)
@@ -116,9 +117,15 @@ public class MemoryMailboxChangeRepository implements MailboxChangeRepository {
 
     @Override
     public Mono<State> getLatestStateWithDelegation(AccountId accountId) {
-        return Flux.fromIterable(mailboxChangeMap.get(accountId))
+        return storedChanges(accountId)
             .sort(Comparator.comparing(MailboxChange::getDate))
             .map(MailboxChange::getState)
             .last(State.INITIAL);
+    }
+
+    // Iterating the synchronized view is not thread safe: copy it, which is done under the multimap lock.
+    // Deferred so that the changes are read upon subscription.
+    private Flux<MailboxChange> storedChanges(AccountId accountId) {
+        return Flux.defer(() -> Flux.fromIterable(ImmutableList.copyOf(mailboxChangeMap.get(accountId))));
     }
 }

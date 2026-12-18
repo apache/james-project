@@ -108,21 +108,26 @@ public class MemoryEmailChangeRepository implements EmailChangeRepository {
 
     private Flux<EmailChange> allChangesSince(AccountId accountId, State state) {
         return findByState(accountId, state)
-            .flatMapIterable(currentState -> emailChangeMap.get(accountId).stream()
+            .flatMapMany(currentState -> storedChanges(accountId)
                 .filter(change -> change.getDate().isAfter(currentState.getDate()))
-                .sorted(Comparator.comparing(EmailChange::getDate))
-                .collect(ImmutableList.toImmutableList()));
+                .sort(Comparator.comparing(EmailChange::getDate)));
     }
 
     private Flux<EmailChange> allChanges(AccountId accountId) {
-        return Flux.fromIterable(emailChangeMap.get(accountId))
+        return storedChanges(accountId)
             .sort(Comparator.comparing(EmailChange::getDate));
     }
 
     private Mono<EmailChange> findByState(AccountId accountId, State state) {
-        return Flux.fromIterable(emailChangeMap.get(accountId))
+        return storedChanges(accountId)
             .filter(change -> change.getState().equals(state))
             .switchIfEmpty(Mono.error(() -> new ChangeNotFoundException(state, String.format("State '%s' could not be found", state.getValue()))))
             .single();
+    }
+
+    // Iterating the synchronized view is not thread safe: copy it, which is done under the multimap lock.
+    // Deferred so that the changes are read upon subscription.
+    private Flux<EmailChange> storedChanges(AccountId accountId) {
+        return Flux.defer(() -> Flux.fromIterable(ImmutableList.copyOf(emailChangeMap.get(accountId))));
     }
 }
