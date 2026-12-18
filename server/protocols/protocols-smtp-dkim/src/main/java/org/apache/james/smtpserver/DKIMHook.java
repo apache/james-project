@@ -40,6 +40,7 @@ import org.apache.commons.configuration2.Configuration;
 import org.apache.james.core.Domain;
 import org.apache.james.core.MailAddress;
 import org.apache.james.core.MaybeSender;
+import org.apache.james.javax.AddressHelper;
 import org.apache.james.jdkim.api.PublicKeyRecordRetriever;
 import org.apache.james.jdkim.api.SignatureRecord;
 import org.apache.james.jdkim.exceptions.FailException;
@@ -155,8 +156,7 @@ public class DKIMHook implements JamesMessageHook {
             }
             try {
                 if (internetAddress.isGroup()) {
-                    InternetAddress[] members = internetAddress.getGroup(false);
-                    return members != null && Arrays.stream(members)
+                    return Arrays.stream(AddressHelper.parseGroup(internetAddress))
                         .anyMatch(member -> isInDomainOrMalformed(member, domain));
                 }
                 return new MailAddress(internetAddress.getAddress()).getDomain().equals(domain);

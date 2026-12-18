@@ -28,6 +28,7 @@ import java.util.stream.Stream;
 import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
 
+import org.apache.james.javax.AddressHelper;
 import org.apache.james.mime4j.dom.address.Mailbox;
 import org.apache.james.mime4j.field.address.LenientAddressParser;
 import org.apache.james.mime4j.stream.ParserCursor;
@@ -72,7 +73,7 @@ public class AddressFields {
             return Stream.of(address);
         }
         try {
-            return Arrays.stream(address.getGroup(false));
+            return Arrays.stream(AddressHelper.parseGroup(address));
         } catch (AddressException e) {
             return Stream.empty();
         }
