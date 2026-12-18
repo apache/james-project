@@ -19,6 +19,8 @@
 
 package org.apache.james.smtpserver;
 
+import java.util.Optional;
+
 import org.apache.commons.configuration2.BaseHierarchicalConfiguration;
 import org.apache.james.smtpserver.fastfail.DNSRBLHandler;
 import org.apache.james.smtpserver.fastfail.MaxRcptHandler;
@@ -44,7 +46,7 @@ public class SMTPTestConfiguration extends BaseHierarchicalConfiguration {
     private boolean heloEhloEnforcement = true;
     private boolean reverseEqualsHelo = false;
     private boolean reverseEqualsEhlo = false;
-    private int maxRcpt = 0;
+    private Optional<Integer> maxRcpt = Optional.empty();
     private boolean useRBL = false;
     private boolean addressBracketsEnforcement = true;
     private boolean startTLS = false;
@@ -104,7 +106,7 @@ public class SMTPTestConfiguration extends BaseHierarchicalConfiguration {
     }
 
     public void setMaxRcpt(int maxRcpt) {
-        this.maxRcpt = maxRcpt;
+        this.maxRcpt = Optional.of(maxRcpt);
     }
 
     public void setHeloEhloEnforcement(boolean heloEhloEnforcement) {
@@ -181,10 +183,10 @@ public class SMTPTestConfiguration extends BaseHierarchicalConfiguration {
             addProperty("handlerchain.handler.[@class]", ValidSenderDomainHandler.class.getName());
             addProperty("handlerchain.handler.checkAuthNetworks", checkAuthNetworks);
         }
-        if (maxRcpt > 0) {
+        maxRcpt.ifPresent(value -> {
             addProperty("handlerchain.handler.[@class]", MaxRcptHandler.class.getName());
-            addProperty("handlerchain.handler.maxRcpt", maxRcpt);
-        }
+            addProperty("handlerchain.handler.maxRcpt", value);
+        });
         addProperty("handlerchain.[@coreHandlersPackage]", CoreCmdHandlerLoader.class.getName());
     }
 

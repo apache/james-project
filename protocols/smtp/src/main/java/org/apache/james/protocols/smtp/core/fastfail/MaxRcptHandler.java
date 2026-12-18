@@ -33,6 +33,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public class MaxRcptHandler implements RcptHook {
+    public static final int UNLIMITED = 0;
+
     private static final Logger LOGGER = LoggerFactory.getLogger(MaxRcptHandler.class);
 
     private static final HookResult MAX_RCPT = HookResult.builder()
@@ -41,14 +43,14 @@ public class MaxRcptHandler implements RcptHook {
         .smtpDescription(DSNStatus.getStatus(DSNStatus.NETWORK, DSNStatus.DELIVERY_TOO_MANY_REC)
             + " Requested action not taken: max recipients reached")
         .build();
-    private int maxRcpt = 0;
 
+    private int maxRcpt = UNLIMITED;
 
     /**
      * Set the max rcpt for which a mail should be accepted
      * 
      * @param maxRcpt
-     *            The max rcpt count
+     *            The max rcpt count, 0 for no limit
      */
     public void setMaxRcpt(int maxRcpt) {
         this.maxRcpt = maxRcpt;
@@ -56,7 +58,7 @@ public class MaxRcptHandler implements RcptHook {
    
     @Override
     public HookResult doRcpt(SMTPSession session, MaybeSender sender, MailAddress rcpt) {
-        if ((session.getRcptCount() + 1) > maxRcpt) {
+        if (maxRcpt != UNLIMITED && session.getRcptCount() >= maxRcpt) {
             LOGGER.info("Maximum recipients of {} reached", maxRcpt);
             
             return MAX_RCPT;

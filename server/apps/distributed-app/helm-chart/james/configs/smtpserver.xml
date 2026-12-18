@@ -39,6 +39,10 @@
         <addressBracketsEnforcement>true</addressBracketsEnforcement>
         <smtpGreeting>${env:JAMES_SMTP_MESSAGE}</smtpGreeting>
         <handlerchain>
+            <!-- Limits the recipients of a mail, 0 meaning no limit. Remove this handler to accept any number of recipients -->
+            <handler class="org.apache.james.smtpserver.fastfail.MaxRcptHandler">
+                <maxRcpt>1000</maxRcpt>
+            </handler>
             <handler class="org.apache.james.smtpserver.fastfail.ValidRcptHandler"/>
             <!-- Discloses a delegatee restricted to sending on behalf of the delegator in the Sender header field -->
             <handler class="org.apache.james.smtpserver.DelegatedSenderHook"/>
@@ -64,6 +68,10 @@
         <addressBracketsEnforcement>true</addressBracketsEnforcement>
         <smtpGreeting>${env:JAMES_SMTP_MESSAGE}</smtpGreeting>
         <handlerchain>
+            <!-- Limits the recipients of a mail, 0 meaning no limit. Remove this handler to accept any number of recipients -->
+            <handler class="org.apache.james.smtpserver.fastfail.MaxRcptHandler">
+                <maxRcpt>1000</maxRcpt>
+            </handler>
             <handler class="org.apache.james.smtpserver.fastfail.ValidRcptHandler"/>
             <!-- Discloses a delegatee restricted to sending on behalf of the delegator in the Sender header field -->
             <handler class="org.apache.james.smtpserver.DelegatedSenderHook"/>
@@ -89,6 +97,10 @@
         <addressBracketsEnforcement>true</addressBracketsEnforcement>
         <smtpGreeting>${env:JAMES_SMTP_MESSAGE}</smtpGreeting>
         <handlerchain>
+            <!-- Limits the recipients of a mail, 0 meaning no limit. Remove this handler to accept any number of recipients -->
+            <handler class="org.apache.james.smtpserver.fastfail.MaxRcptHandler">
+                <maxRcpt>1000</maxRcpt>
+            </handler>
             <handler class="org.apache.james.smtpserver.fastfail.ValidRcptHandler"/>
             <!-- Discloses a delegatee restricted to sending on behalf of the delegator in the Sender header field -->
             <handler class="org.apache.james.smtpserver.DelegatedSenderHook"/>

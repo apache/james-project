@@ -24,9 +24,14 @@ import org.apache.commons.configuration2.ex.ConfigurationException;
 import org.apache.james.protocols.api.handler.ProtocolHandler;
 
 public class MaxRcptHandler extends org.apache.james.protocols.smtp.core.fastfail.MaxRcptHandler implements ProtocolHandler {
+    public static final int DEFAULT_MAX_RCPT = 1000;
+
     @Override
     public void init(Configuration config) throws ConfigurationException {
-        int maxRcpt = config.getInt("maxRcpt", 0);
+        int maxRcpt = config.getInt("maxRcpt", DEFAULT_MAX_RCPT);
+        if (maxRcpt < 0) {
+            throw new ConfigurationException("'maxRcpt' must be positive, or " + UNLIMITED + " for no limit");
+        }
         setMaxRcpt(maxRcpt);
     }
 }

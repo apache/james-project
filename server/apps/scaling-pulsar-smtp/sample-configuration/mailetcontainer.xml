@@ -87,7 +87,7 @@
                 <maxRetries>2</maxRetries>
                 <maxDnsProblemRetries>0</maxDnsProblemRetries>
                 <deliveryThreads>1</deliveryThreads>
-                <sendpartial>false</sendpartial>
+                <sendpartial>true</sendpartial>
                 <bounceProcessor>bounces</bounceProcessor>
             </mailet>
         </processor>
