@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Collection;
+import java.util.EnumSet;
 
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
@@ -43,6 +44,9 @@ import org.apache.james.util.MimeMessageUtil;
 import org.apache.mailet.Attribute;
 import org.apache.mailet.AttributeName;
 import org.apache.mailet.AttributeValue;
+import org.apache.mailet.DsnParameters;
+import org.apache.mailet.DsnParameters.Notify;
+import org.apache.mailet.DsnParameters.RecipientDsnParameters;
 import org.apache.mailet.Mail;
 import org.apache.mailet.base.MailAddressFixture;
 import org.apache.mailet.base.test.FakeMail;
@@ -51,6 +55,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 
 class RecipientRewriteTableProcessorTest {
     private static final String NONEDOMAIN = "nonedomain";
@@ -267,6 +272,32 @@ class RecipientRewriteTableProcessorTest {
 
         assertThat(mailetContext.getSentMails()).containsOnly(expected);
         assertThat(mail.getRecipients()).containsOnly(MailAddressFixture.ANY_AT_LOCAL);
+    }
+
+    @Test
+    void processMailShouldApplyTheDsnParametersToTheNewRecipients() throws Exception {
+        defineDefaultDomain(MailAddressFixture.JAMES_LOCAL);
+        virtualTableStore.addMapping(MappingSource.fromMailAddress(MailAddressFixture.RECIPIENT1), Mapping.alias(MailAddressFixture.ANY_AT_LOCAL.asString()));
+        virtualTableStore.addMapping(MappingSource.fromMailAddress(MailAddressFixture.RECIPIENT1), Mapping.alias(MailAddressFixture.OTHER_AT_LOCAL.asString()));
+        RecipientDsnParameters onSuccess = RecipientDsnParameters.of(EnumSet.of(Notify.SUCCESS));
+        RecipientDsnParameters onFailure = RecipientDsnParameters.of(EnumSet.of(Notify.FAILURE));
+        mail = FakeMail.builder()
+            .name("mail")
+            .mimeMessage(message)
+            .recipients(MailAddressFixture.RECIPIENT1, MailAddressFixture.RECIPIENT2, MailAddressFixture.RECIPIENT3)
+            .build();
+        mail.setDsnParameters(DsnParameters.builder()
+            .addRcptParameter(MailAddressFixture.RECIPIENT1, onSuccess)
+            .addRcptParameter(MailAddressFixture.RECIPIENT2, onFailure)
+            .build().get());
+
+        processor.processMail(mail);
+
+        assertThat(mail.dsnParameters().get().getRcptParameters())
+            .containsExactlyInAnyOrderEntriesOf(ImmutableMap.of(
+                MailAddressFixture.ANY_AT_LOCAL, onSuccess,
+                MailAddressFixture.OTHER_AT_LOCAL, onSuccess,
+                MailAddressFixture.RECIPIENT2, onFailure));
     }
 
     @Test
