@@ -20,6 +20,9 @@ package org.apache.james.transport.mailets;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Properties;
 
 import jakarta.mail.Session;
@@ -68,5 +71,58 @@ public class SanitizeMimeMessageIdTest {
 
         assertThat(mail.getMessage().getHeader("Message-ID")).containsExactly("<existing-id@domain.com>");
     }
-}
 
+    @Test
+    void shouldAddDateWhenMissingAndMessageIdIsPresent() throws Exception {
+        FakeMail mail = mail("Message-ID: <existing-id@domain.com>\r\nSubject: test\r\n\r\nbody\r\n");
+
+        testee.service(mail);
+
+        assertThat(mail.getMessage().getSentDate()).isNotNull();
+        assertThat(mail.getMessage().getHeader("Message-ID")).containsExactly("<existing-id@domain.com>");
+        assertThat(asString(mail)).contains("\r\nDate: ").endsWith("\r\n\r\nbody\r\n");
+    }
+
+    @Test
+    void shouldAddMessageIdAndDateWhenBothMissing() throws Exception {
+        FakeMail mail = mail("Subject: test\r\n\r\nbody\r\n");
+
+        testee.service(mail);
+
+        assertThat(mail.getMessage().getHeader("Message-ID")).hasSize(1);
+        assertThat(mail.getMessage().getHeader("Date")).hasSize(1);
+    }
+
+    @Test
+    void shouldNotModifyExistingDateWhenMessageIdIsMissing() throws Exception {
+        FakeMail mail = mail("Date: Tue, 1 Dec 2026 10:00:00 +0100\r\nSubject: test\r\n\r\nbody\r\n");
+
+        testee.service(mail);
+
+        assertThat(mail.getMessage().getHeader("Date")).containsExactly("Tue, 1 Dec 2026 10:00:00 +0100");
+    }
+
+    @Test
+    void shouldNotModifyMessageWhenMessageIdAndDateArePresent() throws Exception {
+        String message = "Message-ID: <existing-id@domain.com>\r\nDate: Tue, 1 Dec 2026 10:00:00 +0100\r\nSubject: test\r\n\r\nbody\r\n";
+        FakeMail mail = mail(message);
+
+        testee.service(mail);
+
+        assertThat(asString(mail)).isEqualTo(message);
+    }
+
+    private FakeMail mail(String message) throws Exception {
+        return FakeMail.builder()
+            .name("mail")
+            .mimeMessage(new MimeMessage(Session.getDefaultInstance(new Properties()),
+                new ByteArrayInputStream(message.getBytes(StandardCharsets.US_ASCII))))
+            .build();
+    }
+
+    private String asString(FakeMail mail) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        mail.getMessage().writeTo(out);
+        return out.toString(StandardCharsets.US_ASCII);
+    }
+}

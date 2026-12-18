@@ -23,6 +23,7 @@ You can configure it simply by adding the following in your `mailetcontainer.xml
 
 == Behavior
 
-- If a `Message-ID` header already exists: nothing is done.
-- If the header is missing: a new one is generated and added.
+- If the `Message-ID` header is missing: a new one is generated and added.
+- If the `Date` header is missing: it is added, with the current date.
+- Existing `Message-ID` and `Date` headers are left untouched.
 
