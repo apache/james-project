@@ -40,6 +40,7 @@ import org.apache.james.mailbox.exception.UnsupportedRightException;
 import com.github.fge.lambdas.Throwing;
 import com.google.common.base.MoreObjects;
 import com.google.common.base.Preconditions;
+import com.google.common.collect.ComparisonChain;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableListMultimap;
 import com.google.common.collect.ImmutableMap;
@@ -369,7 +370,7 @@ public class MailboxACL {
      * {@link #isNegative()} are significant.
      *
      */
-    public static class EntryKey {
+    public static class EntryKey implements Comparable<EntryKey> {
         public static EntryKey createGroupEntryKey(String name) {
             return new EntryKey(name, NameType.group, POSITIVE_KEY);
         }
@@ -490,6 +491,15 @@ public class MailboxACL {
 
         public final int hashCode() {
             return Objects.hash(negative, nameType, name);
+        }
+
+        @Override
+        public int compareTo(EntryKey other) {
+            return ComparisonChain.start()
+                .compareFalseFirst(negative, other.negative)
+                .compare(nameType, other.nameType)
+                .compare(name, other.name)
+                .result();
         }
 
         /**

@@ -49,4 +49,15 @@ class CassandraIdTest {
         assertThatThrownBy(() -> new CassandraId.Factory().fromString("not an UUID"))
             .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void compareToShouldBeConsistentWithEquals() {
+        CassandraId id = CassandraId.of("1e6f0d12-3456-11ee-8000-000000000001");
+        CassandraId sameId = CassandraId.of("1e6f0d12-3456-11ee-8000-000000000001");
+        CassandraId otherId = CassandraId.of("1e6f0d12-3456-11ee-8000-000000000002");
+
+        assertThat(id.compareTo(sameId)).isZero();
+        assertThat(id.compareTo(otherId)).isNegative();
+        assertThat(otherId.compareTo(id)).isPositive();
+    }
 }

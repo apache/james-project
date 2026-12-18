@@ -27,7 +27,7 @@ import org.apache.james.mailbox.model.MessageId;
 import com.datastax.oss.driver.api.core.uuid.Uuids;
 import com.google.common.base.MoreObjects;
 
-public class CassandraMessageId implements MessageId {
+public class CassandraMessageId implements MessageId, Comparable<CassandraMessageId> {
 
     public static class Factory implements MessageId.Factory {
 
@@ -82,6 +82,11 @@ public class CassandraMessageId implements MessageId {
     @Override
     public final int hashCode() {
         return Objects.hash(uuid);
+    }
+
+    @Override
+    public int compareTo(CassandraMessageId other) {
+        return uuid.compareTo(other.uuid);
     }
 
     @Override

@@ -28,7 +28,7 @@ import jakarta.mail.internet.AddressException;
 import com.google.common.base.MoreObjects;
 import com.google.common.base.Preconditions;
 
-public class Username {
+public class Username implements Comparable<Username> {
     public static final int MAXIMUM_MAIL_ADDRESS_LENGTH = 255;
     /**
      * Markers and special names of mailbox ACL entry keys (RFC 4314 identifiers). A username can not start with a
@@ -164,6 +164,19 @@ public class Username {
     @Override
     public final int hashCode() {
         return localPart.hashCode() + 31 * domainPart.hashCode();
+    }
+
+    /**
+     * Orders usernames by local part, then by domain, the ones without domain coming first.
+     */
+    @Override
+    public int compareTo(Username other) {
+        int localPartComparison = localPart.compareTo(other.localPart);
+        if (localPartComparison != 0) {
+            return localPartComparison;
+        }
+        return domainPart.map(Domain::asString).orElse("")
+            .compareTo(other.domainPart.map(Domain::asString).orElse(""));
     }
 
     @Override

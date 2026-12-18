@@ -22,7 +22,7 @@ import java.io.Serializable;
 
 import org.apache.james.mailbox.model.MailboxId;
 
-public class JPAId implements MailboxId, Serializable {
+public class JPAId implements MailboxId, Serializable, Comparable<JPAId> {
 
     public static class Factory implements MailboxId.Factory {
         @Override
@@ -61,6 +61,11 @@ public class JPAId implements MailboxId, Serializable {
         int result = 1;
         result = prime * result + (int) (value ^ (value >>> 32));
         return result;
+    }
+
+    @Override
+    public int compareTo(JPAId other) {
+        return Long.compare(value, other.value);
     }
 
     @Override

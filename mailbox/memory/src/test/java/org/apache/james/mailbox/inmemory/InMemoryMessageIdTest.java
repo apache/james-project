@@ -35,4 +35,15 @@ class InMemoryMessageIdTest {
     void shouldBeSerializable() {
         assertThat(new InMemoryMessageId.Factory().generate().isSerializable()).isTrue();
     }
+
+    @Test
+    void compareToShouldBeConsistentWithEquals() {
+        InMemoryMessageId id = InMemoryMessageId.of(1L);
+        InMemoryMessageId sameId = InMemoryMessageId.of(1L);
+        InMemoryMessageId otherId = InMemoryMessageId.of(1L << 32);
+
+        assertThat(id.compareTo(sameId)).isZero();
+        assertThat(id.compareTo(otherId)).isNegative();
+        assertThat(otherId.compareTo(id)).isPositive();
+    }
 }

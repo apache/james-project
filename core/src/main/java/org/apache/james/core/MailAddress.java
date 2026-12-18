@@ -67,7 +67,7 @@ import org.slf4j.LoggerFactory;
  *
  * @version 1.0
  */
-public class MailAddress implements java.io.Serializable {
+public class MailAddress implements java.io.Serializable, Comparable<MailAddress> {
     public static final Logger LOGGER = LoggerFactory.getLogger(MailAddress.class);
     /**
      * We hardcode the serialVersionUID
@@ -554,6 +554,22 @@ public class MailAddress implements java.io.Serializable {
             return 0;
         }
         return Objects.hash(caseFold(getLocalPart()), getDomain());
+    }
+
+    /**
+     * Orders addresses by local part, then by domain, the null sender coming first. The local part is compared ignoring
+     * case as {@link #equals(Object)} does: the result is 0 for equal addresses only.
+     */
+    @Override
+    public final int compareTo(MailAddress other) {
+        if (isNullSender() || other.isNullSender()) {
+            return Boolean.compare(other.isNullSender(), isNullSender());
+        }
+        int localPartComparison = getLocalPart().compareToIgnoreCase(other.getLocalPart());
+        if (localPartComparison != 0) {
+            return localPartComparison;
+        }
+        return getDomain().asString().compareTo(other.getDomain().asString());
     }
 
     private static String caseFold(String value) {
