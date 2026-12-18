@@ -20,7 +20,7 @@
 package org.apache.james.jmap.mail
 
 import jakarta.inject.Inject
-import org.apache.james.jmap.core.UnsignedInt
+import org.apache.james.jmap.core.{Properties, UnsignedInt}
 import org.apache.james.jmap.mail.MailboxName.MailboxName
 import org.apache.james.jmap.utils.quotas.QuotaLoader
 import org.apache.james.mailbox._
@@ -164,17 +164,18 @@ class MailboxFactory @Inject() (mailboxManager: MailboxManager,
     }
   }
 
-  def create(id: MailboxId, mailboxSession: MailboxSession, quotaLoader: QuotaLoader, subscriptions: Subscriptions): SMono[Mailbox] =
+  // Only reads the parent mailbox when its id is part of the returned mailbox properties
+  def create(id: MailboxId, mailboxSession: MailboxSession, quotaLoader: QuotaLoader, subscriptions: Subscriptions, returnedProperties: Properties): SMono[Mailbox] =
     for {
       messageManager <- SMono(mailboxManager.getMailboxReactive(id, mailboxSession))
       counters <- SMono(messageManager.getMailboxCountersReactive(mailboxSession))
       sanitizedCounters = counters.sanitize()
-      mailbox <- instanciateMailbox(id, mailboxSession, quotaLoader, messageManager, sanitizedCounters, subscriptions)
+      mailbox <- instanciateMailbox(id, mailboxSession, quotaLoader, messageManager, sanitizedCounters, subscriptions, returnedProperties)
     } yield {
       mailbox
     }
 
-  private def instanciateMailbox(id: MailboxId, mailboxSession: MailboxSession, quotaLoader: QuotaLoader, messageManager: MessageManager, sanitizedCounters: MailboxCounters.Sanitized, subscriptions: Subscriptions): SMono[Mailbox] = {
+  private def instanciateMailbox(id: MailboxId, mailboxSession: MailboxSession, quotaLoader: QuotaLoader, messageManager: MessageManager, sanitizedCounters: MailboxCounters.Sanitized, subscriptions: Subscriptions, returnedProperties: Properties): SMono[Mailbox] = {
     try {
       MailboxValidation.validate(messageManager.getMailboxPath, mailboxSession.getPathDelimiter, sanitizedCounters.getUnseen, sanitizedCounters.getUnseen, sanitizedCounters.getCount, sanitizedCounters.getCount) match {
         case Left(error) => SMono.error(error)
@@ -184,7 +185,7 @@ class MailboxFactory @Inject() (mailboxManager: MailboxManager,
 
           SMono.zip(array => (array(0).asInstanceOf[Option[MailboxId]],
               array(1).asInstanceOf[Quotas]),
-              getParentId(messageManager, mailboxSession),
+              if (returnedProperties.containsString("parentId")) getParentId(messageManager, mailboxSession) else SMono.just(None),
               getQuotas(messageManager.getMailboxPath, myRights, quotaLoader))
             .map(tuple2 => {
               val role: Option[Role] = MailboxFactory.getRole(messageManager.getMailboxPath, mailboxSession)

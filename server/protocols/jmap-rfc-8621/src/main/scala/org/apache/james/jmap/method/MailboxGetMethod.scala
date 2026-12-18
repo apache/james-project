@@ -137,7 +137,7 @@ class MailboxGetMethod @Inject() (serializer: MailboxSerializer,
             case (quotaLoader, subscriptions) => SFlux.fromIterable(ids.value)
               .flatMap(id => Try(mailboxIdFactory.fromString(id.id.value))
                 .fold(e => SMono.just(MailboxGetResults.notFound(id)),
-                  mailboxId => getMailboxResultById(capabilities, mailboxId, subscriptions, quotaLoader, mailboxSession)),
+                  mailboxId => getMailboxResultById(capabilities, mailboxId, subscriptions, quotaLoader, returnedProperties, mailboxSession)),
                 maxConcurrency = 5)
           }
     }
@@ -151,8 +151,9 @@ class MailboxGetMethod @Inject() (serializer: MailboxSerializer,
                                    mailboxId: MailboxId,
                                    subscriptions: Subscriptions,
                                    quotaLoader: QuotaLoader,
+                                   returnedProperties: Properties,
                                    mailboxSession: MailboxSession): SMono[MailboxGetResults] =
-    mailboxFactory.create(mailboxId, mailboxSession, quotaLoader, subscriptions)
+    mailboxFactory.create(mailboxId, mailboxSession, quotaLoader, subscriptions, returnedProperties)
       .map(mailbox => filterShared(capabilities, mailbox))
       .onErrorResume {
         case _: MailboxNotFoundException => SMono.just(MailboxGetResults.notFound(mailboxId))
