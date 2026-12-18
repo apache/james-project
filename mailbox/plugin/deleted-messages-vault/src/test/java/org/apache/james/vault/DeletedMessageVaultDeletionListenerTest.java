@@ -136,6 +136,16 @@ class DeletedMessageVaultDeletionListenerTest {
     }
 
     @Test
+    void unreferencedMessageShouldKeepTheHeaderBlobWhenTheBodyBlobIsMissing() {
+        Mono.from(blobStore.delete(blobStore.getDefaultBucketName(), bodyBlobId)).block();
+
+        handle(listener(vault), unreferencedEvent());
+
+        assertThat(vaultMessages()).isEmpty();
+        assertThat(exists(headerBlobId)).isTrue();
+    }
+
+    @Test
     void unreferencedMessageShouldSucceedWhenTheBlobsAreAlreadyDeleted() {
         deleteBlobs();
 
@@ -181,10 +191,11 @@ class DeletedMessageVaultDeletionListenerTest {
     @Test
     void unreferencedMessageShouldKeepTheBlobsWhenTheCopyFails() {
         DeletedMessageVault failingVault = mock(DeletedMessageVault.class);
+        when(failingVault.contains(any(), any())).thenReturn(Mono.just(false));
         when(failingVault.append(any(), any())).thenReturn(Mono.error(new RuntimeException("vault failure")));
 
         assertThatThrownBy(() -> handle(listener(failingVault), unreferencedEvent()))
-            .isInstanceOf(RuntimeException.class);
+            .hasMessage("vault failure");
 
         assertThat(exists(headerBlobId)).isTrue();
         assertThat(exists(bodyBlobId)).isTrue();
