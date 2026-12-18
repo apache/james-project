@@ -238,6 +238,16 @@ public class SelectedMailboxImpl implements SelectedMailbox, EventListener.React
     }
 
     @Override
+    public boolean compactUponInactivity(CompactionSettings settings) {
+        return uidMsnConverter.compress(settings.minMessages(), settings.uncompressedMessages());
+    }
+
+    @Override
+    public boolean canCompactUponInactivity(CompactionSettings settings) {
+        return uidMsnConverter.isCompressionCandidate(settings.minMessages());
+    }
+
+    @Override
     public Mono<Void> deselect() {
         return Mono.from(
             Optional.ofNullable(registration.get())

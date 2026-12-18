@@ -65,6 +65,26 @@ It is an optional integer that defaults to 128.
 Once this many requests are waiting, James answers `* BYE` and closes the connection.
 It is an optional integer that defaults to 4,096, and can not be lower than `maxPipelinedRequests`.
 
+| `compactUponInactivity`
+| Experimental. Reduces the memory held by inactive sessions: once the client sent nothing for
+`compactUponInactivityDelay`, the UID to message sequence number mapping of the selected mailbox is compressed,
+except for its latest `compactUponInactivityUncompressedMessages` messages. Mailboxes of less than
+`compactUponInactivityMinMessages` messages are not compressed. An operation on an older message restores the
+uncompressed mapping, which is then no longer compressed until the next selection.
+It is an optional boolean that defaults to `false`.
+
+| `compactUponInactivityDelay`
+| Duration without input from the client after which `compactUponInactivity` applies. Must be positive. Defaults to
+`1m`, the default unit being seconds.
+
+| `compactUponInactivityMinMessages`
+| Mailboxes of less messages are not compressed by `compactUponInactivity`. Must exceed
+`compactUponInactivityUncompressedMessages`. Defaults to `2000`.
+
+| `compactUponInactivityUncompressedMessages`
+| Count of the latest messages that `compactUponInactivity` keeps uncompressed: most operations of a long lived
+session, such as new messages and changes of recent ones, work on them without decompressing. Defaults to `1000`.
+
 | `disabledCaps`
 | Removes capabilities from the response of the IMAP CAPABILITY command.
 This is an optional, pipe-separated list of strings.

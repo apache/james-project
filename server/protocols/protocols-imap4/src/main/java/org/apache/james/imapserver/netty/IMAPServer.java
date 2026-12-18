@@ -25,6 +25,7 @@ import java.net.SocketAddress;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.Optional;
 import java.util.Set;
@@ -65,6 +66,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.google.common.annotations.VisibleForTesting;
+import com.google.common.base.Preconditions;
 import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
@@ -94,6 +96,7 @@ public class IMAPServer extends AbstractConfigurableAsyncServer implements ImapC
 
     private static final String SOFTWARE_TYPE = "JAMES " + VERSION + " Server ";
     private static final String DEFAULT_TIME_UNIT = "SECONDS";
+    private static final String DEFAULT_COMPACT_UPON_INACTIVITY_DELAY = "1m";
     private static final String CAPABILITY_SEPARATOR = "|";
     public static final int DEFAULT_MAX_LINE_LENGTH = 65536; // Use a big default
     public static final Size DEFAULT_IN_MEMORY_SIZE_LIMIT = Size.of(10L, Size.Unit.M); // Use 10MiB as default
@@ -122,6 +125,8 @@ public class IMAPServer extends AbstractConfigurableAsyncServer implements ImapC
     private Duration heartbeatInterval;
     private int maxPipelinedRequests;
     private int maxPipelinedRequestsBeforeClosing;
+    private Optional<Duration> compactUponInactivityDelay = Optional.empty();
+    private SelectedMailbox.CompactionSettings compactionSettings = SelectedMailbox.CompactionSettings.DEFAULT;
     private ReactiveThrottler reactiveThrottler;
 
 
@@ -160,6 +165,20 @@ public class IMAPServer extends AbstractConfigurableAsyncServer implements ImapC
         maxPipelinedRequestsBeforeClosing = configuration.getInt("maxPipelinedRequestsBeforeClosing", ImapChannelUpstreamHandler.DEFAULT_MAX_PIPELINED_REQUESTS_BEFORE_CLOSING);
         if (maxPipelinedRequests <= 0 || maxPipelinedRequestsBeforeClosing < maxPipelinedRequests) {
             throw new ConfigurationException("maxPipelinedRequests must be strictly positive and maxPipelinedRequestsBeforeClosing must not be lower than it");
+        }
+        if (configuration.getBoolean("compactUponInactivity", false)) {
+            try {
+                Duration delay = DurationParser.parse(
+                    configuration.getString("compactUponInactivityDelay", DEFAULT_COMPACT_UPON_INACTIVITY_DELAY), ChronoUnit.SECONDS);
+                // A zero delay would disable the idle detection, hence the compaction
+                Preconditions.checkArgument(delay.isPositive(), "compactUponInactivityDelay must be positive");
+                compactUponInactivityDelay = Optional.of(delay);
+                compactionSettings = new SelectedMailbox.CompactionSettings(
+                    configuration.getInt("compactUponInactivityMinMessages", SelectedMailbox.CompactionSettings.DEFAULT.minMessages()),
+                    configuration.getInt("compactUponInactivityUncompressedMessages", SelectedMailbox.CompactionSettings.DEFAULT.uncompressedMessages()));
+            } catch (IllegalArgumentException e) {
+                throw new ConfigurationException("Invalid compactUponInactivity settings: " + e.getMessage(), e);
+            }
         }
         ImapConfiguration imapConfiguration = getImapConfiguration(configuration);
         heartbeatInterval = imapConfiguration.idleTimeIntervalAsDuration();
@@ -269,6 +288,7 @@ public class IMAPServer extends AbstractConfigurableAsyncServer implements ImapC
                 ChannelPipeline pipeline = channel.pipeline();
                 channel.config().setWriteBufferWaterMark(writeBufferWaterMark);
                 pipeline.addLast(TIMEOUT_HANDLER, new ImapIdleStateHandler(timeout));
+                compactUponInactivityDelay.ifPresent(delay -> pipeline.addLast(COMPACT_UPON_INACTIVITY_HANDLER, new CompactUponInactivityHandler(delay, compactionSettings, imapMetrics.getCompactionsUponInactivityMetric())));
 
                 connectionLimitUpstreamHandler.ifPresent(handler -> pipeline.addLast(HandlerConstants.CONNECTION_LIMIT_HANDLER, handler));
                 connectionPerIpLimitUpstreamHandler.ifPresent(handler -> pipeline.addLast(HandlerConstants.CONNECTION_LIMIT_PER_IP_HANDLER, handler));

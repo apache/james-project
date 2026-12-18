@@ -37,6 +37,7 @@ public interface NettyConstants {
     String REQUEST_DECODER = "requestDecoder";
     String FRAMER = "framer";
     String TIMEOUT_HANDLER = "timeoutHandler";
+    String COMPACT_UPON_INACTIVITY_HANDLER = "compactUponInactivityHandler";
     String CORE_HANDLER = "coreHandler";
     String CHUNK_WRITE_HANDLER = "chunkWriteHandler";
     String HEARTBEAT_HANDLER = "heartbeatHandler";
