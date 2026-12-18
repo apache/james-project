@@ -27,40 +27,7 @@ import org.apache.james.jmap.core.Id.IdConstraint
 import org.apache.james.jmap.core.{Properties, UuidState}
 import org.apache.james.jmap.mail._
 import org.apache.james.mailbox.model.{Cid, MailboxId, MessageId}
-import play.api.libs.functional.syntax._
 import play.api.libs.json._
-
-
-object EmailBodyPartToSerialize {
-  def from(part: EmailBodyPart): EmailBodyPartToSerialize = EmailBodyPartToSerialize(
-    partId = part.partId,
-    blobId = part.blobId,
-    headers = part.headers,
-    size = part.size,
-    `type` = part.`type`,
-    charset = part.charset,
-    disposition = part.disposition,
-    cid = part.cid,
-    language = part.language,
-    location = part.location,
-    name = part.name,
-    subParts = part.subParts.map(list => list.map(EmailBodyPartToSerialize.from)),
-    specificHeaders = part.specificHeaders)
-}
-
-case class EmailBodyPartToSerialize(partId: PartId,
-                                    blobId: Option[BlobId],
-                                    headers: List[EmailHeader],
-                                    size: Size,
-                                    name: Option[Name],
-                                    `type`: Type,
-                                    charset: Option[Charset],
-                                    disposition: Option[Disposition],
-                                    cid: Option[Cid],
-                                    language: Option[Languages],
-                                    location: Option[Location],
-                                    subParts: Option[List[EmailBodyPartToSerialize]],
-                                    specificHeaders: Map[String, Option[EmailHeaderValue]])
 
 object EmailGetSerializer {
   private implicit val mailboxIdWrites: Writes[MailboxId] = mailboxId => JsString(mailboxId.serialize)
@@ -80,9 +47,13 @@ object EmailGetSerializer {
   private implicit val languagesFormat: Format[Languages] = valueFormat[Languages]
   private implicit val locationWrites: Writes[Location] = Json.valueWrites[Location]
   private implicit val emailerNameWrites: Writes[EmailerName] = Json.valueWrites[EmailerName]
-  private implicit val emailAddressWrites: Writes[EmailAddress] = writesNull.writes[EmailAddress]
+  private implicit val emailAddressWrites: Writes[EmailAddress] = address => JsObject(Map(
+    "name" -> Json.toJson(address.name),
+    "email" -> Json.toJson(address.email)))
   private implicit val uncheckedEmailWrites: Writes[UncheckedEmail] = Json.valueWrites[UncheckedEmail]
-  private implicit val uncheckedEmailAddressWrites: Writes[UncheckedEmailAddress] = writesNull.writes[UncheckedEmailAddress]
+  private implicit val uncheckedEmailAddressWrites: Writes[UncheckedEmailAddress] = address => JsObject(Map(
+    "name" -> Json.toJson(address.name),
+    "email" -> Json.toJson(address.email)))
   private implicit val headerMessageIdWrites: Writes[HeaderMessageId] = Json.valueWrites[HeaderMessageId]
   private implicit val isEncodingProblemWrites: Writes[IsEncodingProblem] = Json.valueWrites[IsEncodingProblem]
   private implicit val isTruncatedWrites: Writes[IsTruncated] = Json.valueWrites[IsTruncated]
@@ -115,7 +86,9 @@ object EmailGetSerializer {
     case headerValue: URLsHeaderValue => Json.toJson[URLsHeaderValue](headerValue)
   }
   private implicit val allHeaderWrites: Writes[AllHeaderValues] = valueWrites[AllHeaderValues]
-  private implicit val headersWrites: Writes[EmailHeader] = Json.writes[EmailHeader]
+  private implicit val headersWrites: Writes[EmailHeader] = header => JsObject(Map(
+    "name" -> Json.toJson(header.name),
+    "value" -> Json.toJson(header.value)))
   private implicit val bodyValueWrites: Writes[EmailBodyValue] = Json.writes[EmailBodyValue]
   private implicit val unparsedMessageIdWrites: Writes[UnparsedEmailId] = valueWrites[UnparsedEmailId]
   private implicit val unparsedMessageIdReads: Reads[UnparsedEmailId] = {
@@ -140,158 +113,113 @@ object EmailGetSerializer {
   private implicit val bodyValueMapWrites: Writes[Map[PartId, EmailBodyValue]] =
     mapWrites[PartId, EmailBodyValue](_.value.toString(), bodyValueWrites)
 
-  private implicit val bodyPartWritesToSerializeWrites: Writes[EmailBodyPartToSerialize] = (
-      (__ \ "partId").write[PartId] and
-      (__ \ "blobId").write[Option[BlobId]] and
-      (__ \ "headers").write[List[EmailHeader]] and
-      (__ \ "size").write[Size] and
-      (__ \ "name").write[Option[Name]] and
-      (__ \ "type").write[Type] and
-      (__ \ "charset").write[Option[Charset]] and
-      (__ \ "disposition").write[Option[Disposition]] and
-      (__ \ "cid").write[Option[Cid]] and
-      (__ \ "language").write[Option[Languages]] and
-      (__ \ "location").write[Option[Location]] and
-      (__ \ "subParts").lazyWriteNullable(implicitly[Writes[List[EmailBodyPartToSerialize]]](list => new JsArray(list.map(bodyPartWritesToSerializeWrites.writes).toIndexedSeq) )) and
-        JsPath.write[Map[String, Option[EmailHeaderValue]]]
-    )(part => (part.partId, part.blobId, part.headers, part.size, part.name, part.`type`, part.charset, part.disposition, part.cid, part.language, part.location, part.subParts, part.specificHeaders))
+  // A property is only evaluated when requested
+  private type Property = (String, () => JsValue)
 
-  private implicit val bodyPartWrites: Writes[EmailBodyPart] = part => bodyPartWritesToSerializeWrites.writes(EmailBodyPartToSerialize.from(part))
+  private def property[T](name: String, value: => T)(implicit writes: Writes[T]): Property = (name, () => writes.writes(value))
 
-  private implicit val emailMetadataWrites: OWrites[EmailMetadata] = Json.writes[EmailMetadata]
-  private implicit val emailHeadersWrites: Writes[EmailHeaders] = writesNull.writes[EmailHeaders]
-  private implicit val attachmentsMetadataWrites: Writes[AttachmentsMetadata] = Json.writes[AttachmentsMetadata]
-  private implicit val emailBodyMetadataWrites: Writes[EmailBodyMetadata] = Json.writes[EmailBodyMetadata]
+  private def select(requested: Properties, properties: Seq[Property]): JsObject =
+    JsObject(properties.collect { case (name, value) if requested.containsString(name) => name -> value() })
 
-  private val emailFastViewWrites: OWrites[EmailFastView] = (JsPath.write[EmailMetadata] and
-    JsPath.write[EmailHeaders] and
-    JsPath.write[EmailBodyMetadata] and
-    JsPath.write[Map[String, Option[EmailHeaderValue]]]) (view => (view.metadata, view.header, view.bodyMetadata, view.specificHeaders))
-  private val emailFastViewWithAttachmentsWrites: OWrites[EmailFastViewWithAttachments] = (JsPath.write[EmailMetadata] and
-    JsPath.write[EmailHeaders] and
-    JsPath.write[AttachmentsMetadata] and
-    JsPath.write[EmailBodyMetadata] and
-    JsPath.write[Map[String, Option[EmailHeaderValue]]]) (view => (view.metadata, view.header, view.attachments, view.bodyMetadata, view.specificHeaders))
-  private val emailHeaderViewWrites: OWrites[EmailHeaderView] = (JsPath.write[EmailMetadata] and
-    JsPath.write[EmailHeaders] and
-    JsPath.write[Map[String, Option[EmailHeaderValue]]]) (view => (view.metadata, view.header, view.specificHeaders))
-  private val emailMetadataViewWrites: OWrites[EmailMetadataView] = view => Json.toJsObject(view.metadata)
-  private implicit val emailBodyWrites: Writes[EmailBody] = Json.writes[EmailBody]
-  private implicit val emailFullViewWrites: OWrites[EmailFullView] = (JsPath.write[EmailMetadata] and
-    JsPath.write[EmailHeaders] and
-    JsPath.write[EmailBody] and
-    JsPath.write[EmailBodyMetadata] and
-    JsPath.write[Map[String, Option[EmailHeaderValue]]]) (view => (view.metadata, view.header, view.body, view.bodyMetadata, view.specificHeaders))
-  private implicit val emailWrites: OWrites[EmailView] = {
-    case view: EmailMetadataView => emailMetadataViewWrites.writes(view)
-    case view: EmailHeaderView => emailHeaderViewWrites.writes(view)
-    case view: EmailFastView => emailFastViewWrites.writes(view)
-    case view: EmailFastViewWithAttachments => emailFastViewWithAttachmentsWrites.writes(view)
-    case view: EmailFullView => emailFullViewWrites.writes(view)
-  }
+  private def metadataProperties(metadata: EmailMetadata): Seq[Property] = Seq(
+    property("id", metadata.id),
+    property("blobId", metadata.blobId),
+    property("threadId", metadata.threadId),
+    property("keywords", metadata.keywords),
+    property("mailboxIds", metadata.mailboxIds),
+    property("size", metadata.size),
+    property("receivedAt", metadata.receivedAt))
+
+  private def parseMetadataProperties(metadata: EmailParseMetadata): Seq[Property] = Seq(
+    property("blobId", metadata.blobId),
+    property("size", metadata.size))
+
+  private def headerProperties(header: EmailHeaders): Seq[Property] = Seq(
+    property("headers", header.headers),
+    property("messageId", header.messageId),
+    property("inReplyTo", header.inReplyTo),
+    property("references", header.references),
+    property("to", header.to),
+    property("cc", header.cc),
+    property("bcc", header.bcc),
+    property("from", header.from),
+    property("sender", header.sender),
+    property("replyTo", header.replyTo),
+    property("subject", header.subject),
+    property("sentAt", header.sentAt))
+
+  private def specificHeaderProperties(specificHeaders: Map[String, Option[EmailHeaderValue]]): Seq[Property] =
+    specificHeaders.toSeq.map { case (name, value) => property(name, value) }
+
+  private def bodyMetadataProperties(bodyMetadata: EmailBodyMetadata): Seq[Property] = Seq(
+    property("hasAttachment", bodyMetadata.hasAttachment),
+    property("preview", bodyMetadata.preview))
+
+  private def emailBodyProperties(body: EmailBody, requestedBodyProperties: Properties): Seq[Property] = Seq(
+    property("bodyStructure", serializeBodyPart(body.bodyStructure, requestedBodyProperties)),
+    property("textBody", serializeBodyParts(body.textBody, requestedBodyProperties)),
+    property("htmlBody", serializeBodyParts(body.htmlBody, requestedBodyProperties)),
+    property("attachments", serializeBodyParts(body.attachments, requestedBodyProperties)),
+    property("bodyValues", body.bodyValues))
+
+  private def serializeBodyParts(parts: List[EmailBodyPart], requested: Properties): JsValue =
+    JsArray(parts.map(serializeBodyPart(_, requested)))
+
+  // The specific headers of a part are only extracted when requested
+  private def serializeBodyPart(part: EmailBodyPart, requested: Properties): JsValue =
+    select(requested, Seq(
+      property("partId", part.partId),
+      property("blobId", part.blobId),
+      property("headers", part.headers),
+      property("size", part.size),
+      property("name", part.name),
+      property("type", part.`type`),
+      property("charset", part.charset),
+      property("disposition", part.disposition),
+      property("cid", part.cid),
+      property("language", part.language),
+      property("location", part.location)) ++
+      part.subParts.map(subParts => property("subParts", serializeBodyParts(subParts, requested))) ++
+      specificHeaderProperties(part.specificHeaders))
+
+  private def viewProperties(view: EmailView, requestedBodyProperties: Properties): Seq[Property] = metadataProperties(view.metadata) ++ (view match {
+    case _: EmailMetadataView => Nil
+    case view: EmailHeaderView => headerProperties(view.header) ++
+      specificHeaderProperties(view.specificHeaders)
+    case view: EmailFastView => headerProperties(view.header) ++
+      bodyMetadataProperties(view.bodyMetadata) ++
+      specificHeaderProperties(view.specificHeaders)
+    case view: EmailFastViewWithAttachments => headerProperties(view.header) ++
+      Seq(property("attachments", serializeBodyParts(view.attachments.attachments, requestedBodyProperties))) ++
+      bodyMetadataProperties(view.bodyMetadata) ++
+      specificHeaderProperties(view.specificHeaders)
+    case view: EmailFullView => headerProperties(view.header) ++
+      emailBodyProperties(view.body, requestedBodyProperties) ++
+      bodyMetadataProperties(view.bodyMetadata) ++
+      specificHeaderProperties(view.specificHeaders)
+  })
+
+  private def parseViewProperties(view: EmailParseView, requestedBodyProperties: Properties): Seq[Property] =
+    parseMetadataProperties(view.metadata) ++
+      headerProperties(view.header) ++
+      emailBodyProperties(view.body, requestedBodyProperties) ++
+      bodyMetadataProperties(view.bodyMetadata) ++
+      specificHeaderProperties(view.specificHeaders)
+
   private implicit val emailParseNotFoundWrites: Writes[EmailParseNotFound] = valueWrites[EmailParseNotFound]
   private implicit val emailNotParsableWrites: Writes[EmailParseNotParsable] = valueWrites[EmailParseNotParsable]
-  private implicit val emailParseMetadata: Writes[EmailParseMetadata] = Json.writes[EmailParseMetadata]
-
-  private implicit val emailParseViewWrites: OWrites[EmailParseView] = (JsPath.write[EmailParseMetadata] and
-    JsPath.write[EmailHeaders]and
-    JsPath.write[EmailBody] and
-    JsPath.write[EmailBodyMetadata] and
-    JsPath.write[Map[String, Option[EmailHeaderValue]]] ) (view => (view.metadata, view.header, view.body, view.bodyMetadata, view.specificHeaders))
-
-  private implicit val parsedMapWrites: Writes[Map[BlobId, EmailParseView]] = mapWrites[BlobId, EmailParseView](s => s.value.value, emailParseViewWrites)
 
   private implicit val stateWrites: Writes[UuidState] = valueWrites[UuidState]
-  private implicit val emailGetResponseWrites: Writes[EmailGetResponse] = Json.writes[EmailGetResponse]
-  private implicit val emailParseResponseWrites: Writes[EmailParseResponse] = Json.writes[EmailParseResponse]
   private implicit val changesResponseWrites: OWrites[EmailChangesResponse] = Json.writes[EmailChangesResponse]
 
   def serializeChanges(changesResponse: EmailChangesResponse): JsObject = Json.toJson(changesResponse).as[JsObject]
 
-  def serialize(emailGetResponse: EmailGetResponse, properties: Properties, bodyProperties: Properties): JsValue = {
-    if (includesBodyProperties(properties)) {
-      val bodyTransformation = bodyPropertiesFilteringTransformation(bodyProperties)
-      Json.toJson(emailGetResponse)
-        .transform((__ \ "list").json.update {
-          case JsArray(underlying) => JsSuccess(JsArray(underlying.map(js => js.transform {
-            case jsonObject: JsObject => bodyTransformation.reads(properties.filter(jsonObject))
-            case js => JsSuccess(js)
-          }.fold(_ => JsArray(underlying), o => o))))
-          case jsValue => JsSuccess(jsValue)
-        }).get
-    } else
-      Json.toJson(emailGetResponse)
-        .transform((__ \ "list").json.update {
-          case JsArray(underlying) => JsSuccess(JsArray(underlying.map(js => js.transform {
-            case jsonObject: JsObject => JsSuccess(properties.filter(jsonObject))
-            case js => JsSuccess(js)
-          }.fold(_ => JsArray(underlying), o => o))))
-          case jsValue => JsSuccess(jsValue)
-        }).get
-  }
-
-  private def includesBodyProperties(properties: Properties): Boolean =
-    properties.contains("attachments") ||
-      properties.contains("bodyStructure") ||
-      properties.contains("textBody") ||
-      properties.contains("htmlBody")
-
-  private def bodyPropertiesFilteringTransformation(bodyProperties: Properties): Reads[JsValue] = {
-    case serializedBody: JsObject => JsSuccess(bodyPropertiesFilteringTransformationJsObject(bodyProperties).apply(serializedBody))
-    case js => JsSuccess(js)
-  }
-
-  private def bodyPropertiesFilteringTransformationJsObject(bodyProperties: Properties): JsObject => JsObject =
-    serializedBody => {
-      val bodyPropertiesToRemove = EmailBodyPart.allowedProperties -- bodyProperties
-      val noop: JsValue => JsValue = o => o
-
-      Seq(
-        bodyPropertiesFilteringTransformation(bodyPropertiesToRemove, "attachments"),
-        bodyPropertiesFilteringTransformationWithRecursion(bodyPropertiesToRemove, "bodyStructure"),
-        bodyPropertiesFilteringTransformation(bodyPropertiesToRemove, "textBody"),
-        bodyPropertiesFilteringTransformation(bodyPropertiesToRemove, "htmlBody"))
-        .reduceLeftOption(_ compose _)
-        .getOrElse(noop)
-        .apply(serializedBody)
-        .asInstanceOf[JsObject]
-    }
-
-  private def bodyPropertiesFilteringTransformation(properties: Properties, field: String): JsValue => JsValue =
-  {
-    case JsObject(underlying) => JsObject(underlying.map {
-      case (key, jsValue) if key.equals(field) => (field, removeFields(properties).apply(jsValue))
-      case (key, jsValue) => (key, jsValue)
-    })
-    case jsValue => jsValue
-  }
-
-  private def bodyPropertiesFilteringTransformationWithRecursion(properties: Properties, field: String): JsValue => JsValue =
-  {
-    case JsObject(underlying) => JsObject(underlying.map {
-      case (key, jsValue) if key.equals(field) => (field, removeFieldsRecursively(properties).apply(jsValue))
-      case (key, jsValue) => (key, jsValue)
-    })
-    case jsValue => jsValue
-  }
-
-  private def removeFieldsRecursively(properties: Properties): JsValue => JsValue = {
-    case JsObject(underlying) => JsObject(underlying.flatMap {
-      case (key, _) if properties.containsString(key) => None
-      case (key, value) => Some((key, removeFieldsRecursively(properties).apply(value)))
-    })
-    case JsArray(others) => JsArray(others.map(removeFieldsRecursively(properties)))
-    case o: JsValue => o
-  }
-
-  private def removeFields(properties: Properties): JsValue => JsValue = {
-    case JsObject(underlying) => JsObject(underlying.flatMap {
-      case (key, _) if properties.containsString(key) => None
-      case (key, value) => Some((key, value))
-    })
-    case JsArray(others) => JsArray(others.map(removeFieldsRecursively(properties)))
-    case o: JsValue => o
-  }
+  def serialize(emailGetResponse: EmailGetResponse, properties: Properties, bodyProperties: Properties): JsValue =
+    JsObject(Seq(
+      "accountId" -> Json.toJson(emailGetResponse.accountId),
+      "state" -> Json.toJson(emailGetResponse.state),
+      "list" -> JsArray(emailGetResponse.list.map(view => select(properties, viewProperties(view, bodyProperties)))),
+      "notFound" -> Json.toJson(emailGetResponse.notFound)))
 
   def deserializeEmailGetRequest(input: JsValue): JsResult[EmailGetRequest] = Json.fromJson[EmailGetRequest](input)
 
@@ -302,13 +230,12 @@ object EmailGetSerializer {
 
   def deserializeEmailParseRequest(input: JsValue): JsResult[EmailParseRequest] = Json.fromJson[EmailParseRequest](input)
 
-  def serializeEmailParseResponse(emailGetResponse: EmailParseResponse, properties: Properties, bodyProperties: Properties): JsValue =
-    JsObject(Json.toJson(emailGetResponse)
-      .asInstanceOf[JsObject].fields.map {
-            case ("parsed", parsed) => ("parsed", JsObject(parsed.asInstanceOf[JsObject].fields.map {
-              case (key, value) => (key, bodyPropertiesFilteringTransformationJsObject(bodyProperties)
-                .apply(properties.filter(value.asInstanceOf[JsObject])))
-            }))
-            case any => any
-          })
+  def serializeEmailParseResponse(emailParseResponse: EmailParseResponse, properties: Properties, bodyProperties: Properties): JsValue =
+    JsObject(Seq(
+      "accountId" -> Json.toJson(emailParseResponse.accountId),
+      "parsed" -> JsObject(emailParseResponse.parsed.toSeq.map {
+        case (blobId, view) => blobId.value.value -> select(properties, parseViewProperties(view, bodyProperties))
+      })) ++
+      emailParseResponse.notFound.map(notFound => "notFound" -> Json.toJson(notFound)) ++
+      emailParseResponse.notParsable.map(notParsable => "notParsable" -> Json.toJson(notParsable)))
 }
