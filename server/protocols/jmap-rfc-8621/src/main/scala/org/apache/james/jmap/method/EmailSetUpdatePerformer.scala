@@ -198,7 +198,7 @@ class EmailSetUpdatePerformer @Inject() (serializer: EmailSetSerializer,
   private def doUpdate(validUpdates: List[(MessageId, ValidatedEmailSetUpdate)],
                        metaData: Map[MessageId, Iterable[ComposedMessageIdWithMetaData]],
                        session: MailboxSession): SMono[Seq[EmailUpdateResult]] = {
-    val sameUpdate: Boolean = validUpdates.map(_._2).distinctBy(_.update).size == 1
+    val sameUpdate: Boolean = validUpdates.headOption.exists(first => validUpdates.forall(_._2.update == first._2.update))
     val singleMailbox: Boolean = metaData.values.flatten.map(_.getComposedMessageId.getMailboxId).toSet.size == 1
 
     if (sameUpdate && singleMailbox && validUpdates.size > RANGE_THRESHOLD) {
