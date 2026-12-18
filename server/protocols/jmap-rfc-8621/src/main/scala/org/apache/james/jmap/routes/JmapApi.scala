@@ -36,7 +36,6 @@ object JMAPApi {
 }
 
 class JMAPApi (methods: Set[Method], defaultCapabilities: Set[CapabilityIdentifier], configuration: JmapRfc8621Configuration) {
-
   private val methodsByName: Map[MethodName, Method] = methods.map(method => method.methodName -> method).toMap
 
   @Inject
@@ -99,7 +98,10 @@ class JMAPApi (methods: Set[Method], defaultCapabilities: Set[CapabilityIdentifi
     val idPaths = method.collect { case method: IdArguments => method.idPaths }.getOrElse(IdPaths.CONVENTIONAL)
     val context = invocation.processingContext
     // Deferred paths are computed on the expanded arguments, so that a `#update` result reference is deferred too.
-    val resolution = context.resolveResultReferences(invocation.invocation)
+    val resolution = validateKeys(invocation.invocation)
+      .flatMap(context.resolveResultReferences)
+      // Result references bring objects of the former responses
+      .flatMap(validateKeys)
       .flatMap(expanded => {
         val deferredPaths = method
           .collect { case method: DeferredCreationReferences => method.deferredCreationReferencePaths(expanded.arguments, context) }
@@ -111,6 +113,10 @@ class JMAPApi (methods: Set[Method], defaultCapabilities: Set[CapabilityIdentifi
       resolution match {
         case Left(e @ (_: DuplicateArgumentException | _: AmbiguousArgumentException)) => SFlux.just[InvocationWithContext](InvocationWithContext(Invocation.error(
           errorCode = ErrorCode.InvalidArguments,
+          description = e.message,
+          methodCallId = invocation.invocation.methodCallId), invocation.processingContext))
+        case Left(e: TooLargeArgumentsException) => SFlux.just[InvocationWithContext](InvocationWithContext(Invocation.error(
+          errorCode = ErrorCode.RequestTooLarge,
           description = e.message,
           methodCallId = invocation.invocation.methodCallId), invocation.processingContext))
         case Left(e: InvalidResultReferenceException) => SFlux.just[InvocationWithContext](InvocationWithContext(Invocation.error(
@@ -141,6 +147,15 @@ class JMAPApi (methods: Set[Method], defaultCapabilities: Set[CapabilityIdentifi
               _ => SFlux.fromPublisher(method.process(capabilities, invocation, mailboxSession)))))
       .getOrElse(SFlux.just(InvocationWithContext(Invocation.error(ErrorCode.UnknownMethod, invocation.invocation.methodCallId), invocation.processingContext)))
       .onErrorResume(throwable => SMono.just(InvocationWithContext(Invocation.error(ErrorCode.ServerFail, throwable.getMessage, invocation.invocation.methodCallId), invocation.processingContext)))
+
+  private def validateKeys(invocation: Invocation): Either[ArgumentResolutionError, Invocation] =
+    if (JsonSize.existsKeys(invocation.arguments.value)(_.size > configuration.maxKeysInObject)) {
+      // The error on the number of objects of a /set call is more precise
+      Left(TooLargeArgumentsException(validateSetObjectCount(invocation).left.getOrElse(
+        s"An object of the arguments has more than ${configuration.maxKeysInObject} keys")))
+    } else {
+      Right(invocation)
+    }
 
   // Counted before the arguments are read, so that the entries of an oversized /set or /copy call are not validated one by one
   private def validateSetObjectCount(invocation: Invocation): Either[String, Unit] = {
