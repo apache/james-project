@@ -32,7 +32,6 @@ import org.apache.james.core.MailAddress;
 import org.apache.james.mime4j.dom.address.Mailbox;
 import org.apache.james.mime4j.field.address.LenientAddressParser;
 import org.apache.james.mime4j.util.MimeUtil;
-import org.apache.mailet.AttributeName;
 import org.apache.mailet.Experimental;
 import org.apache.mailet.Mail;
 import org.apache.mailet.base.GenericMailet;
@@ -72,8 +71,6 @@ import com.google.common.collect.ImmutableList;
 @Experimental
 public class UseHeaderRecipients extends GenericMailet {
     private static final Logger LOGGER = LoggerFactory.getLogger(UseHeaderRecipients.class);
-    // Set by the SMTP server for mails received from a network allowed to relay
-    private static final AttributeName SMTP_AUTH_NETWORK = AttributeName.of("org.apache.james.SMTPIsAuthNetwork");
 
     /**
      * Controls certain log messages
@@ -129,7 +126,7 @@ public class UseHeaderRecipients extends GenericMailet {
 
     static boolean relayAllowed(Mail mail) {
         return mail.loggedInUser().isPresent()
-            || mail.getAttribute(SMTP_AUTH_NETWORK)
+            || mail.getAttribute(Mail.SMTP_RELAY_ALLOWED_ATTRIBUTE.getName())
                 .map(attribute -> attribute.getValue().value())
                 .filter(Boolean.TRUE::equals)
                 .isPresent();

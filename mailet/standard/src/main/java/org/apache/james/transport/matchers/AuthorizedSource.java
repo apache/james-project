@@ -36,7 +36,7 @@ public class AuthorizedSource extends GenericMatcher {
                 Stream.of(
                         Mail.SENT_BY_MAILET_ATTRIBUTE.getName(),
                         Mail.SENT_BY_WEBADMIN_ATTRIBUTE.getName(),
-                        SMTPIsAuthNetwork.makeAttribute(true).getName())
+                        Mail.SMTP_RELAY_ALLOWED_ATTRIBUTE.getName())
                     .map(name -> AttributeUtils
                         .getValueAndCastFromMail(mail, name, Boolean.class)
                         .orElse(false)),
