@@ -29,7 +29,7 @@ import org.assertj.core.api.Assertions.{assertThat, assertThatThrownBy}
 import org.assertj.core.api.ThrowableAssert
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
+import org.junit.jupiter.params.provider.CsvSource
 
 class JmapRfc8621ConfigurationTest {
   private def configurationWith(properties: (String, String)*): JmapRfc8621Configuration = {
@@ -67,18 +67,33 @@ class JmapRfc8621ConfigurationTest {
       .hasMessageContaining("unsupported value 'invalid'")
 
   @Test
-  def requestObjectMaxKeysShouldHaveADefaultValue(): Unit =
+  def requestLimitsShouldHaveDefaultValues(): Unit = {
     assertThat(configurationWith().requestObjectMaxKeys).isEqualTo(1024)
+    assertThat(configurationWith().requestMaxTokens).isEqualTo(250000)
+  }
 
   @Test
-  def requestObjectMaxKeysShouldBeReadWhenConfigured(): Unit =
-    assertThat(configurationWith("request.object.max.keys" -> "2048").requestObjectMaxKeys).isEqualTo(2048)
+  def requestLimitsShouldBeReadWhenConfigured(): Unit = {
+    val configuration = configurationWith("request.object.max.keys" -> "2048", "request.max.tokens" -> "1000000")
+
+    assertThat(configuration.requestObjectMaxKeys).isEqualTo(2048)
+    assertThat(configuration.requestMaxTokens).isEqualTo(1000000)
+  }
 
   @ParameterizedTest
-  @ValueSource(strings = Array("0", "-1"))
-  def requestObjectMaxKeysShouldBePositive(value: String): Unit =
-    assertThatThrownBy(() => configurationWith("request.object.max.keys" -> value))
-      .hasMessage("`request.object.max.keys` must be positive")
+  @CsvSource(Array(
+    "set.max.size,100,250000",
+    "set.max.size,5000,2500000",
+    "get.max.size,1000,500000",
+    "get.max.size,9007199254740991,2147483647"))
+  def defaultRequestMaxTokensShouldFollowTheNumberOfObjectsOfACall(property: String, value: String, expected: Int): Unit =
+    assertThat(configurationWith(property -> value).requestMaxTokens).isEqualTo(expected)
+
+  @ParameterizedTest
+  @CsvSource(Array("request.object.max.keys,0", "request.object.max.keys,-1", "request.max.tokens,0", "request.max.tokens,-1"))
+  def requestLimitsShouldBePositive(property: String, value: String): Unit =
+    assertThatThrownBy(() => configurationWith(property -> value))
+      .hasMessage(s"`$property` must be positive")
 
   @Test
   def vapidShouldBeAbsentByDefault(): Unit =

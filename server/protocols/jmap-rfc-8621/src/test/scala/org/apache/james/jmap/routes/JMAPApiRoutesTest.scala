@@ -81,7 +81,7 @@ object JMAPApiRoutesTest {
   private[routes] def newServer(methods: Set[Method]): JMAPServer = {
     val configuration = JmapRfc8621Configuration("http://127.0.0.1", "ws://127.0.0.1")
     val api = new JMAPApi(methods, DefaultCapabilities.supported(configuration).map(_.id()), configuration)
-    val apiRoute = new JMAPApiRoutes(AUTHENTICATOR, userProvisionner, api)
+    val apiRoute = new JMAPApiRoutes(AUTHENTICATOR, userProvisionner, api, configuration)
     val routesHandler = ImmutableSet.of(new JMAPRoutesHandler(Version.RFC8621, apiRoute))
     val versionParser = new VersionParser(SUPPORTED_VERSIONS, JMAPConfiguration.DEFAULT)
     new JMAPServer(TEST_CONFIGURATION, routesHandler, versionParser)
@@ -455,7 +455,7 @@ class JMAPApiRoutesTest extends AnyFlatSpec with BeforeAndAfter with Matchers {
 
     val methods: Set[Method] = Set(coreEchoMethod)
     val jmapRfc8621Configuration = JmapRfc8621Configuration("http://127.0.0.1", "ws://127.0.0.1")
-    val apiRoute: JMAPApiRoutes = new JMAPApiRoutes(AUTHENTICATOR, userProvisionner, new JMAPApi(methods, DefaultCapabilities.supported(jmapRfc8621Configuration).map(_.id()), jmapRfc8621Configuration))
+    val apiRoute: JMAPApiRoutes = new JMAPApiRoutes(AUTHENTICATOR, userProvisionner, new JMAPApi(methods, DefaultCapabilities.supported(jmapRfc8621Configuration).map(_.id()), jmapRfc8621Configuration), jmapRfc8621Configuration)
     val routesHandler: ImmutableSet[JMAPRoutesHandler] = ImmutableSet.of(new JMAPRoutesHandler(Version.RFC8621, apiRoute))
 
     val versionParser: VersionParser = new VersionParser(SUPPORTED_VERSIONS, JMAPConfiguration.DEFAULT)
@@ -572,6 +572,30 @@ class JMAPApiRoutesTest extends AnyFlatSpec with BeforeAndAfter with Matchers {
                    |  "type": "urn:ietf:params:jmap:error:notRequest",
                    |  "status": 400,
                    |  "detail": "${'$'}{json-unit.any-string}"
+                   |}""".stripMargin)
+  }
+
+  "RFC-8621 version, POST, with too many JSON tokens" should "be rejected" in {
+    val response = RestAssured
+      .`given`()
+        .headers(Headers.headers(
+          new Header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER),
+          new Header("Authorization", s"Basic ${userBase64String}")))
+        .body(s"""{"using":["urn:ietf:params:jmap:core"],"methodCalls":[["Core/echo",{"arg":[${"1," * 250000}1]},"c1"]]}""")
+      .when()
+        .post()
+      .`then`
+        .statusCode(HttpStatus.SC_BAD_REQUEST)
+      .extract()
+        .body()
+        .asString()
+
+    assertThatJson(response)
+      .isEqualTo("""{
+                   |  "type": "urn:ietf:params:jmap:error:limit",
+                   |  "status": 400,
+                   |  "limit": "maxTokensInRequest",
+                   |  "detail": "The JSON of the request holds more than 250000 tokens"
                    |}""".stripMargin)
   }
 
