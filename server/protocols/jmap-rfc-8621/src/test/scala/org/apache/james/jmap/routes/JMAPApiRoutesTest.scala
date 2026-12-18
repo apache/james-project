@@ -552,6 +552,29 @@ class JMAPApiRoutesTest extends AnyFlatSpec with BeforeAndAfter with Matchers {
     response.body() should include("Request size is exceeded. Was at least")
   }
 
+  "RFC-8621 version, POST, with a short JSON nested over more levels than the parser accepts" should "be rejected" in {
+    val response = RestAssured
+      .`given`()
+        .headers(Headers.headers(
+          new Header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER),
+          new Header("Authorization", s"Basic ${userBase64String}")))
+        .body("[" * 1001)
+      .when()
+        .post()
+      .`then`
+        .statusCode(HttpStatus.SC_BAD_REQUEST)
+      .extract()
+        .body()
+        .asString()
+
+    assertThatJson(response)
+      .isEqualTo(s"""{
+                   |  "type": "urn:ietf:params:jmap:error:notRequest",
+                   |  "status": 400,
+                   |  "detail": "${'$'}{json-unit.any-string}"
+                   |}""".stripMargin)
+  }
+
   "RFC-8621 version, POST, with an oversized Content-Length" should "be rejected" in {
     val headers: Headers = Headers.headers(
       new Header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER),
