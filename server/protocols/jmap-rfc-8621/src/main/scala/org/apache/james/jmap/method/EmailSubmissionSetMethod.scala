@@ -33,6 +33,7 @@ import jakarta.mail.Message.RecipientType
 import jakarta.mail.internet.{AddressException, InternetAddress, MimeMessage}
 import org.apache.commons.lang3.StringUtils
 import org.apache.james.core.{MailAddress, Username}
+import org.apache.james.javax.AddressHelper
 import org.apache.james.jmap.api.model.Identity
 import org.apache.james.jmap.core.CapabilityIdentifier.{CapabilityIdentifier, EMAIL_SUBMISSION, JMAP_CORE}
 import org.apache.james.jmap.core.Id.Id
@@ -529,7 +530,7 @@ class EmailSubmissionSetMethod @Inject()(serializer: EmailSubmissionSetSerialize
       case Success(addresses) => Option(addresses).toList.flatten
       case Failure(e: AddressException) =>
         val rawHeader: String = Option(mimeMessage.getHeader(rawHeaderName, ",")).getOrElse("")
-        val faultyAddress: String = Try(InternetAddress.parseHeader(rawHeader, false).toList).getOrElse(List())
+        val faultyAddress: String = Try(AddressHelper.parseHeader(rawHeader).toList).getOrElse(List())
           .find(address => Try(address.validate()).isFailure)
           .map(_.getAddress)
           .getOrElse(rawHeader)

@@ -30,6 +30,7 @@ import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 
 import org.apache.james.core.MailAddress;
+import org.apache.james.javax.AddressHelper;
 import org.apache.james.mime4j.util.MimeUtil;
 import org.apache.james.util.StreamUtils;
 import org.apache.mailet.Attribute;
@@ -132,9 +133,8 @@ public class ContactExtractor extends GenericMailet implements Mailet {
     }
 
     private Stream<String> getRecipients(MimeMessage mimeMessage, RecipientType recipientType) throws MessagingException {
-        boolean notStrict = false;
         Function<String, InternetAddress[]> parseRecipient =
-            Throwing.function((String header) -> InternetAddress.parseHeader(header, notStrict))
+            Throwing.function(AddressHelper::parseHeader)
                 .sneakyThrow();
 
         return StreamUtils.ofOptional(

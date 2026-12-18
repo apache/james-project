@@ -36,6 +36,7 @@ import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 
 import org.apache.james.core.MailAddress;
+import org.apache.james.javax.AddressHelper;
 import org.apache.james.lifecycle.api.LifecycleUtil;
 import org.apache.james.server.core.MailImpl;
 import org.apache.james.vacation.api.AccountId;
@@ -169,7 +170,7 @@ public class VacationAction implements MailAction {
 
     private Stream<InternetAddress> parseAddresses(String headerValue) {
         try {
-            return Arrays.stream(InternetAddress.parseHeader(headerValue, false));
+            return Arrays.stream(AddressHelper.parseHeader(headerValue));
         } catch (AddressException e) {
             LOGGER.debug("Cannot parse addresses of {}", headerValue, e);
             return Stream.empty();
@@ -181,7 +182,7 @@ public class VacationAction implements MailAction {
             return Stream.of(address);
         }
         try {
-            return Arrays.stream(address.getGroup(false));
+            return Arrays.stream(AddressHelper.parseGroup(address));
         } catch (AddressException e) {
             LOGGER.debug("Cannot parse the group {}", address, e);
             return Stream.empty();
