@@ -35,8 +35,9 @@ public class SentByWebAdmin extends GenericMatcher {
     @Override
     public Collection<MailAddress> match(Mail mail) {
         return AttributeUtils
-            .getAttributeValueFromMail(mail, Mail.SENT_BY_WEBADMIN_ATTRIBUTE.getName())
-            .map(any -> mail.getRecipients())
+            .getValueAndCastFromMail(mail, Mail.SENT_BY_WEBADMIN_ATTRIBUTE.getName(), Boolean.class)
+            .filter(Boolean::booleanValue)
+            .map(ignored -> mail.getRecipients())
             .orElse(ImmutableList.of());
     }
 }

@@ -32,18 +32,18 @@ import com.google.common.collect.ImmutableList;
  * This matcher matches email sent automatically by mailets.
  *
  * <pre><code>
- * &lt;mailet match=&quot;SentByMailetAny&quot; class=&quot;&lt;any-class&gt;&quot;/&gt;
+ * &lt;mailet match=&quot;SentByMailet&quot; class=&quot;&lt;any-class&gt;&quot;&gt;
  * </code></pre>
  *
  * This matcher allows you, for instance, to enable/disable routing automatically generated emails out of your server.
  */
 public class SentByMailet extends GenericMatcher {
-
     @Override
     public Collection<MailAddress> match(Mail mail) {
         return AttributeUtils
-            .getAttributeValueFromMail(mail, Mail.SENT_BY_MAILET_ATTRIBUTE.getName())
-            .map(any -> mail.getRecipients())
+            .getValueAndCastFromMail(mail, Mail.SENT_BY_MAILET_ATTRIBUTE.getName(), Boolean.class)
+            .filter(Boolean::booleanValue)
+            .map(ignored -> mail.getRecipients())
             .orElse(ImmutableList.of());
     }
 }
