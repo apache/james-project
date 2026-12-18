@@ -3043,7 +3043,7 @@
             <dependency>
                 <groupId>org.scalatest</groupId>
                 <artifactId>scalatest_${scala.binary}</artifactId>
-                <version>3.2.19</version>
+                <version>3.2.20</version>
             </dependency>
             <dependency>
                 <groupId>org.slf4j</groupId>
