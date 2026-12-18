@@ -24,6 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.Collection;
 
 import org.apache.james.core.MailAddress;
+import org.apache.mailet.Attribute;
+import org.apache.mailet.AttributeValue;
 import org.apache.mailet.Mail;
 import org.apache.mailet.base.MailAddressFixture;
 import org.apache.mailet.base.test.FakeMail;
@@ -45,7 +47,7 @@ public class SentByMailetTest {
     }
 
     @Test
-    public void matchShouldReturnRecipientWhenMailetAttributeIsPresent() throws Exception {
+    public void matchShouldReturnRecipientWhenMailetAttributeIsPresentAndTrue() throws Exception {
         FakeMail fakeMail = FakeMail.builder()
             .name("mail")
             .recipient(MailAddressFixture.ANY_AT_JAMES)
@@ -55,6 +57,19 @@ public class SentByMailetTest {
         Collection<MailAddress> results =  testee.match(fakeMail);
 
         assertThat(results).containsExactly(MailAddressFixture.ANY_AT_JAMES);
+    }
+
+    @Test
+    public void matchShouldReturnEmptyCollectionWhenMailetAttributeIsPresentAndFalse() throws Exception {
+        FakeMail fakeMail = FakeMail.builder()
+            .name("mail")
+            .recipient(MailAddressFixture.ANY_AT_JAMES)
+            .attribute(new Attribute(Mail.SENT_BY_MAILET_ATTRIBUTE.getName(), AttributeValue.of(false)))
+            .build();
+
+        Collection<MailAddress> results =  testee.match(fakeMail);
+
+        assertThat(results).isEmpty();
     }
 
     @Test

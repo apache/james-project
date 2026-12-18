@@ -17,8 +17,6 @@
  * under the License.                                           *
  ****************************************************************/
 
-
-
 package org.apache.james.transport.matchers;
 
 import java.util.Collection;
@@ -40,11 +38,6 @@ import com.google.common.collect.ImmutableList;
  * @since 2.2.0
  */
 public class SMTPAuthSuccessful extends GenericMatcher {
-    
-    /**
-     * The mail attribute holding the SMTP AUTH user name, if any.
-     */
-
     @Override
     public Collection<MailAddress> match(Mail mail) {
         return mail

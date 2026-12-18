@@ -1,0 +1,37 @@
+=== AuthorizedSource
+
+This matcher matches all recipients of an email if the email is confirmed to originate from an authorized source.
+Everything matched by this matcher can safely be relayed to other email servers.
+The exhaustive list of authorized sources is listed below.
+
+* The message was sent by an authenticated SMTP user.
+* The message was sent by an authenticated JMAP user.
+* The message was sent automatically by a mailet.
+* The message was sent via the `mail-transfer-service` endpoint of the WebAdmin API.
+* The message was sent by an SMTP client whose IP address is part of an authorized network.
+
+For example, this configuration sends matching mail to the `relay` processor.
+
+[source,xml]
+....
+<mailet match="AuthorizedSource" class="ToProcessor">
+    <processor>relay</processor>
+</mailet>
+....
+
+The following configuration is equivalent and uses an `Or` composite matcher instead of this matcher.
+
+[source,xml]
+....
+<matcher name="authorized-source" match="org.apache.james.mailetcontainer.impl.matchers.Or">
+    <matcher match="SMTPAuthSuccessful"/>
+    <matcher match="org.apache.james.jmap.mailet.SentByJmap"/>
+    <matcher match="SentByMailet"/>
+    <matcher match="SentByWebAdmin"/>
+    <matcher match="SMTPIsAuthNetwork"/>
+</matcher>
+
+<mailet match="authorized-source" class="ToProcessor">
+    <processor>relay</processor>
+</mailet>
+....

@@ -11,6 +11,8 @@ include::partial$AtMost.adoc[]
 
 include::partial$AtMostPriority.adoc[]
 
+include::partial$AuthorizedSource.adoc[]
+
 ifndef::no-dlp[]
 include::partial$DLP.adoc[]
 endif::[]
