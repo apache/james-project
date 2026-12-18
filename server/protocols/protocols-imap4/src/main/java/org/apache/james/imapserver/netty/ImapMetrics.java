@@ -25,13 +25,16 @@ import org.apache.james.metrics.api.MetricFactory;
 public class ImapMetrics {
     private static final String IMAP_COMMANDS = "imapCommands";
     private static final String IMAP_CONNECTIONS = "imapConnections";
+    public static final String IMAP_COMPACTIONS_UPON_INACTIVITY = "imapCompactionsUponInactivity";
 
     private final Metric commandsMetric;
     private final Metric connectionsMetric;
+    private final Metric compactionsUponInactivityMetric;
 
     public ImapMetrics(MetricFactory metricFactory) {
         commandsMetric = metricFactory.generate(IMAP_COMMANDS);
         connectionsMetric = metricFactory.generate(IMAP_CONNECTIONS);
+        compactionsUponInactivityMetric = metricFactory.generate(IMAP_COMPACTIONS_UPON_INACTIVITY);
     }
 
     public Metric getCommandsMetric() {
@@ -40,5 +43,9 @@ public class ImapMetrics {
 
     public Metric getConnectionsMetric() {
         return connectionsMetric;
+    }
+
+    public Metric getCompactionsUponInactivityMetric() {
+        return compactionsUponInactivityMetric;
     }
 }

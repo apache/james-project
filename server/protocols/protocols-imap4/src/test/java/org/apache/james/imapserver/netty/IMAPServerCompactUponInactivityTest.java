@@ -27,6 +27,7 @@ import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 
 import jakarta.mail.Flags;
@@ -41,6 +42,7 @@ import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.mailbox.model.MessageRange;
 import org.apache.james.protocols.lib.mock.ConfigLoader;
 import org.apache.james.util.ClassLoaderUtils;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,7 +54,6 @@ import reactor.core.publisher.Flux;
 class IMAPServerCompactUponInactivityTest extends AbstractIMAPServerTest {
     // Above compactUponInactivityMinMessages, 3.000, of imapServerCompactUponInactivity.xml
     private static final int MESSAGE_COUNT = 6000;
-    private static final long INACTIVITY_MS = 1000;
 
     private IMAPServer imapServer;
     private MailboxSession mailboxSession;
@@ -90,6 +91,12 @@ class IMAPServerCompactUponInactivityTest extends AbstractIMAPServerTest {
         clientConnection.write(ByteBuffer.wrap((command + "\r\n").getBytes(StandardCharsets.UTF_8)));
     }
 
+    private void awaitCompaction() {
+        // Observes that the selected mailbox got compacted, so that the following commands run on the compacted mapping
+        Awaitility.await().atMost(Duration.ofSeconds(10))
+            .untilAsserted(() -> assertThat(metricFactory.countFor(ImapMetrics.IMAP_COMPACTIONS_UPON_INACTIVITY)).isEqualTo(1));
+    }
+
     private List<String> sendAndRead(String tag, String command) throws Exception {
         send(tag + " " + command);
         return readStringUntil(clientConnection, s -> s.contains(tag + " OK"));
@@ -118,7 +125,7 @@ class IMAPServerCompactUponInactivityTest extends AbstractIMAPServerTest {
 
     @Test
     void fetchingOldAndRecentMessagesShouldReturnTheirSequenceNumbersOnceInactive() throws Exception {
-        Thread.sleep(INACTIVITY_MS);
+        awaitCompaction();
 
         assertThat(String.join("", sendAndRead("a2", "UID FETCH " + (MESSAGE_COUNT - 1) + " (FLAGS)")))
             .contains("* " + (MESSAGE_COUNT - 1) + " FETCH (FLAGS (\\Recent) UID " + (MESSAGE_COUNT - 1) + ")");
@@ -132,7 +139,7 @@ class IMAPServerCompactUponInactivityTest extends AbstractIMAPServerTest {
     void idleShouldNotifyChangesOfOldAndNewMessagesOnceCompacted() throws Exception {
         send("a2 IDLE");
         readStringUntil(clientConnection, s -> s.contains("+ Idling"));
-        Thread.sleep(INACTIVITY_MS);
+        awaitCompaction();
 
         inbox.appendMessage(MessageManager.AppendCommand.builder().build(SMALL_MESSAGE), mailboxSession);
         assertThat(String.join("", readStringUntil(clientConnection, s -> s.contains("EXISTS"))))
@@ -151,7 +158,7 @@ class IMAPServerCompactUponInactivityTest extends AbstractIMAPServerTest {
 
     @Test
     void expungingARecentMessageShouldShiftTheFollowingOnesOnceCompacted() throws Exception {
-        Thread.sleep(INACTIVITY_MS);
+        awaitCompaction();
 
         sendAndRead("a2", "UID STORE " + (MESSAGE_COUNT - 10) + " +FLAGS (\\Deleted)");
         assertThat(String.join("", sendAndRead("a3", "EXPUNGE")))

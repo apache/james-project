@@ -227,9 +227,11 @@ public interface SelectedMailbox {
     /**
      * Called once the client became inactive: the selected mailbox may then trade some CPU on its next accesses for a
      * smaller memory footprint while the session idles. Blocking, CPU bound: not to be called on an event loop.
+     *
+     * @return whether something was compacted
      */
-    default void compactUponInactivity(CompactionSettings settings) {
-
+    default boolean compactUponInactivity(CompactionSettings settings) {
+        return false;
     }
 
     /**

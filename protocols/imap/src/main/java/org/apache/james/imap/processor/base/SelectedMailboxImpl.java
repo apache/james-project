@@ -238,8 +238,8 @@ public class SelectedMailboxImpl implements SelectedMailbox, EventListener.React
     }
 
     @Override
-    public void compactUponInactivity(CompactionSettings settings) {
-        uidMsnConverter.compress(settings.minMessages(), settings.uncompressedMessages());
+    public boolean compactUponInactivity(CompactionSettings settings) {
+        return uidMsnConverter.compress(settings.minMessages(), settings.uncompressedMessages());
     }
 
     @Override

@@ -36,6 +36,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.james.imap.api.process.ImapSession;
 import org.apache.james.imap.api.process.SelectedMailbox;
+import org.apache.james.metrics.tests.RecordingMetricFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,6 +50,9 @@ class CompactUponInactivityHandlerTest {
     private static final Duration TIMEOUT = Duration.ofSeconds(2);
     private static final SelectedMailbox.CompactionSettings SETTINGS = new SelectedMailbox.CompactionSettings(3000, 500);
 
+    private static final String COMPACTIONS = "compactions";
+
+    private RecordingMetricFactory metricFactory;
     private EmbeddedChannel channel;
     private ImapSession session;
     private SelectedMailbox selected;
@@ -56,10 +60,11 @@ class CompactUponInactivityHandlerTest {
 
     @BeforeEach
     void setUp() {
+        metricFactory = new RecordingMetricFactory();
         session = mock(ImapSession.class);
         selected = mock(SelectedMailbox.class);
         linearizer = new ImapChannelUpstreamHandler.ImapLinerarizer();
-        channel = new EmbeddedChannel(new CompactUponInactivityHandler(DELAY, SETTINGS));
+        channel = new EmbeddedChannel(new CompactUponInactivityHandler(DELAY, SETTINGS, metricFactory.generate(COMPACTIONS)));
         channel.attr(IMAP_SESSION_ATTRIBUTE_KEY).set(session);
         channel.attr(LINEARIZER_ATTRIBUTE_KEY).set(linearizer);
         when(selected.canCompactUponInactivity(SETTINGS)).thenReturn(true);
@@ -105,7 +110,7 @@ class CompactUponInactivityHandlerTest {
     @Test
     void shouldNotCompactWhileTheClientIsActive() {
         channel.finishAndReleaseAll();
-        channel = new EmbeddedChannel(new CompactUponInactivityHandler(Duration.ofMillis(500), SETTINGS));
+        channel = new EmbeddedChannel(new CompactUponInactivityHandler(Duration.ofMillis(500), SETTINGS, metricFactory.generate(COMPACTIONS)));
         channel.attr(IMAP_SESSION_ATTRIBUTE_KEY).set(session);
         channel.attr(LINEARIZER_ATTRIBUTE_KEY).set(linearizer);
         when(session.getSelected()).thenReturn(selected);
@@ -135,7 +140,7 @@ class CompactUponInactivityHandlerTest {
         AtomicReference<Thread> compactingThread = new AtomicReference<>();
         doAnswer(invocation -> {
             compactingThread.set(Thread.currentThread());
-            return null;
+            return true;
         }).when(selected).compactUponInactivity(SETTINGS);
 
         awaitCompactions(1);
@@ -188,6 +193,27 @@ class CompactUponInactivityHandlerTest {
         linearizer.isExecutingRequest.set(true);
 
         awaitCompactions(1);
+    }
+
+    @Test
+    void compactionsShouldBeCounted() {
+        when(session.getSelected()).thenReturn(selected);
+        when(selected.compactUponInactivity(SETTINGS)).thenReturn(true);
+
+        await().atMost(TIMEOUT).pollInterval(POLL_INTERVAL).untilAsserted(() -> {
+            channel.runScheduledPendingTasks();
+            assertThat(metricFactory.countFor(COMPACTIONS)).isPositive();
+        });
+    }
+
+    @Test
+    void attemptsCompactingNothingShouldNotBeCounted() {
+        when(session.getSelected()).thenReturn(selected);
+        when(selected.compactUponInactivity(SETTINGS)).thenReturn(false);
+
+        awaitCompactions(1);
+
+        assertThat(metricFactory.countFor(COMPACTIONS)).isZero();
     }
 
     @Test

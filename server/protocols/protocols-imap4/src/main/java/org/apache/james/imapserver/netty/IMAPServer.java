@@ -288,7 +288,7 @@ public class IMAPServer extends AbstractConfigurableAsyncServer implements ImapC
                 ChannelPipeline pipeline = channel.pipeline();
                 channel.config().setWriteBufferWaterMark(writeBufferWaterMark);
                 pipeline.addLast(TIMEOUT_HANDLER, new ImapIdleStateHandler(timeout));
-                compactUponInactivityDelay.ifPresent(delay -> pipeline.addLast(COMPACT_UPON_INACTIVITY_HANDLER, new CompactUponInactivityHandler(delay, compactionSettings)));
+                compactUponInactivityDelay.ifPresent(delay -> pipeline.addLast(COMPACT_UPON_INACTIVITY_HANDLER, new CompactUponInactivityHandler(delay, compactionSettings, imapMetrics.getCompactionsUponInactivityMetric())));
 
                 connectionLimitUpstreamHandler.ifPresent(handler -> pipeline.addLast(HandlerConstants.CONNECTION_LIMIT_HANDLER, handler));
                 connectionPerIpLimitUpstreamHandler.ifPresent(handler -> pipeline.addLast(HandlerConstants.CONNECTION_LIMIT_PER_IP_HANDLER, handler));

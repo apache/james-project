@@ -25,6 +25,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.apache.james.imap.api.process.ImapSession;
 import org.apache.james.imap.api.process.SelectedMailbox;
+import org.apache.james.metrics.api.Metric;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -40,19 +41,23 @@ import reactor.core.scheduler.Schedulers;
  * Compacts the selected mailbox once the client sent nothing for a while, see
  * {@link SelectedMailbox#compactUponInactivity(SelectedMailbox.CompactionSettings)}.
  *
- * <p>Checked at each period of {@code delay} without input from the client, so that a selected mailbox that something
- * decompressed while the client stays inactive, such as a change of an old message notified during IDLE, gets compacted
+ * <p>Checked at each period of {@code delay} without input from the client, so that a selected mailbox that could not
+ * be compacted yet, such as one too small or busy at the previous period, can be at a later one. Whether a selected
+ * mailbox compacts again once something used what it compacted is its own choice: {@code SelectedMailboxImpl} compresses
+ * its UID to MSN mapping once per selection, a session that needed its old messages back being likely to need them
  * again. Compaction is CPU bound and runs off the event loop. It is skipped while a request other than IDLE is
- * executing.</p>
+ * executing. Each compaction is counted by {@code compactionsMetric}.</p>
  */
 public class CompactUponInactivityHandler extends IdleStateHandler implements NettyConstants {
     private static final Logger LOGGER = LoggerFactory.getLogger(CompactUponInactivityHandler.class);
 
     private final SelectedMailbox.CompactionSettings settings;
+    private final Metric compactionsMetric;
 
-    public CompactUponInactivityHandler(Duration delay, SelectedMailbox.CompactionSettings settings) {
+    public CompactUponInactivityHandler(Duration delay, SelectedMailbox.CompactionSettings settings, Metric compactionsMetric) {
         super(delay.toMillis(), 0, 0, TimeUnit.MILLISECONDS);
         this.settings = settings;
+        this.compactionsMetric = compactionsMetric;
     }
 
     @Override
@@ -70,8 +75,8 @@ public class CompactUponInactivityHandler extends IdleStateHandler implements Ne
         }
         Mono.fromRunnable(() -> {
             // A request may have started since the event loop checked: compressing would then likely be undone
-            if (!isBusy(ctx.channel(), selected.get())) {
-                selected.get().compactUponInactivity(settings);
+            if (!isBusy(ctx.channel(), selected.get()) && selected.get().compactUponInactivity(settings)) {
+                compactionsMetric.increment();
             }
         })
             .subscribeOn(Schedulers.parallel())
