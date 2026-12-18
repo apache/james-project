@@ -36,6 +36,7 @@ import org.apache.james.core.MaybeSender;
 import org.apache.james.core.Username;
 import org.apache.james.domainlist.api.DomainList;
 import org.apache.james.domainlist.api.DomainListException;
+import org.apache.james.javax.AddressHelper;
 import org.apache.james.protocols.api.ProtocolSession;
 import org.apache.james.protocols.smtp.SMTPConfiguration;
 import org.apache.james.protocols.smtp.SMTPRetCode;
@@ -206,8 +207,7 @@ public class SenderAuthIdentifyVerificationHook extends AbstractSenderAuthIdenti
         if (from instanceof InternetAddress internetAddress) {
             try {
                 if (internetAddress.isGroup()) {
-                    boolean strict = true;
-                    InternetAddress[] addressGroup = internetAddress.getGroup(!strict);
+                    InternetAddress[] addressGroup = AddressHelper.parseGroup(internetAddress);
                     if (session.getUsername() != null && addressGroup.length == 0) {
                         return true;
                     }

@@ -26,7 +26,6 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import jakarta.mail.Message;
-import jakarta.mail.internet.InternetAddress;
 
 import org.apache.james.javax.AddressHelper;
 import org.apache.james.jmap.api.filtering.Rule;
@@ -64,8 +63,6 @@ public interface HeaderExtractor extends ThrowingFunction<FilteringHeaders, Stre
         .put(Rule.Condition.FixedField.FLAG, FLAG_EXTRACTOR)
         .build();
 
-    boolean STRICT_PARSING = true;
-
     static HeaderExtractor and(HeaderExtractor headerExtractor1, HeaderExtractor headerExtractor2) {
         return (FilteringHeaders filteringHeaders) -> StreamUtils.flatten(headerExtractor1.apply(filteringHeaders), headerExtractor2.apply(filteringHeaders));
     }
@@ -91,7 +88,7 @@ public interface HeaderExtractor extends ThrowingFunction<FilteringHeaders, Stre
 
     static Stream<String> toAddressContents(String[] headers) {
         return StreamUtils.ofNullable(headers)
-                .map(Throwing.function(string -> InternetAddress.parseHeader(string, !STRICT_PARSING)))
+                .map(Throwing.function(string -> AddressHelper.parseHeader(string)))
                 .flatMap(AddressHelper::asStringStream);
     }
 
