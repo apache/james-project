@@ -95,6 +95,9 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
         .map(Integer::parseInt)
         .orElse(8192);
 
+    // The most Netty reads at once, see AdaptiveRecvByteBufAllocator
+    private static final int MAX_READ_SIZE = 65536;
+
     private final ImapDecoder decoder;
     private final int inMemorySizeLimit;
     private final int literalSizeLimit;
@@ -127,6 +130,8 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
     // be decoded as a command, queued behind the IDLE it is meant to end. See releaseInputHeldForIdle
     private final AtomicReference<ImapMessage> idleAwaitingLineHandler = new AtomicReference<>();
     private final AtomicBoolean readingSuspendedForIdle = new AtomicBoolean(false);
+    // Too much input was held back for an IDLE: the connection is being closed
+    private boolean tooMuchInputHeldForIdle = false;
     private volatile ChannelHandlerContext context;
 
     public ImapRequestFrameDecoder(ImapDecoder decoder, int inMemorySizeLimit, int literalSizeLimit, int maxFrameLength) {
@@ -221,7 +226,7 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
 
     @SuppressWarnings("unchecked")
     private void decodeInput(ChannelHandlerContext ctx, ByteBuf in, List<Object> out) throws Exception {
-        if (commandInjectionDetected || spoolingFailed.get()) {
+        if (commandInjectionDetected || spoolingFailed.get() || tooMuchInputHeldForIdle) {
             // The connection is being closed: nothing it still holds is a command (eg the rest of a literal).
             in.skipBytes(in.readableBytes());
             return;
@@ -249,11 +254,7 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
         }
 
         if (idleAwaitingLineHandler.get() != null) {
-            if (in.isReadable()) {
-                // Bound what is buffered meanwhile, see channelReadComplete
-                readingSuspendedForIdle.set(true);
-                ctx.channel().config().setAutoRead(false);
-            }
+            holdInputForIdle(ctx, in);
             return;
         }
 
@@ -314,6 +315,24 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
             return;
         }
         message.ifPresent(out::add);
+    }
+
+    private void holdInputForIdle(ChannelHandlerContext ctx, ByteBuf in) {
+        if (!in.isReadable()) {
+            return;
+        }
+        // Nothing more is read meanwhile, see channelReadComplete
+        readingSuspendedForIdle.set(true);
+        ctx.channel().config().setAutoRead(false);
+
+        // What was already read is at most a line the framer held and the read that completed it, unless it was
+        // compressed: a single read can then inflate to a lot more.
+        if (in.readableBytes() > maxFrameLength + (long) MAX_READ_SIZE) {
+            tooMuchInputHeldForIdle = true;
+            in.skipBytes(in.readableBytes());
+            ctx.channel().writeAndFlush(Unpooled.wrappedBuffer("* BYE Too much data sent behind IDLE\r\n".getBytes(StandardCharsets.US_ASCII)))
+                .addListener(ChannelFutureListener.CLOSE);
+        }
     }
 
     /**
