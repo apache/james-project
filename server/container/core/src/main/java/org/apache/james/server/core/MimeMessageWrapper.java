@@ -28,11 +28,15 @@ import java.io.LineNumberReader;
 import java.io.OutputStream;
 import java.io.SequenceInputStream;
 import java.io.UnsupportedEncodingException;
+import java.util.Arrays;
 import java.util.Enumeration;
+import java.util.Optional;
 import java.util.UUID;
 
 import jakarta.activation.DataHandler;
+import jakarta.mail.Address;
 import jakarta.mail.Header;
+import jakarta.mail.Message;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
 import jakarta.mail.internet.InternetHeaders;
@@ -44,6 +48,7 @@ import jakarta.mail.util.SharedByteArrayInputStream;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.input.UnsynchronizedBufferedInputStream;
 import org.apache.commons.io.output.UnsynchronizedByteArrayOutputStream;
+import org.apache.james.javax.AddressHelper;
 import org.apache.james.lifecycle.api.Disposable;
 import org.apache.james.lifecycle.api.LifecycleUtil;
 
@@ -64,6 +69,7 @@ public class MimeMessageWrapper extends MimeMessage implements Disposable {
      * or via a temporary file. Default is the file
      */
     public static final String USE_MEMORY_COPY = "james.message.usememorycopy";
+    private static final String STRICT_ADDRESSES = "mail.mime.address.strict";
     private static final int UNKNOWN = -1;
 
     /**
@@ -94,8 +100,11 @@ public class MimeMessageWrapper extends MimeMessage implements Disposable {
 
     private long initialHeaderSize;
 
+    private final boolean strictAddresses;
+
     private MimeMessageWrapper(Session session) {
         super(session);
+        this.strictAddresses = isStrict(session);
         this.headers = null;
         this.modified = false;
         this.headersModified = false;
@@ -187,6 +196,56 @@ public class MimeMessageWrapper extends MimeMessage implements Disposable {
         if (getMessageID() == null) {
             super.updateMessageID();
         }
+    }
+
+    private static boolean isStrict(Session session) {
+        return session == null
+            || !Boolean.FALSE.toString().equalsIgnoreCase(session.getProperty(STRICT_ADDRESSES));
+    }
+
+    @Override
+    public Address[] getFrom() throws MessagingException {
+        if (strictAddresses) {
+            return super.getFrom();
+        }
+        Optional<Address[]> from = nonStrictAddresses("From");
+        return from.isPresent() ? from.get() : nonStrictAddresses("Sender").orElse(null);
+    }
+
+    @Override
+    public Address getSender() throws MessagingException {
+        if (strictAddresses) {
+            return super.getSender();
+        }
+        return nonStrictAddresses("Sender")
+            .flatMap(addresses -> Arrays.stream(addresses).findFirst())
+            .orElse(null);
+    }
+
+    @Override
+    public Address[] getReplyTo() throws MessagingException {
+        if (strictAddresses) {
+            return super.getReplyTo();
+        }
+        Optional<Address[]> replyTo = nonStrictAddresses("Reply-To")
+            .filter(addresses -> addresses.length > 0);
+        return replyTo.isPresent() ? replyTo.get() : getFrom();
+    }
+
+    @Override
+    public Address[] getRecipients(Message.RecipientType type) throws MessagingException {
+        if (strictAddresses || type == RecipientType.NEWSGROUPS) {
+            return super.getRecipients(type);
+        }
+        return nonStrictAddresses(type.toString()).orElse(null);
+    }
+
+    private Optional<Address[]> nonStrictAddresses(String headerName) throws MessagingException {
+        String value = getHeader(headerName, ",");
+        if (value == null) {
+            return Optional.empty();
+        }
+        return Optional.of(AddressHelper.parseHeader(value));
     }
 
     /**
