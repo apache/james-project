@@ -213,9 +213,7 @@ case object FastViewWithAttachmentsMetadataReadLevel extends ReadLevel {
 
   private def supportedByFastViewWithAttachments(properties: Properties): Boolean =
     properties.value
-      .map(s => s.value)
-      .map(availableFetchingBodyPropertiesForFastViewWithAttachments.contains)
-      .reduce(_&&_)
+      .forall(property => availableFetchingBodyPropertiesForFastViewWithAttachments.contains(property.value))
 }
 case object FullReadLevel extends ReadLevel
 
