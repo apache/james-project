@@ -33,10 +33,11 @@ import org.apache.james.mailbox.{MailboxSession, MailboxSessionUtil}
 import org.reactivestreams.Publisher
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
-import reactor.core.publisher.Mono
+import reactor.core.publisher.{Mono, Sinks}
 import reactor.core.scala.publisher.SFlux
 
 import scala.concurrent.duration.DurationInt
+import scala.concurrent.{Await, Future}
 import scala.jdk.CollectionConverters._
 
 class QuotaLoaderWithPreloadedDefaultTest extends AnyWordSpec with Matchers {
@@ -45,11 +46,18 @@ class QuotaLoaderWithPreloadedDefaultTest extends AnyWordSpec with Matchers {
   private val ANDRE: Username = Username.of("andre")
   private val SESSION: MailboxSession = MailboxSessionUtil.create(BOB)
 
-  // Uses as many messages as there are characters in the quota root, and records the reads
+  // Uses as many messages as there are characters in the quota root, records the reads, and can hold them until released
   private class RecordingQuotaManager extends QuotaManager {
     private val recorded: ConcurrentLinkedQueue[String] = new ConcurrentLinkedQueue[String]()
 
+    private val released: Sinks.Empty[Void] = Sinks.empty[Void]()
+    @volatile private var gate: Mono[Void] = Mono.empty[Void]()
+
     def reads: Seq[String] = recorded.asScala.toSeq
+
+    def hold(): Unit = gate = released.asMono()
+
+    def release(): Unit = released.tryEmitEmpty().orThrow()
 
     override def getMessageQuota(quotaRoot: ModelQuotaRoot): ModelQuota[QuotaCountLimit, QuotaCountUsage] = quotas(quotaRoot).getMessageQuota
 
@@ -58,9 +66,8 @@ class QuotaLoaderWithPreloadedDefaultTest extends AnyWordSpec with Matchers {
     override def getQuotas(quotaRoot: ModelQuotaRoot): ModelQuotas = quotas(quotaRoot)
 
     override def getQuotasReactive(quotaRoot: ModelQuotaRoot): Publisher[ModelQuotas] =
-      Mono.delay(java.time.Duration.ofMillis(50))
-        .doOnSubscribe(_ => recorded.add(quotaRoot.getValue))
-        .map(_ => quotas(quotaRoot))
+      gate.doOnSubscribe(_ => recorded.add(quotaRoot.getValue))
+        .`then`(Mono.fromCallable(() => quotas(quotaRoot)))
 
     private def quotas(quotaRoot: ModelQuotaRoot): ModelQuotas = new ModelQuotas(
       ModelQuota.builder[QuotaCountLimit, QuotaCountUsage]()
@@ -85,10 +92,15 @@ class QuotaLoaderWithPreloadedDefaultTest extends AnyWordSpec with Matchers {
       val paths: Seq[MailboxPath] = Seq(BOB, ALICE, ANDRE)
         .flatMap(owner => (1 to 20).map(i => MailboxPath.forUser(owner, s"shared$i")))
 
-      val usedByOwner: Map[Username, Set[Long]] = SFlux.fromIterable(paths)
+      quotaManager.hold()
+      val pendingQuotas: Future[Seq[(Username, Long)]] = SFlux.fromIterable(paths)
         .flatMap(path => loader.getQuotas(path).map(quotas => path.getUser -> usedMessages(quotas)), maxConcurrency = 60)
         .collectSeq()
-        .block(10.seconds)
+        .toFuture
+      // All the mailboxes were asked for at this point, while no read completed
+      quotaManager.release()
+
+      val usedByOwner: Map[Username, Set[Long]] = Await.result(pendingQuotas, 10.seconds)
         .groupMap(_._1)(_._2)
         .view.mapValues(_.toSet).toMap
 
