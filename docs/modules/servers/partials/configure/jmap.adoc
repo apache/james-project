@@ -192,6 +192,8 @@ This allows to prevent users from using some specific JMAP extensions.
 depth: for instance the number of people in the `sharedWith` property of a mailbox. The highest of `get.max.size`,
 `set.max.size` and `email.get.full.max.size` is used instead when it exceeds this value. The method call is rejected with
 `requestTooLarge`, as it is when more than 32 of the keys of an object share the same hash code.
+The objects and arrays of the arguments can not be nested over more than 64 levels either: the method call is then rejected
+with `invalidArguments`.
 
 | authentication.strategy.rfc8621.xUser.secret
 | Optional. List[String] with delimiter ",". Disabled by default. Secret-value used to validate the X-User-Secret header when using the XUserAuthenticationStrategy. Use of this configuration property is highly advised.
