@@ -28,7 +28,7 @@ import com.google.common.base.Preconditions
 import com.google.common.collect.ImmutableList
 import org.apache.commons.configuration2.Configuration
 import org.apache.james.jmap.core.CapabilityIdentifier.CapabilityIdentifier
-import org.apache.james.jmap.core.JmapRfc8621Configuration.{JMAP_EMAIL_GET_FULL_MAX_SIZE_DEFAULT, JMAP_MAX_OBJECT_IN_GET, JMAP_MAX_OBJECT_IN_SET, JMAP_UPLOAD_QUOTA_LIMIT_DEFAULT, MAX_ATTACHMENTS_PER_MAIL_DEFAULT, MAX_SIZE_ATTACHMENTS_PER_MAIL_DEFAULT, REQUEST_OBJECT_MAX_KEYS_DEFAULT, UPLOAD_LIMIT_DEFAULT}
+import org.apache.james.jmap.core.JmapRfc8621Configuration.{JMAP_EMAIL_GET_FULL_MAX_SIZE_DEFAULT, JMAP_MAX_OBJECT_IN_GET, JMAP_MAX_OBJECT_IN_SET, JMAP_UPLOAD_QUOTA_LIMIT_DEFAULT, MAX_ATTACHMENTS_PER_MAIL_DEFAULT, MAX_SIZE_ATTACHMENTS_PER_MAIL_DEFAULT, REQUEST_MAX_TOKENS_DEFAULT, REQUEST_OBJECT_MAX_KEYS_DEFAULT, UPLOAD_LIMIT_DEFAULT}
 import org.apache.james.jmap.pushsubscription.{PushClientConfiguration, VapidConfiguration}
 import org.apache.james.rrt.api.RecipientValidator
 import org.apache.james.util.{DurationParser, Size}
@@ -61,6 +61,7 @@ object JmapConfigProperties {
   val JMAP_GET_MAX_SIZE_PROPERTY: String = "get.max.size"
   val JMAP_SET_MAX_SIZE_PROPERTY: String = "set.max.size"
   val REQUEST_OBJECT_MAX_KEYS_PROPERTY: String = "request.object.max.keys"
+  val REQUEST_MAX_TOKENS_PROPERTY: String = "request.max.tokens"
   val SEND_VALIDATE_RCPT_PROPERTY: String = "send.validate.rcpt"
   val SEND_EXTRA_VALIDATIONS_PROPERTY: String = "send.extra.validations"
 }
@@ -77,13 +78,28 @@ object JmapRfc8621Configuration {
   val JMAP_MAX_OBJECT_IN_GET: MaxObjectsInGet = MaxObjectsInGet(UnsignedInt.liftOrThrow(500))
   val JMAP_MAX_OBJECT_IN_SET: MaxObjectsInSet = MaxObjectsInSet(UnsignedInt.liftOrThrow(500))
   val REQUEST_OBJECT_MAX_KEYS_DEFAULT: Int = 1024
+  val REQUEST_MAX_TOKENS_DEFAULT: Int = 250_000
 
   val LOCALHOST_CONFIGURATION: JmapRfc8621Configuration = JmapRfc8621Configuration(
     urlPrefixString = URL_PREFIX_DEFAULT,
     websocketPrefixString = WEBSOCKET_URL_PREFIX_DEFAULT,
     maxUploadSize = UPLOAD_LIMIT_DEFAULT)
 
+  // Follows the number of objects a call can get or set, 250000 being the value for their default limits
+  private def defaultRequestMaxTokens(maxObjectsInGet: MaxObjectsInGet, maxObjectsInSet: MaxObjectsInSet): Int = {
+    val tokensPerObject: Long = REQUEST_MAX_TOKENS_DEFAULT / JMAP_MAX_OBJECT_IN_SET.value.value
+    val maxObjects: Long = Math.max(maxObjectsInGet.value.value, maxObjectsInSet.value.value)
+    Math.min(Int.MaxValue.toLong, Math.max(REQUEST_MAX_TOKENS_DEFAULT.toLong, maxObjects * tokensPerObject)).toInt
+  }
+
   def from(configuration: Configuration): JmapRfc8621Configuration = {
+    val maxObjectsInGet: MaxObjectsInGet = Option(configuration.getLong(JMAP_GET_MAX_SIZE_PROPERTY, null))
+      .map(value => MaxObjectsInGet(UnsignedInt.liftOrThrow(value)))
+      .getOrElse(JMAP_MAX_OBJECT_IN_GET)
+    val maxObjectsInSet: MaxObjectsInSet = Option(configuration.getLong(JMAP_SET_MAX_SIZE_PROPERTY, null))
+      .map(value => MaxObjectsInSet(UnsignedInt.liftOrThrow(value)))
+      .getOrElse(JMAP_MAX_OBJECT_IN_SET)
+
     JmapRfc8621Configuration(
       urlPrefixString = Option(configuration.getString(URL_PREFIX_PROPERTY)).getOrElse(URL_PREFIX_DEFAULT),
       websocketPrefixString = Option(configuration.getString(WEBSOCKET_URL_PREFIX_PROPERTY)).getOrElse(WEBSOCKET_URL_PREFIX_DEFAULT),
@@ -111,13 +127,10 @@ object JmapRfc8621Configuration {
       jmapEmailGetFullMaxSize = Option(configuration.getLong(JMAP_EMAIL_GET_FULL_MAX_SIZE_PROPERTY, null))
         .map(value => JmapEmailGetFullMaxSize(UnsignedInt.liftOrThrow(value)))
         .getOrElse(JMAP_EMAIL_GET_FULL_MAX_SIZE_DEFAULT),
-      maxObjectsInGet = Option(configuration.getLong(JMAP_GET_MAX_SIZE_PROPERTY, null))
-        .map(value => MaxObjectsInGet(UnsignedInt.liftOrThrow(value)))
-        .getOrElse(JMAP_MAX_OBJECT_IN_GET),
-      maxObjectsInSet = Option(configuration.getLong(JMAP_SET_MAX_SIZE_PROPERTY, null))
-        .map(value => MaxObjectsInSet(UnsignedInt.liftOrThrow(value)))
-        .getOrElse(JMAP_MAX_OBJECT_IN_SET),
+      maxObjectsInGet = maxObjectsInGet,
+      maxObjectsInSet = maxObjectsInSet,
       requestObjectMaxKeys = positiveInt(configuration, REQUEST_OBJECT_MAX_KEYS_PROPERTY, REQUEST_OBJECT_MAX_KEYS_DEFAULT),
+      requestMaxTokens = positiveInt(configuration, REQUEST_MAX_TOKENS_PROPERTY, defaultRequestMaxTokens(maxObjectsInGet, maxObjectsInSet)),
       validateRecipientsOnSend = configuration.getBoolean(SEND_VALIDATE_RCPT_PROPERTY, false),
       recipientValidationPolicy = RecipientValidator.Policy.from(configuration.subset(SEND_VALIDATE_RCPT_PROPERTY)),
       extraEmailSubmissionValidations = Optional.ofNullable(configuration.getList(classOf[String], SEND_EXTRA_VALIDATIONS_PROPERTY, null))
@@ -170,7 +183,8 @@ case class JmapRfc8621Configuration(urlPrefixString: String,
                                     preventServerSideRequestForgery: Boolean = true,
                                     disabledCapabilities: Set[CapabilityIdentifier] = Set(),
                                     vapid: Option[VapidConfiguration] = None,
-                                    requestObjectMaxKeys: Int = REQUEST_OBJECT_MAX_KEYS_DEFAULT) {
+                                    requestObjectMaxKeys: Int = REQUEST_OBJECT_MAX_KEYS_DEFAULT,
+                                    requestMaxTokens: Int = REQUEST_MAX_TOKENS_DEFAULT) {
 
   // The most keys of an object of the arguments of a method call, at any depth: at least the number of objects a call can
   // get, set or import. Arrays can be longer.
