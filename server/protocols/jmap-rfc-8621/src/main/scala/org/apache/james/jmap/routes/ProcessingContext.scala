@@ -120,7 +120,16 @@ case class BackReference(name: MethodName, path: JsonPath, resultOf: MethodCallI
 
 case class InvalidResultReferenceException(message: String) extends IllegalArgumentException
 
+case class TooLargeArgumentsException(message: String) extends IllegalArgumentException
+
 object JsonSize {
+  /** Whether the keys of an object, at any depth, satisfy the predicate. */
+  def existsKeys(value: JsValue)(predicate: Iterable[String] => Boolean): Boolean = value match {
+    case JsObject(underlying) => predicate(underlying.keys) || underlying.values.exists(existsKeys(_)(predicate))
+    case JsArray(values) => values.exists(existsKeys(_)(predicate))
+    case _ => false
+  }
+
   /** An estimate of the serialized size of the value, computed up to the given limit. */
   def upTo(value: JsValue, limit: Long): Long = {
     var size = 0L

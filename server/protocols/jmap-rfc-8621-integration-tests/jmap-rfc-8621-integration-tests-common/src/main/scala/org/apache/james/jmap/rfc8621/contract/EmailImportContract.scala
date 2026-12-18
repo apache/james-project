@@ -30,6 +30,7 @@ import net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson
 import org.apache.http.HttpStatus.{SC_CREATED, SC_OK}
 import org.apache.james.GuiceJamesServer
 import org.apache.james.core.quota.QuotaCountLimit
+import org.apache.james.jmap.core.JmapRfc8621Configuration
 import org.apache.james.jmap.core.ResponseObject.SESSION_STATE
 import org.apache.james.jmap.core.UTCDate
 import org.apache.james.jmap.http.UserCredential
@@ -41,6 +42,7 @@ import org.apache.james.mime4j.dom.Message
 import org.apache.james.modules.{ACLProbeImpl, MailboxProbeImpl, QuotaProbesImpl}
 import org.apache.james.utils.DataProbeImpl
 import org.assertj.core.api.SoftAssertions
+import org.hamcrest.Matchers.{equalTo, hasItem, notNullValue}
 import org.junit.jupiter.api.{BeforeEach, Test}
 import play.api.libs.json.{JsString, Json}
 
@@ -139,6 +141,49 @@ trait EmailImportContract {
          |    },
          |    "c1"]]
          |}""".stripMargin)
+  }
+
+  @Test
+  def tooManyKeywordsShouldOnlyFailTheEmailHoldingThem(server: GuiceJamesServer): Unit = {
+    val mailboxId: MailboxId = server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+    val blobId: String = `given`
+      .basePath("")
+      .body(ClassLoader.getSystemResourceAsStream("eml/alternative.eml"))
+    .when
+      .post(s"/upload/$bobAccountId")
+    .`then`
+      .statusCode(SC_CREATED)
+      .extract
+      .path("blobId")
+    val keywords: String = (1 to JmapRfc8621Configuration.REQUEST_OBJECT_MAX_KEYS_DEFAULT).map(i => s""""keyword$i": true""").mkString("{", ",", "}")
+    val mailboxIds: String = s"""{"${mailboxId.serialize()}": true}"""
+
+    `given`
+      .body(s"""{
+              |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+              |  "methodCalls": [
+              |    ["Email/import", {
+              |      "accountId": "$bobAccountId",
+              |      "emails": {
+              |        "valid": { "blobId": "$blobId", "mailboxIds": $mailboxIds },
+              |        "invalid": { "blobId": "$blobId", "mailboxIds": $mailboxIds, "keywords": $keywords }
+              |      }
+              |    }, "c1"],
+              |    ["Email/set", {
+              |      "accountId": "$bobAccountId",
+              |      "create": { "invalid": { "mailboxIds": $mailboxIds, "keywords": $keywords } },
+              |      "update": { "#valid": { "keywords": $keywords } }
+              |    }, "c2"]
+              |  ]
+              |}""".stripMargin)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .body("methodResponses[0][1].created.valid.id", notNullValue())
+      .body("methodResponses[0][1].notCreated.invalid.type", equalTo("tooManyKeywords"))
+      .body("methodResponses[1][1].notCreated.invalid.type", equalTo("tooManyKeywords"))
+      .body("methodResponses[1][1].notUpdated*.value.type", hasItem("tooManyKeywords"))
   }
 
   @Test

@@ -89,16 +89,27 @@ class JMAPApi (methods: Set[Method], defaultCapabilities: Set[CapabilityIdentifi
         .concatMap(e => e)
         .collectSeq())
 
-  private def process(capabilities: Set[CapabilityIdentifier], mailboxSession: MailboxSession, invocation: InvocationWithContext) : SFlux[InvocationWithContext] =
+  private def process(capabilities: Set[CapabilityIdentifier], mailboxSession: MailboxSession, invocation: InvocationWithContext) : SFlux[InvocationWithContext] = {
+    val resolution: Either[IllegalArgumentException, Invocation] = validateKeys(invocation.invocation)
+      .flatMap(invocation.processingContext.resolveBackReferences)
+      // Result references bring objects of the former responses
+      .flatMap(validateKeys)
+
     SFlux.fromPublisher(
-      invocation.processingContext.resolveBackReferences(invocation.invocation) match {
-        case Left(e) => SFlux.just[InvocationWithContext](InvocationWithContext(Invocation.error(
+      resolution match {
+        case Left(e: TooLargeArgumentsException) => SFlux.just[InvocationWithContext](InvocationWithContext(Invocation.error(
+          errorCode = ErrorCode.RequestTooLarge,
+          description = e.message,
+          methodCallId = invocation.invocation.methodCallId), invocation.processingContext))
+        case Left(e: InvalidResultReferenceException) => SFlux.just[InvocationWithContext](InvocationWithContext(Invocation.error(
           errorCode = ErrorCode.InvalidResultReference,
           description = s"Failed resolving back-reference: ${e.message}",
           methodCallId = invocation.invocation.methodCallId), invocation.processingContext))
+        case Left(e) => SFlux.error(e)
         case Right(resolvedInvocation) => processMethodWithMatchName(capabilities, InvocationWithContext(resolvedInvocation, invocation.processingContext), mailboxSession)
           .map(_.recordInvocation)
       })
+  }
 
   private def processMethodWithMatchName(capabilities: Set[CapabilityIdentifier], invocation: InvocationWithContext, mailboxSession: MailboxSession): SFlux[InvocationWithContext] =
     methodsByName.get(invocation.invocation.methodName)
@@ -109,6 +120,15 @@ class JMAPApi (methods: Set[Method], defaultCapabilities: Set[CapabilityIdentifi
               _ => SFlux.fromPublisher(method.process(capabilities, invocation, mailboxSession)))))
       .getOrElse(SFlux.just(InvocationWithContext(Invocation.error(ErrorCode.UnknownMethod, invocation.invocation.methodCallId), invocation.processingContext)))
       .onErrorResume(throwable => SMono.just(InvocationWithContext(Invocation.error(ErrorCode.ServerFail, throwable.getMessage, invocation.invocation.methodCallId), invocation.processingContext)))
+
+  private def validateKeys(invocation: Invocation): Either[TooLargeArgumentsException, Invocation] =
+    if (JsonSize.existsKeys(invocation.arguments.value)(_.size > configuration.maxKeysInObject)) {
+      // The error on the number of objects of a /set call is more precise
+      Left(TooLargeArgumentsException(validateSetObjectCount(invocation).left.getOrElse(
+        s"An object of the arguments has more than ${configuration.maxKeysInObject} keys")))
+    } else {
+      Right(invocation)
+    }
 
   // Counted before the arguments are read, so that the entries of an oversized /set or /copy call are not validated one by one
   private def validateSetObjectCount(invocation: Invocation): Either[String, Unit] = {

@@ -27,7 +27,7 @@ import com.google.common.base.Preconditions
 import com.google.common.collect.ImmutableList
 import org.apache.commons.configuration2.Configuration
 import org.apache.james.jmap.core.CapabilityIdentifier.CapabilityIdentifier
-import org.apache.james.jmap.core.JmapRfc8621Configuration.{JMAP_EMAIL_GET_FULL_MAX_SIZE_DEFAULT, JMAP_MAX_OBJECT_IN_GET, JMAP_MAX_OBJECT_IN_SET, JMAP_UPLOAD_QUOTA_LIMIT_DEFAULT, MAX_ATTACHMENTS_PER_MAIL_DEFAULT, MAX_SIZE_ATTACHMENTS_PER_MAIL_DEFAULT, UPLOAD_LIMIT_DEFAULT}
+import org.apache.james.jmap.core.JmapRfc8621Configuration.{JMAP_EMAIL_GET_FULL_MAX_SIZE_DEFAULT, JMAP_MAX_OBJECT_IN_GET, JMAP_MAX_OBJECT_IN_SET, JMAP_UPLOAD_QUOTA_LIMIT_DEFAULT, MAX_ATTACHMENTS_PER_MAIL_DEFAULT, MAX_SIZE_ATTACHMENTS_PER_MAIL_DEFAULT, REQUEST_OBJECT_MAX_KEYS_DEFAULT, UPLOAD_LIMIT_DEFAULT}
 import org.apache.james.jmap.pushsubscription.PushClientConfiguration
 import org.apache.james.util.{DurationParser, Size}
 
@@ -54,6 +54,7 @@ object JmapConfigProperties {
   val JMAP_EMAIL_GET_FULL_MAX_SIZE_PROPERTY: String = "email.get.full.max.size"
   val JMAP_GET_MAX_SIZE_PROPERTY: String = "get.max.size"
   val JMAP_SET_MAX_SIZE_PROPERTY: String = "set.max.size"
+  val REQUEST_OBJECT_MAX_KEYS_PROPERTY: String = "request.object.max.keys"
 }
 
 object JmapRfc8621Configuration {
@@ -67,6 +68,7 @@ object JmapRfc8621Configuration {
   val JMAP_EMAIL_GET_FULL_MAX_SIZE_DEFAULT: JmapEmailGetFullMaxSize = JmapEmailGetFullMaxSize(UnsignedInt.liftOrThrow(5))
   val JMAP_MAX_OBJECT_IN_GET: MaxObjectsInGet = MaxObjectsInGet(UnsignedInt.liftOrThrow(500))
   val JMAP_MAX_OBJECT_IN_SET: MaxObjectsInSet = MaxObjectsInSet(UnsignedInt.liftOrThrow(500))
+  val REQUEST_OBJECT_MAX_KEYS_DEFAULT: Int = 1024
 
   val LOCALHOST_CONFIGURATION: JmapRfc8621Configuration = JmapRfc8621Configuration(
     urlPrefixString = URL_PREFIX_DEFAULT,
@@ -93,13 +95,7 @@ object JmapRfc8621Configuration {
         .map(Size.parse)
         .map(MaxSizeAttachmentsPerEmail.of(_).get)
         .getOrElse(MAX_SIZE_ATTACHMENTS_PER_MAIL_DEFAULT),
-      maxAttachmentsPerEmail = Option(configuration.getInteger(MAX_ATTACHMENTS_PER_MAIL_PROPERTY, null))
-        .map(Integer2int)
-        .map(value => {
-          Preconditions.checkArgument(value > 0, s"`$MAX_ATTACHMENTS_PER_MAIL_PROPERTY` must be positive".asInstanceOf[Object])
-          value
-        })
-        .getOrElse(MAX_ATTACHMENTS_PER_MAIL_DEFAULT),
+      maxAttachmentsPerEmail = positiveInt(configuration, MAX_ATTACHMENTS_PER_MAIL_PROPERTY, MAX_ATTACHMENTS_PER_MAIL_DEFAULT),
       jmapUploadQuotaLimit = Option(configuration.getString(JMAP_UPLOAD_QUOTA_LIMIT_PROPERTY, null))
         .map(Size.parse)
         .map(JmapUploadQuotaLimit.of(_).get)
@@ -113,6 +109,7 @@ object JmapRfc8621Configuration {
       maxObjectsInSet = Option(configuration.getLong(JMAP_SET_MAX_SIZE_PROPERTY, null))
         .map(value => MaxObjectsInSet(UnsignedInt.liftOrThrow(value)))
         .getOrElse(JMAP_MAX_OBJECT_IN_SET),
+      requestObjectMaxKeys = positiveInt(configuration, REQUEST_OBJECT_MAX_KEYS_PROPERTY, REQUEST_OBJECT_MAX_KEYS_DEFAULT),
       maxTimeoutSeconds = Optional.ofNullable(configuration.getInteger(WEB_PUSH_MAX_TIMEOUT_SECONDS_PROPERTY, null)).map(Integer2int).toScala,
       maxConnections = Optional.ofNullable(configuration.getInteger(WEB_PUSH_MAX_CONNECTIONS_PROPERTY, null)).map(Integer2int).toScala,
       preventServerSideRequestForgery = Optional.ofNullable(configuration.getBoolean(WEB_PUSH_PREVENT_SERVER_SIDE_REQUEST_FORGERY, null)).orElse(true),
@@ -123,6 +120,15 @@ object JmapRfc8621Configuration {
         .flatMap(s => CapabilityIdentifier.parse(s).toOption)
         .toSet)
   }
+
+  private def positiveInt(configuration: Configuration, property: String, defaultValue: Int): Int =
+    Option(configuration.getInteger(property, null))
+      .map(Integer2int)
+      .map(value => {
+        Preconditions.checkArgument(value > 0, s"`$property` must be positive".asInstanceOf[Object])
+        value
+      })
+      .getOrElse(defaultValue)
 }
 
 case class JmapRfc8621Configuration(urlPrefixString: String,
@@ -141,7 +147,15 @@ case class JmapRfc8621Configuration(urlPrefixString: String,
                                     maxConnections: Option[Int] = None,
                                     authenticationStrategies: Option[java.util.List[String]] = None,
                                     preventServerSideRequestForgery: Boolean = true,
-                                    disabledCapabilities: Set[CapabilityIdentifier] = Set()) {
+                                    disabledCapabilities: Set[CapabilityIdentifier] = Set(),
+                                    requestObjectMaxKeys: Int = REQUEST_OBJECT_MAX_KEYS_DEFAULT) {
+
+  // The most keys of an object of the arguments of a method call, at any depth: at least the number of objects a call can
+  // get, set or import. Arrays can be longer.
+  val maxKeysInObject: Long = Seq(requestObjectMaxKeys.toLong,
+    maxObjectsInGet.value.value,
+    maxObjectsInSet.value.value,
+    jmapEmailGetFullMaxSize.asLong()).max
 
   val webPushConfiguration: PushClientConfiguration = PushClientConfiguration(
     maxTimeoutSeconds = maxTimeoutSeconds,
