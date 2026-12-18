@@ -25,6 +25,7 @@ import java.util.Base64
 import java.util.concurrent.{ConcurrentLinkedQueue, TimeUnit}
 
 import com.google.common.collect.{ImmutableSet, Sets}
+import net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson
 import org.apache.james.core.{Domain, Username}
 import org.apache.james.dnsservice.api.DNSService
 import org.apache.james.domainlist.lib.DomainListConfiguration
@@ -62,7 +63,7 @@ class WebSocketRoutesDisconnectTest {
     usersRepository.addUser(user, "password")
     val mailboxManager = MemoryMailboxManagerProvider.provideMailboxManager(ImmutableSet.of[PreDeletionHook]())
     val authenticator = Authenticator.of(new RecordingMetricFactory, new BasicAuthenticationStrategy(usersRepository, mailboxManager))
-    val configuration = JmapRfc8621Configuration("http://127.0.0.1", "ws://127.0.0.1")
+    val configuration = JmapRfc8621Configuration("http://127.0.0.1", "ws://127.0.0.1", requestMaxTokens = 10)
     val typeStateFactory = TypeStateFactory(Sets.newHashSet[TypeName]())
 
     webSocketRoutes = new WebSocketRoutes(authenticator, configuration, new UserProvisioning(usersRepository, new RecordingMetricFactory),
@@ -76,6 +77,30 @@ class WebSocketRoutesDisconnectTest {
 
   @AfterEach
   def tearDown(): Unit = server.stop()
+
+  @Test
+  def messageWithTooManyJsonTokensShouldBeRejected(): Unit = {
+    val credentials = Base64.getEncoder.encodeToString("user1:password".getBytes(StandardCharsets.UTF_8))
+    val response = HttpClient.create()
+      .headers(headers => headers.add("Authorization", s"Basic $credentials"))
+      .websocket(WebsocketClientSpec.builder().protocols("jmap").build())
+      .uri(s"ws://127.0.0.1:${server.getPort.getValue}/jmap/ws")
+      .handle((in, out) => {
+        out.sendString(Flux.just("[1, 2, 3, 4, 5, 6, 7, 8, 9]").concatWith(Flux.never())).`then`().subscribe()
+        in.receive().asString()
+      })
+      .blockFirst(Duration.ofSeconds(10))
+
+    assertThatJson(response).isEqualTo(
+      """{
+        |  "@type": "RequestError",
+        |  "requestId": null,
+        |  "type": "urn:ietf:params:jmap:error:limit",
+        |  "status": 400,
+        |  "limit": "maxTokensInRequest",
+        |  "detail": "The JSON of the request holds more than 10 tokens"
+        |}""".stripMargin)
+  }
 
   @Test
   def disconnectShouldCloseTheWebSocket(): Unit = {

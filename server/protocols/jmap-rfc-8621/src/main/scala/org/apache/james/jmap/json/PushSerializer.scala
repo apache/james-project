@@ -126,6 +126,6 @@ case class PushSerializer @Inject()(typeStateFactory: TypeStateFactory) {
 
   def serializeSSE(outboundMessage: OutboundMessage): JsValue = sseOutboundWrites.writes(outboundMessage)
 
-  def deserializeWebSocketInboundMessage(input: String): JsResult[WebSocketInboundMessage] = Try(Json.parse(input).validate[WebSocketInboundMessage])
+  def deserializeWebSocketInboundMessage(input: JsValue): JsResult[WebSocketInboundMessage] = Try(input.validate[WebSocketInboundMessage])
     .fold(e => JsError(e.getMessage), result => result)
 }

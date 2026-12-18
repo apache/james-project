@@ -33,11 +33,11 @@ import jakarta.inject.{Inject, Named}
 import org.apache.james.jmap.HttpConstants.JSON_CONTENT_TYPE
 import org.apache.james.jmap.JMAPUrls.JMAP
 import org.apache.james.jmap.core.CapabilityIdentifier.CapabilityIdentifier
-import org.apache.james.jmap.core.{MaxSizeRequest, ProblemDetails, RequestObject}
+import org.apache.james.jmap.core.{JmapRfc8621Configuration, MaxSizeRequest, ProblemDetails, RequestObject}
 import org.apache.james.jmap.exceptions.UnauthorizedException
 import org.apache.james.jmap.http.rfc8621.InjectionKeys
 import org.apache.james.jmap.http.{Authenticator, UserProvisioning}
-import org.apache.james.jmap.json.ResponseSerializer
+import org.apache.james.jmap.json.{RequestParser, ResponseSerializer}
 import org.apache.james.jmap.routes.JMAPApiRoutes.ORIGINAL_IP_HEADER
 import org.apache.james.jmap.{Endpoint, JMAPRoute, JMAPRoutes}
 import org.apache.james.mailbox.MailboxSession
@@ -75,7 +75,9 @@ case class RequestSizeExceeded(size: Long, exact: Boolean) extends RuntimeExcept
 
 class JMAPApiRoutes @Inject() (@Named(InjectionKeys.RFC_8621) val authenticator: Authenticator,
                      userProvisioner: UserProvisioning,
-                     jmapApi: JMAPApi) extends JMAPRoutes {
+                     jmapApi: JMAPApi,
+                     configuration: JmapRfc8621Configuration) extends JMAPRoutes {
+  private val requestParser: RequestParser = new RequestParser(configuration.requestMaxTokens)
 
   override def routes(): stream.Stream[JMAPRoute] = Stream.of(
     JMAPRoute.builder
@@ -139,7 +141,7 @@ class JMAPApiRoutes @Inject() (@Named(InjectionKeys.RFC_8621) val authenticator:
   }
 
   private def parseRequestObject(input: Array[Byte]): Either[IllegalArgumentException, RequestObject] =
-    ResponseSerializer.deserializeRequestObject(input) match {
+    ResponseSerializer.deserializeRequestObject(requestParser.parse(input)) match {
       case JsSuccess(requestObject, _) => Right(requestObject)
       case JsError(errors) => Left(ResponseSerializer.asException(errors))
     }
@@ -176,3 +178,4 @@ class JMAPApiRoutes @Inject() (@Named(InjectionKeys.RFC_8621) val authenticator:
 
 case class UnsupportedCapabilitiesException(capabilities: Set[CapabilityIdentifier]) extends RuntimeException
 case class TooManyCallsInRequest(requestObject: RequestObject) extends RuntimeException
+case class TooManyTokensInRequest(maxTokens: Int) extends RuntimeException

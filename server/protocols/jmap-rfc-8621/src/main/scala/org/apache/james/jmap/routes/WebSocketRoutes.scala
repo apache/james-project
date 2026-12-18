@@ -40,13 +40,13 @@ import org.apache.james.jmap.core._
 import org.apache.james.jmap.exceptions.UnauthorizedException
 import org.apache.james.jmap.http.rfc8621.InjectionKeys
 import org.apache.james.jmap.http.{Authenticator, UserProvisioning}
-import org.apache.james.jmap.json.{PushSerializer, ResponseSerializer}
+import org.apache.james.jmap.json.{PushSerializer, RequestParser, ResponseSerializer}
 import org.apache.james.jmap.{Endpoint, JMAPRoute, JMAPRoutes, InjectionKeys => JMAPInjectionKeys}
 import org.apache.james.mailbox.MailboxSession
 import org.apache.james.metrics.api.{Metric, MetricFactory}
 import org.apache.james.user.api.DelegationStore
 import org.slf4j.{Logger, LoggerFactory}
-import play.api.libs.json.Json
+import play.api.libs.json.{JsError, JsResult, Json}
 import reactor.core.publisher.{Mono, Sinks}
 import reactor.core.scala.publisher.{SFlux, SMono}
 import reactor.core.scheduler.Schedulers
@@ -55,6 +55,7 @@ import reactor.netty.http.websocket.{WebsocketInbound, WebsocketOutbound}
 
 import scala.concurrent.duration.Duration
 import scala.jdk.CollectionConverters._
+import scala.util.{Failure, Success, Try}
 
 object WebSocketRoutes {
   val LOGGER: Logger = LoggerFactory.getLogger(classOf[WebSocketRoutes])
@@ -95,6 +96,7 @@ class WebSocketRoutes @Inject() (@Named(InjectionKeys.RFC_8621) val authenticato
                                  typeStateFactory: TypeStateFactory,
                                  delegationStore: DelegationStore,
                                  metricFactory: MetricFactory) extends JMAPRoutes with Disconnector with ConnectionDescriptionSupplier {
+  private val requestParser: RequestParser = new RequestParser(configuration.requestMaxTokens)
   private val openingConnectionsMetric: Metric = metricFactory.generate("jmap_websocket_opening_connections_count")
   private val requestCountMetric: Metric = metricFactory.generate("jmap_websocket_requests_count")
   private val connectedUsers: java.util.concurrent.ConcurrentHashMap[ClientContext, ClientContext] = new java.util.concurrent.ConcurrentHashMap[ClientContext, ClientContext]
@@ -160,7 +162,14 @@ class WebSocketRoutes @Inject() (@Named(InjectionKeys.RFC_8621) val authenticato
       .map(_ => new PingWebSocketFrame())
 
   private def handleClientMessages(clientContext: ClientContext)(message: String): SMono[OutboundMessage] =
-    pushSerializer.deserializeWebSocketInboundMessage(message)
+    Try(requestParser.parse(message)) match {
+      case Success(json) => handleClientMessage(clientContext)(pushSerializer.deserializeWebSocketInboundMessage(json))
+      case Failure(e: TooManyTokensInRequest) => SMono.just(asError(None)(e))
+      case Failure(e) => handleClientMessage(clientContext)(JsError(e.getMessage))
+    }
+
+  private def handleClientMessage(clientContext: ClientContext)(message: JsResult[WebSocketInboundMessage]): SMono[OutboundMessage] =
+    message
       .fold(invalid => {
         val error = asError(None)(ResponseSerializer.asUnserializedException(invalid))
         SMono.just(error)
