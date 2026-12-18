@@ -42,9 +42,18 @@ class EmailSetSerializer @Inject()(messageIdFactory: MessageId.Factory, mailboxI
         case (property, value) => EntryValidation.from(property, value)
       }.toSeq)
 
+    private def tooManyCollisions(entries: Seq[EntryValidation]): Option[JsError] =
+      Option.when(HashCollisions.areTooMany(entries.view.collect {
+        case KeywordAddition(keyword) => keyword
+        case KeywordRemoval(keyword) => keyword
+        case MailboxAddition(id) => id
+        case MailboxRemoval(id) => id
+      }))(JsError(HashCollisions.ERROR_MESSAGE))
+
     private def asEmailSetUpdate(entries: Seq[EntryValidation]): JsResult[EmailSetUpdate] =
       entries.flatMap(_.asJsError)
         .headOption
+        .orElse(tooManyCollisions(entries))
         .getOrElse({
           val mailboxReset: Option[MailboxIds] = entries.flatMap {
             case update: MailboxReset => Some(update)

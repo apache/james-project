@@ -93,9 +93,8 @@ class MailboxSerializer @Inject()(mailboxIdFactory: MailboxId.Factory) {
     mapWrites[EntryKey, Seq[Right]](_.toString(), rightSeqWrites)
   private implicit val rightsWrites: Writes[Rights] = valueWrites[Rights]
 
-  private implicit val mapRightsReads: Reads[Map[EntryKey, Seq[Right]]] = _.validate[Map[String, Seq[Right]]]
-    .map(rawMap =>
-      rawMap.map(entry => (EntryKey.deserialize(entry._1), entry._2)))
+  private implicit val mapRightsReads: Reads[Map[EntryKey, Seq[Right]]] = accumulatingMapReads[EntryKey, Seq[Right]](key =>
+    Try(EntryKey.deserialize(key)).fold(e => JsError(e.getMessage), JsSuccess(_)))
   private implicit val rightsReads: Reads[Rights] = json => mapRightsReads.reads(json).map(rawMap => Rights(rawMap))
 
   private implicit val domainWrites: Writes[Domain] = domain => JsString(domain.asString)

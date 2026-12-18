@@ -19,6 +19,7 @@
 
 package org.apache.james.jmap.routes
 
+import java.util
 import java.util.concurrent.atomic.AtomicLong
 
 import eu.timepit.refined.numeric.NonNegative
@@ -26,7 +27,7 @@ import eu.timepit.refined.refineV
 import eu.timepit.refined.types.numeric.NonNegInt
 import org.apache.james.jmap.core.Invocation.{Arguments, MethodCallId, MethodName}
 import org.apache.james.jmap.core.{ClientId, CreatedIds, Id, IdOrCreationReference, Invocation, ServerId}
-import org.apache.james.jmap.json.BackReferenceDeserializer
+import org.apache.james.jmap.json.{BackReferenceDeserializer, HashCollisions}
 import play.api.libs.json.{IdxPathNode, JsArray, JsError, JsObject, JsPath, JsResult, JsString, JsSuccess, JsValue, JsonValidationError, KeyPathNode, PathNode, Reads}
 
 import scala.collection.IndexedSeq
@@ -337,7 +338,8 @@ case class ProcessingContext(private val creationIds: ImmutableMap[ClientId, Ser
 
     val transformedEntries = resolutions.flatMap(_.toOption).toSeq
     // Two entries resolving to the same key would silently drop one of them.
-    val ambiguousKey = transformedEntries.groupBy(_._1).collectFirst { case (key, entries) if entries.size > 1 => key }
+    val knownKeys = new util.HashSet[String]()
+    val ambiguousKey = transformedEntries.map(_._1).find(key => !knownKeys.add(key))
 
     firstError
       .orElse(ambiguousKey.map(key => JsError(path, JsonValidationError(AmbiguousArgumentException.ERROR_KEY, key))))
@@ -388,10 +390,12 @@ case class ProcessingContext(private val creationIds: ImmutableMap[ClientId, Ser
   private def resolve(backReference: BackReference): JsResult[JsValue] = retrieveInvocation(backReference.resultOf)
     .map(backReference.resolve)
     .getOrElse(JsError("Back reference could not be resolved"))
-    .flatMap(resolved => if (resultReferenceBudget.consume(resolved)) {
-      JsSuccess(resolved)
-    } else {
+    .flatMap(resolved => if (!resultReferenceBudget.consume(resolved)) {
       JsError(s"The result references of this request resolve to more than ${ProcessingContext.MAX_RESOLVED_RESULT_REFERENCES_SIZE} bytes")
+    } else if (HashCollisions.areTooMany(resolved)) {
+      JsError(HashCollisions.ERROR_MESSAGE)
+    } else {
+      JsSuccess(resolved)
     })
 
   private def resolveCreationId(creationId: String): Either[IllegalArgumentException, ServerId] =

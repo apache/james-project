@@ -31,6 +31,7 @@ import org.apache.james.jmap.mail.HasMoreChanges
 import play.api.libs.json._
 
 import scala.annotation.nowarn
+import scala.collection.mutable
 import scala.compiletime.{error, summonInline}
 import scala.deriving.Mirror
 import scala.util.{Failure, Success, Try}
@@ -55,7 +56,9 @@ package object json {
    */
   def accumulatingMapReads[K, V](keyReads: String => JsResult[K])(implicit valueReads: Reads[V]): Reads[Map[K, V]] = {
     case JsObject(entries) =>
-      val values = Map.newBuilder[K, V]
+      // Small maps can not hold too many collisions: they are built straight away
+      val values: mutable.Builder[(K, V), Iterable[(K, V)]] =
+        if (entries.size <= HashCollisions.MAX_COLLISIONS) Map.newBuilder[K, V] else Vector.newBuilder[(K, V)]
       val errors = List.newBuilder[(JsPath, scala.collection.Seq[JsonValidationError])]
       var hasErrors = false
       entries.foreach { case (key, value) =>
@@ -66,9 +69,21 @@ package object json {
             errors ++= entryErrors.map { case (path, pathErrors) => (JsPath \ key) ++ path -> pathErrors }
         }
       }
-      if (hasErrors) JsError(errors.result()) else JsSuccess(values.result())
+      if (hasErrors) {
+        JsError(errors.result())
+      } else {
+        toMap(values.result())
+      }
     case _ => JsError("error.expected.jsobject")
   }
+
+  /** The map of the given entries, an error being returned when too many keys share a hash code, see [[HashCollisions]] */
+  private def toMap[K, V](entries: Iterable[(K, V)]): JsResult[Map[K, V]] =
+    if (HashCollisions.areTooMany(entries.view.map(_._1))) {
+      JsError(HashCollisions.ERROR_MESSAGE)
+    } else {
+      JsSuccess(entries.toMap)
+    }
 
   /**
    * Like the default [[Reads]] of collections, reporting the same errors, without copying the errors accumulated so far

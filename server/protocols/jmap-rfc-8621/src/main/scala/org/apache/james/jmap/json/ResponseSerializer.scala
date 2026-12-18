@@ -187,11 +187,16 @@ object ResponseSerializer {
   def asUnserializedException(errors: scala.collection.Seq[(JsPath, scala.collection.Seq[JsonValidationError])]): IllegalArgumentException =
     new IllegalArgumentException(errors.take(MAX_REPORTED_ERRORS).toString().take(MAX_ERROR_MESSAGE_LENGTH))
 
-  def deserializeRequestObject(input: String): JsResult[RequestObject] = Json.parse(input).validate[RequestObject]
+  def deserializeRequestObject(input: String): JsResult[RequestObject] = deserializeRequestObject(Json.parse(input))
 
-  def deserializeRequestObject(input: Array[Byte]): JsResult[RequestObject] = Json.parse(input).validate[RequestObject]
+  def deserializeRequestObject(input: Array[Byte]): JsResult[RequestObject] = deserializeRequestObject(Json.parse(input))
 
-  def deserializeRequestObject(js: JsValue): JsResult[RequestObject] = js.validate[RequestObject]
+  def deserializeRequestObject(js: JsValue): JsResult[RequestObject] =
+    if (HashCollisions.areTooMany(js)) {
+      JsError(HashCollisions.ERROR_MESSAGE)
+    } else {
+      js.validate[RequestObject]
+    }
 
   def deserializeResponseObject(input: String): JsResult[ResponseObject] = Json.parse(input).validate[ResponseObject]
 }
