@@ -43,7 +43,6 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelPipeline;
 import io.netty.channel.DefaultFileRegion;
 import io.netty.channel.EventLoop;
-import io.netty.handler.codec.compression.ZlibEncoder;
 import io.netty.handler.ssl.SslHandler;
 import io.netty.handler.stream.ChunkedNioFile;
 import io.netty.handler.stream.ChunkedStream;
@@ -156,7 +155,7 @@ public class ChannelImapResponseWriter implements ImapResponseWriter {
             //
             // See JAMES-1305 and JAMES-1306
             ChannelPipeline cp = channel.pipeline();
-            if (zeroCopy && cp.get(SslHandler.class) == null && cp.get(ZlibEncoder.class) == null) {
+            if (zeroCopy && cp.get(SslHandler.class) == null && cp.get(DeflateEncoder.class) == null) {
                 return new DefaultFileRegion(fc, fc.position(), literal.size());
             }
             return new ChunkedNioFile(fc, 8192);

@@ -217,13 +217,21 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
      * in between (a continuation line of AUTHENTICATE answers with the same composer).
      */
     private static void flushOnEventLoop(ChannelHandlerContext ctx, ImapResponseComposerImpl response) throws IOException {
+        flushOnEventLoop(ctx, response, false);
+    }
+
+    /**
+     * @param endOfResponse the tagged response is part of what is flushed: the compressor of the connection is given
+     *                      back in the same event loop task, before the next request can start
+     */
+    private static void flushOnEventLoop(ChannelHandlerContext ctx, ImapResponseComposerImpl response, boolean endOfResponse) throws IOException {
         try {
             if (ctx.channel().eventLoop().inEventLoop()) {
-                response.flush();
+                flush(ctx, response, endOfResponse);
                 return;
             }
             ctx.channel().eventLoop().submit(() -> {
-                response.flush();
+                flush(ctx, response, endOfResponse);
                 return null;
             }).syncUninterruptibly();
         } catch (Exception e) {
@@ -231,6 +239,14 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
             LOGGER.error("Failed to write IMAP responses, closing the connection", e);
             ctx.channel().close();
             throw e;
+        }
+    }
+
+    private static void flush(ChannelHandlerContext ctx, ImapResponseComposerImpl response, boolean endOfResponse) throws IOException {
+        response.flush();
+        if (endOfResponse) {
+            // Before the next request starts: its responses must not reference this one
+            DeflateEncoder.endResponse(ctx.channel());
         }
     }
 
@@ -597,6 +613,8 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
         clearRefusedStartTls(ctx, session, message);
 
         beforeIDLEUponProcessing(ctx);
+        // Compress the responses of this command against each other, until its tagged response is written
+        DeflateEncoder.startResponse(ctx.channel());
         ResponseEncoder responseEncoder = new ResponseEncoder(encoder, response);
         Disposable disposable = reactiveThrottler.throttle(processor.processReactive(message, responseEncoder, session)
                 .doOnEach(Throwing.consumer(signal -> {
@@ -632,7 +650,7 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
                     // Write the responses before releasing the slot: a request read once it is released runs right
                     // away on the event loop, its responses would otherwise overtake these ones (RFC 9051 section 5.5).
                     // Outside of the lock: the event loop may wait for it in channelRead
-                    flushOnEventLoop(ctx, response);
+                    flushOnEventLoop(ctx, response, signal.isOnComplete() || signal.isOnError());
                     Object waitingMessage;
                     synchronized (linearalizer) {
                         // Before releasing the slot: the in-flight handle of the next request must not be removed
@@ -663,6 +681,9 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
                 runnable -> ctx.channel().eventLoop().execute(runnable))
             // Manage throttling errors
             .doOnError(e -> endRefusedCompress(ctx, session, message))
+            .doOnError(e -> DeflateEncoder.endResponse(ctx.channel()))
+            // A cancelled request writes no tagged response: give the compressor back
+            .doOnCancel(() -> DeflateEncoder.endResponse(ctx.channel()))
             .doOnError(ctx::fireExceptionCaught)
             .doFinally(Throwing.consumer(any -> {
                 endRefusedCompress(ctx, session, message);
