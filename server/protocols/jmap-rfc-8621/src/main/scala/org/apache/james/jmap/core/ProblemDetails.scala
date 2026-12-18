@@ -61,7 +61,7 @@ object ProblemDetails {
       unknownCapabilityProblem(s"The request used unsupported capabilities: ${exception.capabilities}")
     case exception: StreamConstraintsExceptionWithInput =>
       MDCStructuredLogger.forLogger(LOGGER)
-        .field("input", new String(exception.input).substring(0, 4096))
+        .field("input", new String(exception.input).take(4096))
         .log(logger => logger.warn("Stream constraint had been violated", exception.cause))
       notRequestProblem(
         s"The request violated stream constraints: ${exception.getMessage}")
