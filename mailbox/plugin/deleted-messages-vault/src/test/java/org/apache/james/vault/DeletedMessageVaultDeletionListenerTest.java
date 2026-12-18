@@ -115,14 +115,24 @@ class DeletedMessageVaultDeletionListenerTest {
     }
 
     @Test
-    void unreferencedMessageShouldDeleteTheBlobsWhenTheMessageIsStillAccessible() {
+    void unreferencedMessageShouldBeCopiedBeforeDeletingItsBlobsWhenAConcurrentCopyReferencesIt() {
         when(messageIdManager.accessibleMessagesReactive(any(), any())).thenReturn(Mono.just(ImmutableSet.of(MESSAGE_ID)));
 
         handle(listener(vault), unreferencedEvent());
 
-        assertThat(vaultMessages()).isEmpty();
+        assertThat(vaultMessages()).containsExactly(MESSAGE_ID);
         assertThat(exists(headerBlobId)).isFalse();
         assertThat(exists(bodyBlobId)).isFalse();
+    }
+
+    @Test
+    void unreferencedMessageShouldKeepTheBodyBlobWhenTheHeaderBlobIsMissing() {
+        Mono.from(blobStore.delete(blobStore.getDefaultBucketName(), headerBlobId)).block();
+
+        handle(listener(vault), unreferencedEvent());
+
+        assertThat(vaultMessages()).isEmpty();
+        assertThat(exists(bodyBlobId)).isTrue();
     }
 
     @Test
