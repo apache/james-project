@@ -19,10 +19,17 @@
 
 package org.apache.james.jmap.utils.quotas
 
-import org.apache.james.jmap.mail.Quotas
+import org.apache.james.jmap.mail.{Quota, QuotaId, Quotas}
 import org.apache.james.mailbox.model.MailboxPath
 import reactor.core.scala.publisher.SMono
 
 trait QuotaLoader {
   def getQuotas(mailboxPath: MailboxPath): SMono[Quotas]
+}
+
+/** For responses that do not expose the quotas: reads nothing */
+object NoQuotaLoader extends QuotaLoader {
+  private val NO_QUOTAS: SMono[Quotas] = SMono.just(Quotas.from(Map[QuotaId, Quota]()))
+
+  override def getQuotas(mailboxPath: MailboxPath): SMono[Quotas] = NO_QUOTAS
 }
