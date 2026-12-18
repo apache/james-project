@@ -28,6 +28,8 @@ import org.apache.james.rrt.api.RecipientValidator.RecipientRewriteTableCheck
 import org.assertj.core.api.Assertions.{assertThat, assertThatThrownBy}
 import org.assertj.core.api.ThrowableAssert
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 class JmapRfc8621ConfigurationTest {
   private def configurationWith(properties: (String, String)*): JmapRfc8621Configuration = {
@@ -63,6 +65,20 @@ class JmapRfc8621ConfigurationTest {
   def shouldThrowOnUnsupportedRecipientRewriteTableCheck(): Unit =
     assertThatThrownBy(() => configurationWith("send.validate.rcpt.recipientRewriteTableCheck" -> "invalid"))
       .hasMessageContaining("unsupported value 'invalid'")
+
+  @Test
+  def requestObjectMaxKeysShouldHaveADefaultValue(): Unit =
+    assertThat(configurationWith().requestObjectMaxKeys).isEqualTo(1024)
+
+  @Test
+  def requestObjectMaxKeysShouldBeReadWhenConfigured(): Unit =
+    assertThat(configurationWith("request.object.max.keys" -> "2048").requestObjectMaxKeys).isEqualTo(2048)
+
+  @ParameterizedTest
+  @ValueSource(strings = Array("0", "-1"))
+  def requestObjectMaxKeysShouldBePositive(value: String): Unit =
+    assertThatThrownBy(() => configurationWith("request.object.max.keys" -> value))
+      .hasMessage("`request.object.max.keys` must be positive")
 
   @Test
   def vapidShouldBeAbsentByDefault(): Unit =
