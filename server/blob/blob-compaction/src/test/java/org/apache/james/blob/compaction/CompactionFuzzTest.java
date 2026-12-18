@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.LongStream;
 
 import org.apache.james.blob.api.BlobId;
 import org.apache.james.blob.api.BlobStoreDAO.BlobMetadata;
@@ -37,6 +38,8 @@ import org.apache.james.blob.api.BlobStoreDAO.BlobMetadataName;
 import org.apache.james.blob.api.BlobStoreDAO.BlobMetadataValue;
 import org.apache.james.blob.api.BlobStoreDAO.BytesBlob;
 import org.apache.james.blob.api.ChunkMarker;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import com.code_intelligence.jazzer.api.FuzzedDataProvider;
 import com.code_intelligence.jazzer.junit.FuzzTest;
@@ -57,7 +60,7 @@ import reactor.util.retry.Retry;
  * no unreferenced object, no chunk whose dead ratio reaches the threshold, at most one small chunk and at most one
  * packable blob left standalone.</p>
  *
- * <p>Normal builds replay the committed inputs; fuzz with
+ * <p>Normal builds replay scenarios generated from fixed seeds; fuzz with
  * {@code JAZZER_FUZZ=1 mvn -pl server/blob/blob-compaction test -Dtest=CompactionFuzzTest}.</p>
  */
 class CompactionFuzzTest {
@@ -66,6 +69,17 @@ class CompactionFuzzTest {
     private static final int MAX_PAYLOAD = 700;
     private static final int MAX_CYCLES = 10;
     private static final CompactionConfiguration FINAL_CONFIGURATION = configuration(0.5, 1024);
+    private static final int GENERATED_SCENARIOS = 200;
+
+    static LongStream seeds() {
+        return LongStream.range(0, GENERATED_SCENARIOS);
+    }
+
+    @ParameterizedTest
+    @MethodSource("seeds")
+    void compactionShouldKeepReferencesReadableAndConvergeOnGeneratedScenarios(long seed) {
+        compactionShouldKeepReferencesReadableAndConverge(new SeededDataProvider(seed));
+    }
 
     @FuzzTest(maxDuration = "600s")
     void compactionShouldKeepReferencesReadableAndConverge(FuzzedDataProvider data) {
