@@ -19,11 +19,14 @@
 
 package org.apache.james.mailbox.store.search.mime;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
+
+import com.google.common.collect.ImmutableList;
 
 import nl.jqno.equalsverifier.EqualsVerifier;
 
@@ -32,6 +35,22 @@ class EMailerTest {
     void eMailerShouldRespectBeanContract() {
         EqualsVerifier.forClass(EMailer.class)
             .verify();
+    }
+
+    @Test
+    void compareToShouldBeConsistentWithEquals() {
+        ImmutableList<EMailer> eMailers = ImmutableList.of(
+            new EMailer(Optional.empty(), null, null),
+            new EMailer(Optional.empty(), "bob@james.org", null),
+            new EMailer(Optional.empty(), "bob@james.org", "james.org"),
+            new EMailer(Optional.of("Bob"), "bob@james.org", "james.org"),
+            new EMailer(Optional.of("bob"), "bob@james.org", "james.org"),
+            new EMailer(Optional.of("Bob"), "BOB@james.org", "james.org"));
+
+        assertThat(eMailers).allSatisfy(a -> assertThat(eMailers).allSatisfy(b -> {
+            assertThat(a.compareTo(b) == 0).isEqualTo(a.equals(b));
+            assertThat(Integer.signum(a.compareTo(b))).isEqualTo(-Integer.signum(b.compareTo(a)));
+        }));
     }
 
     @Test

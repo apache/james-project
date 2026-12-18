@@ -19,13 +19,16 @@
 
 package org.apache.james.mailbox.store.search.mime;
 
+import java.util.Comparator;
 import java.util.Objects;
 import java.util.Optional;
 
 import com.google.common.base.Joiner;
 import com.google.common.base.MoreObjects;
+import com.google.common.collect.ComparisonChain;
 
-public class EMailer implements SerializableMessage {
+public class EMailer implements SerializableMessage, Comparable<EMailer> {
+    private static final Comparator<String> NULLS_FIRST = Comparator.nullsFirst(Comparator.naturalOrder());
 
     private final Optional<String> name;
     private final String address;
@@ -78,6 +81,15 @@ public class EMailer implements SerializableMessage {
     @Override
     public final int hashCode() {
         return Objects.hash(name, address, domain);
+    }
+
+    @Override
+    public int compareTo(EMailer other) {
+        return ComparisonChain.start()
+            .compare(address, other.address, NULLS_FIRST)
+            .compare(name.orElse(null), other.name.orElse(null), NULLS_FIRST)
+            .compare(domain, other.domain, NULLS_FIRST)
+            .result();
     }
 
     @Override
