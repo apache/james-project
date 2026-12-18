@@ -26,7 +26,6 @@ import static org.apache.james.mailbox.model.MailboxConstants.USER_NAMESPACE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.util.NoSuchElementException;
 
 import org.apache.james.core.Username;
 import org.apache.james.mailbox.MailboxSession;
@@ -82,7 +81,7 @@ class MailboxRenamedSerializationTest {
 
     @Test
     void mailboxRenamedShouldBeWellDeSerialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(DEFAULT_MAILBOX_RENAMED_EVENT_JSON).get())
+        assertThat(EVENT_SERIALIZER.asEvent(DEFAULT_MAILBOX_RENAMED_EVENT_JSON).event())
             .isEqualTo(DEFAULT_MAILBOX_RENAMED_EVENT);
     }
 
@@ -90,7 +89,7 @@ class MailboxRenamedSerializationTest {
     class DeserializationErrors {
         @Test
         void mailboxRenamedDeSerializeShouldThrowWhenMissingUser() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"MailboxRenamed\":{" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -107,8 +106,8 @@ class MailboxRenamedSerializationTest {
                     "      \"name\":\"newMailboxName\"" +
                     "     }" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
@@ -131,8 +130,8 @@ class MailboxRenamedSerializationTest {
                     "     }" +
                     "  }" +
                     "}";
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(eventWithNullSessionId).get())
-                .isInstanceOf(NoSuchElementException.class);
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(eventWithNullSessionId).event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
@@ -155,13 +154,13 @@ class MailboxRenamedSerializationTest {
                     "     }" +
                     "  }" +
                     "}";
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(eventWithNullSessionId).get())
-                .isInstanceOf(NoSuchElementException.class);
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(eventWithNullSessionId).event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void mailboxRenamedDeSerializeShouldThrowWhenMissingMailboxId() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"MailboxRenamed\":{" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -178,32 +177,32 @@ class MailboxRenamedSerializationTest {
                     "      \"name\":\"newMailboxName\"" +
                     "     }" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void mailboxRenamedDeSerializeShouldThrowWhenMissingOldPath() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"MailboxRenamed\":{" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
                     "    \"sessionId\":123456789," +
                     "    \"user\":\"user\"," +
-                    "    \"mailboxId\":123456," +
+                    "    \"mailboxId\":\"123456\"," +
                     "    \"newPath\":{" +
                     "      \"namespace\":\"#private\"," +
                     "      \"user\":\"user\"," +
                     "      \"name\":\"newMailboxName\"" +
                     "     }" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void mailboxRenamedDeSerializeShouldThrowWhenMissingNewPath() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(
                 "{" +
                     "  \"MailboxRenamed\":{" +
                     "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
@@ -214,10 +213,10 @@ class MailboxRenamedSerializationTest {
                     "      \"user\":\"user\"," +
                     "      \"name\":\"oldMailboxName\"" +
                     "    }," +
-                    "    \"mailboxId\":123456" +
+                    "    \"mailboxId\":\"123456\"" +
                     "  }" +
-                    "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                    "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
     }
 }

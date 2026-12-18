@@ -25,7 +25,6 @@ import static org.apache.james.event.json.SerializerFixture.EVENT_SERIALIZER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.util.NoSuchElementException;
 
 import org.apache.james.core.Username;
 import org.apache.james.mailbox.MailboxSession;
@@ -66,7 +65,7 @@ class MailboxAddedSerializationTest {
 
     @Test
     void mailboxAddedShouldBeWellDeSerialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(JSON_1).get())
+        assertThat(EVENT_SERIALIZER.asEvent(JSON_1).event())
             .isEqualTo(EVENT_1);
     }
 
@@ -75,41 +74,41 @@ class MailboxAddedSerializationTest {
 
         @Test
         void fromJsonShouldRejectMissingSessionId() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson("{" +
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent("{" +
                 "  \"MailboxAdded\":{" +
                 "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
                 "    \"mailboxPath\":{" +
                 "      \"namespace\":\"#private\"," +
-                "      \"user\":\"bob\"" +
+                "      \"user\":\"bob\"," +
+                "      \"name\":\"mailboxName\"" +
                 "     }," +
                 "     \"mailboxId\":\"18\"," +
-                "     \"user\":\"user\"," +
-                "     \"sessionId\":18" +
+                "     \"user\":\"user\"" +
                 "  }" +
-                "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void fromJsonShouldRejectMissingEventId() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson("{" +
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent("{" +
                 "  \"MailboxAdded\":{" +
-                "    \"sessionId\":42," +
                 "    \"mailboxPath\":{" +
                 "      \"namespace\":\"#private\"," +
-                "      \"user\":\"bob\"" +
+                "      \"user\":\"bob\"," +
+                "      \"name\":\"mailboxName\"" +
                 "     }," +
                 "     \"mailboxId\":\"18\"," +
                 "     \"user\":\"user\"," +
                 "     \"sessionId\":18" +
                 "  }" +
-                "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void fromJsonShouldRejectMissingMailboxId() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson("{" +
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent("{" +
                 "  \"MailboxAdded\":{" +
                 "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
                 "    \"mailboxPath\":{" +
@@ -120,13 +119,13 @@ class MailboxAddedSerializationTest {
                 "     \"user\":\"user\"," +
                 "     \"sessionId\":18" +
                 "  }" +
-                "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void fromJsonShouldRejectMissingUser() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson("{" +
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent("{" +
                 "  \"MailboxAdded\":{" +
                 "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
                 "    \"mailboxPath\":{" +
@@ -137,21 +136,21 @@ class MailboxAddedSerializationTest {
                 "     \"mailboxId\":\"18\"," +
                 "     \"sessionId\":18" +
                 "  }" +
-                "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
 
         @Test
         void fromJsonShouldRejectMissingMailboxPath() {
-            assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson("{" +
+            assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent("{" +
                 "  \"MailboxAdded\":{" +
                 "    \"eventId\":\"6e0dd59d-660e-4d9b-b22f-0354479f47b4\"," +
                 "     \"mailboxId\":\"18\"," +
                 "     \"user\":\"user\"," +
                 "     \"sessionId\":18" +
                 "  }" +
-                "}").get())
-                .isInstanceOf(NoSuchElementException.class);
+                "}").event())
+                .hasMessageStartingWith("Could not deserialize event: ");
         }
     }
 }

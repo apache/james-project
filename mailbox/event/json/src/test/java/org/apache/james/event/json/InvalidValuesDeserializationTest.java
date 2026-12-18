@@ -19,17 +19,20 @@
 
 package org.apache.james.event.json;
 
-import static org.apache.james.event.json.SerializerFixture.DTO_JSON_SERIALIZE;
+import static org.apache.james.event.json.EventFieldFixture.COUNT_QUOTA;
+import static org.apache.james.event.json.EventFieldFixture.META_DATA;
+import static org.apache.james.event.json.EventFieldFixture.META_DATA_POINTER;
+import static org.apache.james.event.json.EventFieldFixture.QUOTA_ROOT;
+import static org.apache.james.event.json.EventFieldFixture.SIZE_QUOTA;
+import static org.apache.james.event.json.EventFieldFixture.added;
+import static org.apache.james.event.json.EventFieldFixture.deserializeWithField;
+import static org.apache.james.event.json.EventFieldFixture.quotaUsageUpdated;
 import static org.apache.james.event.json.SerializerFixture.EVENT_SERIALIZER;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-
-import play.api.libs.json.JsNumber;
-import play.api.libs.json.JsString;
-import scala.math.BigDecimal;
 
 class InvalidValuesDeserializationTest {
     private static String aclUpdatedJson(String eventId, String user, String aclKey, String rights) {
@@ -44,62 +47,62 @@ class InvalidValuesDeserializationTest {
 
     @Test
     void validJsonShouldBeDeserialized() {
-        assertThat(EVENT_SERIALIZER.fromJson(aclUpdatedJson(VALID_EVENT_ID, "user", "$any", "a")).isSuccess())
+        assertThat(EVENT_SERIALIZER.asEvent(aclUpdatedJson(VALID_EVENT_ID, "user", "$any", "a")).isSuccess())
             .isTrue();
     }
 
     @Test
-    void invalidRightShouldBeAJsError() {
-        assertThat(EVENT_SERIALIZER.fromJson(aclUpdatedJson(VALID_EVENT_ID, "user", "$any", "a|")).isError())
-            .isTrue();
+    void invalidRightShouldBeAFailure() {
+        assertThat(EVENT_SERIALIZER.asEvent(aclUpdatedJson(VALID_EVENT_ID, "user", "$any", "a|")).isSuccess())
+            .isFalse();
     }
 
     @Test
-    void invalidEntryKeyShouldBeAJsError() {
-        assertThat(EVENT_SERIALIZER.fromJson(aclUpdatedJson(VALID_EVENT_ID, "user", "", "a")).isError())
-            .isTrue();
+    void invalidEntryKeyShouldBeAFailure() {
+        assertThat(EVENT_SERIALIZER.asEvent(aclUpdatedJson(VALID_EVENT_ID, "user", "", "a")).isSuccess())
+            .isFalse();
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"a@", "@d", "a@-d", "a@d.1x"})
-    void invalidUserShouldBeAJsError(String user) {
-        assertThat(EVENT_SERIALIZER.fromJson(aclUpdatedJson(VALID_EVENT_ID, user, "$any", "a")).isError())
-            .isTrue();
+    void invalidUserShouldBeAFailure(String user) {
+        assertThat(EVENT_SERIALIZER.asEvent(aclUpdatedJson(VALID_EVENT_ID, user, "$any", "a")).isSuccess())
+            .isFalse();
     }
 
     @Test
-    void invalidEventIdShouldBeAJsError() {
-        assertThat(EVENT_SERIALIZER.fromJson(aclUpdatedJson("6e0d", "user", "$any", "a")).isError())
-            .isTrue();
+    void invalidEventIdShouldBeAFailure() {
+        assertThat(EVENT_SERIALIZER.asEvent(aclUpdatedJson("6e0d", "user", "$any", "a")).isSuccess())
+            .isFalse();
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"", "{\"MailboxACLUpdated\":", "{\"type\":\"org.apache.james.jmap.change.StateChangeEvent\"}"})
-    void unreadableJsonShouldBeAJsError(String json) {
-        assertThat(EVENT_SERIALIZER.fromJson(json).isError())
-            .isTrue();
+    void unreadableJsonShouldBeAFailure(String json) {
+        assertThat(EVENT_SERIALIZER.asEvent(json).isSuccess())
+            .isFalse();
     }
 
     @Test
-    void invalidQuotaScopeShouldBeAJsError() {
-        assertThat(DTO_JSON_SERIALIZE.quotaScopeReads().reads(new JsString("Doma")).isError())
-            .isTrue();
+    void invalidQuotaScopeShouldBeAFailure() {
+        assertThat(deserializeWithField(quotaUsageUpdated(QUOTA_ROOT, COUNT_QUOTA, SIZE_QUOTA), "/QuotaUsageUpdatedEvent/countQuota/limits", "{\"Doma\":1}").isSuccess())
+            .isFalse();
     }
 
     @Test
-    void invalidQuotaRootShouldBeAJsError() {
-        assertThat(DTO_JSON_SERIALIZE.quotaRootReads().reads(new JsString("#privatefoo")).isError())
-            .isTrue();
+    void invalidQuotaRootShouldBeAFailure() {
+        assertThat(deserializeWithField(quotaUsageUpdated(QUOTA_ROOT, COUNT_QUOTA, SIZE_QUOTA), "/QuotaUsageUpdatedEvent/quotaRoot", "\"#privatefoo\"").isSuccess())
+            .isFalse();
     }
 
     @Test
-    void negativeModSeqShouldBeAJsError() {
-        assertThat(DTO_JSON_SERIALIZE.modSeqReads().reads(new JsNumber(BigDecimal.valueOf(-1))).isError())
-            .isTrue();
+    void negativeModSeqShouldBeAFailure() {
+        assertThat(deserializeWithField(added(META_DATA), META_DATA_POINTER + "/modSeq", "-1").isSuccess())
+            .isFalse();
     }
 
     @Test
-    void invalidMessageUidKeyShouldBeAJsError() {
+    void invalidMessageUidKeyShouldBeAFailure() {
         String json = "{\"Expunged\":{" +
             "\"eventId\":\"" + VALID_EVENT_ID + "\"," +
             "\"mailboxPath\":{\"namespace\":\"#private\",\"user\":\"bob\",\"name\":\"mailboxName\"}," +
@@ -107,12 +110,12 @@ class InvalidValuesDeserializationTest {
             "\"expunged\":{\"1234u6\":{\"uid\":123456,\"modSeq\":35,\"flags\":{\"systemFlags\":[],\"userFlags\":[]}," +
             "\"size\":45,\"internalDate\":\"2018-12-14T09:41:51.541Z\",\"messageId\":\"42\",\"threadId\":\"42\"}}}}";
 
-        assertThat(EVENT_SERIALIZER.fromJson(json).isError())
-            .isTrue();
+        assertThat(EVENT_SERIALIZER.asEvent(json).isSuccess())
+            .isFalse();
     }
 
     @Test
-    void dateWithoutOffsetShouldBeAJsError() {
+    void dateWithoutOffsetShouldBeAFailure() {
         String json = "{\"Expunged\":{" +
             "\"eventId\":\"" + VALID_EVENT_ID + "\"," +
             "\"mailboxPath\":{\"namespace\":\"#private\",\"user\":\"bob\",\"name\":\"mailboxName\"}," +
@@ -120,25 +123,7 @@ class InvalidValuesDeserializationTest {
             "\"expunged\":{\"123456\":{\"uid\":123456,\"modSeq\":35,\"flags\":{\"systemFlags\":[],\"userFlags\":[]}," +
             "\"size\":45,\"internalDate\":\"2018-12-14T09:41:51.541\",\"messageId\":\"42\",\"threadId\":\"42\"}}}}";
 
-        assertThat(EVENT_SERIALIZER.fromJson(json).isError())
-            .isTrue();
-    }
-
-    @Test
-    void dateWithoutOffsetShouldBeAJsErrorBeforeMissingFieldsAreReported() {
-        assertThat(EVENT_SERIALIZER.fromJson("{\"Added\":{\"added\":{\"1\":{\"internalDate\":\"2018-12-14T09:41:51.54\"}}}}").isError())
-            .isTrue();
-    }
-
-    @Test
-    void instantReadsShouldReadAnUtcDate() {
-        assertThat(DTO_JSON_SERIALIZE.instantReads().reads(new JsString("2018-12-14T09:41:51.541Z")).isSuccess())
-            .isTrue();
-    }
-
-    @Test
-    void instantReadsShouldGiveAJsErrorOnALocalDate() {
-        assertThat(DTO_JSON_SERIALIZE.instantReads().reads(new JsString("2018-12-14T09:41:51.54")).isError())
-            .isTrue();
+        assertThat(EVENT_SERIALIZER.asEvent(json).isSuccess())
+            .isFalse();
     }
 }

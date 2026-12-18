@@ -26,7 +26,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
-import java.util.NoSuchElementException;
 import java.util.Optional;
 
 import org.apache.james.core.Username;
@@ -71,7 +70,7 @@ class QuotaUsageUpdatedEventSerializationTest {
 
     @Test
     void fromJsonShouldReturnQuotaEvent() {
-        assertThat(EVENT_SERIALIZER.fromJson(quotaUsageUpdatedEvent).get())
+        assertThat(EVENT_SERIALIZER.asEvent(quotaUsageUpdatedEvent).event())
             .isEqualTo(eventWithUserContainsUsername);
     }
 
@@ -94,8 +93,8 @@ class QuotaUsageUpdatedEventSerializationTest {
             "    }" +
             "}";
 
-        assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(quotaUsageUpdatedEvent).get())
-            .isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(quotaUsageUpdatedEvent).event())
+            .hasMessageStartingWith("Could not deserialize event: ");
     }
 
     @Test
@@ -111,8 +110,8 @@ class QuotaUsageUpdatedEventSerializationTest {
             "    }" +
             "}";
 
-        assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(quotaUsageUpdatedEvent).get())
-            .isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(quotaUsageUpdatedEvent).event())
+            .hasMessageStartingWith("Could not deserialize event: ");
     }
 
     @Test
@@ -128,8 +127,8 @@ class QuotaUsageUpdatedEventSerializationTest {
             "    }" +
             "}";
 
-        assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(quotaUsageUpdatedEvent).get())
-            .isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(quotaUsageUpdatedEvent).event())
+            .hasMessageStartingWith("Could not deserialize event: ");
     }
 
     @Test
@@ -141,12 +140,13 @@ class QuotaUsageUpdatedEventSerializationTest {
             "        \"quotaRoot\":\"#private&foo\"," +
             "        \"countQuota\":{\"used\":12,\"limit\":100,\"limits\":{\"Domain\":100}}," +
             "        \"sizeQuota\":{\"used\":1234,\"limit\":10000,\"limits\":{}}," +
-            "        \"user\":\"user\"" +
+            "        \"user\":\"user\"," +
+            "        \"time\":null" +
             "    }" +
             "}";
 
-        assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(quotaUsageUpdatedEvent).get())
-            .isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(quotaUsageUpdatedEvent).event())
+            .hasMessageStartingWith("Could not deserialize event: ");
     }
 
     @Test
@@ -163,7 +163,7 @@ class QuotaUsageUpdatedEventSerializationTest {
             "    }" +
             "}";
 
-        assertThatThrownBy(() -> EVENT_SERIALIZER.fromJson(quotaUsageUpdatedEvent).get())
-            .isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> EVENT_SERIALIZER.asEvent(quotaUsageUpdatedEvent).event())
+            .hasMessageStartingWith("Could not deserialize event: ");
     }
 }
