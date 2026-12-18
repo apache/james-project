@@ -221,6 +221,7 @@ class Dequeuer {
 
     private Mono<RabbitMQMailQueueItem> loadItem(AcknowledgableDelivery response, LoadedItems loadedItems) {
         return loadMail(response)
+            .timeout(TIMEOUT)
             .map(mailWithEnqueueId -> new RabbitMQMailQueueItem(ack(response, mailWithEnqueueId), mailWithEnqueueId))
             // Registered before timeout as it drops (without discarding) values emitted after a cancellation
             .doOnNext(loadedItems::register)
@@ -228,7 +229,7 @@ class Dequeuer {
                 LOGGER.error("Failed to load email, requeue corresponding message", e);
                 response.nack(REQUEUE);
                 return Mono.empty();
-            }).timeout(TIMEOUT);
+            });
     }
 
     private ThrowingConsumer<MailQueue.MailQueueItem.CompletionStatus> ack(AcknowledgableDelivery response, MailWithEnqueueId mailWithEnqueueId) {
