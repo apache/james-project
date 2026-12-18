@@ -29,6 +29,7 @@ import org.apache.james.jmap.api.change.Limit
 import org.apache.james.jmap.core.{AccountId, JmapRfc8621Configuration, Properties, UuidState}
 import org.apache.james.jmap.mail.EmailGetRequest.MaxBodyValueBytes
 import org.apache.james.jmap.mail.EmailHeaders.SPECIFIC_HEADER_PREFIX
+import org.apache.james.jmap.mail.FastViewWithAttachmentsMetadataReadLevel.supportedByFastViewWithAttachments
 import org.apache.james.jmap.method.{GetRequest, WithAccountId}
 import org.apache.james.mailbox.model.MessageId
 import org.apache.james.mime4j.stream.Field
@@ -51,7 +52,11 @@ object EmailGetRequest {
     .value
     .map(ReadLevel.of)
     .reduceOption(ReadLevel.combine)
-    .getOrElse(MetadataReadLevel)
+    .getOrElse(MetadataReadLevel) match {
+      // The fast view does not hold all the body properties: attachments then require reading the full message
+      case FastViewWithAttachmentsMetadataReadLevel if !supportedByFastViewWithAttachments(request.bodyProperties) => FullReadLevel
+      case readLevel => readLevel
+    }
 }
 
 object SpecificHeaderRequest {
