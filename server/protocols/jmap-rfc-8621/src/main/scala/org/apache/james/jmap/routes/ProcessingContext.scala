@@ -19,6 +19,7 @@
 
 package org.apache.james.jmap.routes
 
+import java.util
 import java.util.concurrent.atomic.AtomicLong
 
 import eu.timepit.refined.numeric.NonNegative
@@ -357,7 +358,8 @@ case class ProcessingContext(private val creationIds: ImmutableMap[ClientId, Ser
 
     val transformedEntries = resolutions.flatMap(_.toOption).toSeq
     // Two entries resolving to the same key would silently drop one of them.
-    val ambiguousKey = transformedEntries.groupBy(_._1).collectFirst { case (key, entries) if entries.size > 1 => key }
+    val knownKeys = new util.HashSet[String]()
+    val ambiguousKey = transformedEntries.map(_._1).find(key => !knownKeys.add(key))
 
     firstError
       .orElse(ambiguousKey.map(key => JsError(path, JsonValidationError(AmbiguousArgumentException.ERROR_KEY, key))))
