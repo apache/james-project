@@ -38,6 +38,20 @@ object MDNReportParser {
   // Bounds comment recursion: deeply nested comments would otherwise lead to StackOverflowError
   val MAX_COMMENT_DEPTH: Int = 10
 
+  // Character classes are built once here: a predicate built within a rule is built again each time the rule is applied
+  private val TEXT_NO_SEMI: CharPredicate = charsIn(1 to 9, 11 to 12, 14 to 58, 60 to 127)
+  private val TEXT: CharPredicate = charsIn(1 to 9, 11 to 12, 14 to 127)
+  private val FTEXT: CharPredicate = charsIn(33 to 57, 59 to 126)
+  private val OBS_NO_WS_CTL: CharPredicate = charsIn(1 to 8, 11 to 12, 14 to 31, 127 to 127)
+  private val CTEXT: CharPredicate = charsIn(33 to 39, 42 to 91, 93 to 126)
+  private val VCHAR: CharPredicate = charsIn(21 to 0x7e)
+  private val ALPHA: CharPredicate = charsIn(0x41 to 0x5a, 0x61 to 0x7a)
+  private val DIGIT: CharPredicate = charsIn(0x30 to 0x39)
+  private val QTEXT: CharPredicate = charsIn(33 to 33, 35 to 91, 93 to 126)
+  private val DTEXT: CharPredicate = charsIn(33 to 90, 94 to 126)
+
+  private def charsIn(ranges: Range*): CharPredicate = CharPredicate(ranges.flatten.map(_.toChar).toArray)
+
   def parse(is: InputStream, charset: String): Try[MDNReport] = new MDNReportParser(IOUtils.toString(is, charset)).dispositionNotificationContent.run()
 
   def parse(input : String): Try[MDNReport] = {
@@ -119,13 +133,7 @@ class MDNReportParser(val input: ParserInput) extends Parser {
 
   /*    text-no-semi = %d1-9 /        ; "text" characters excluding NUL, CR,
                              %d11 / %d12 / %d14-58 / %d60-127      ; LF, or semi-colon    */
-  private def textNoSemi: Rule0 = rule {
-    CharPredicate(1.toChar to 9.toChar) |
-      ch(11) |
-      ch(12) |
-      CharPredicate(14.toChar to 58.toChar) |
-      CharPredicate(60.toChar to 127.toChar)
-  }
+  private def textNoSemi: Rule0 = rule { MDNReportParser.TEXT_NO_SEMI }
 
   //    ua-product = *([FWS] text)
   private def uaProduct: Rule0 = rule { zeroOrMore(fws.? ~ text) }
@@ -134,12 +142,7 @@ class MDNReportParser(val input: ParserInput) extends Parser {
                                  %d11 /             ;  and LF
                                  %d12 /
                                  %d14-127   */
-  private def text = rule {
-    CharPredicate(1.toChar to 9.toChar) |
-      ch(11) |
-      ch(12) |
-      CharPredicate(14.toChar to 127.toChar)
-  }
+  private def text = rule { MDNReportParser.TEXT }
 
   /*    OWS = [CFWS]
             ; Optional whitespace.
@@ -306,10 +309,7 @@ class MDNReportParser(val input: ParserInput) extends Parser {
   /*   ftext           =   %d33-57 /          ; Printable US-ASCII
                          %d59-126           ;  characters not including
                                             ;  ":".   */
-  private def ftext: Rule0 = rule {
-    CharPredicate(33.toChar to 57.toChar) |
-    CharPredicate(59.toChar to 126.toChar)
-  }
+  private def ftext: Rule0 = rule { MDNReportParser.FTEXT }
 
   //   CFWS            =   (1*([FWS] comment) [FWS]) / FWS
   private def cfws: Rule0 = rule { (oneOrMore(fws.? ~ comment(1)) ~ fws) | fws }
@@ -352,12 +352,7 @@ class MDNReportParser(val input: ParserInput) extends Parser {
                          %d42-91 /          ;  characters not including
                          %d93-126 /         ;  "(", ")", or "\"
                          obs-ctext   */
-  private def ctext = rule {
-    CharPredicate(33.toChar to 39.toChar) |
-    CharPredicate(42.toChar to 91.toChar) |
-    CharPredicate(93.toChar to 126.toChar) |
-    obsCText
-  }
+  private def ctext = rule { MDNReportParser.CTEXT | obsCText }
 
   //   obs-ctext       =   obs-NO-WS-CTL
   private def obsCText = rule { obsNoWsCtl }
@@ -367,19 +362,13 @@ class MDNReportParser(val input: ParserInput) extends Parser {
                          %d12 /             ;  include the carriage
                          %d14-31 /          ;  return, line feed, and
                          %d127              ;  white space characters   */
-  private def obsNoWsCtl = rule {
-    CharPredicate(1.toChar to 8.toChar) |
-    ch(11) |
-    ch(12) |
-    CharPredicate(14.toChar to 31.toChar) |
-    ch(127)
-  }
+  private def obsNoWsCtl = rule { MDNReportParser.OBS_NO_WS_CTL }
 
   //   quoted-pair     =   ("\" (VCHAR / WSP)) / obs-qp
   private def quotedPair: Rule0 = rule { ("\\" ~ (vchar | wsp)) | obsQp }
 
   //         VCHAR          =  %x21-7E
-  private def vchar: Rule0 = rule { CharPredicate(21.toChar to 0x7e.toChar) }
+  private def vchar: Rule0 = rule { MDNReportParser.VCHAR }
 
   //   obs-qp          =   "\" (%d0 / obs-NO-WS-CTL / LF / CR)
   private def obsQp: Rule0 = rule { "\\" ~ (ch(0.toChar) | obsNoWsCtl | lf | cr) }
@@ -416,13 +405,10 @@ class MDNReportParser(val input: ParserInput) extends Parser {
   }
 
   //         ALPHA          =  %x41-5A / %x61-7A   ; A-Z / a-z
-  private def alpha = rule {
-    CharPredicate(0x41.toChar to 0x5a.toChar) |
-    CharPredicate(0x61.toChar to 0x7a.toChar)
-  }
+  private def alpha = rule { MDNReportParser.ALPHA }
 
   //         DIGIT          =  %x30-39
-  private def digit = rule { CharPredicate(0x30.toChar to 0x39.toChar) }
+  private def digit = rule { MDNReportParser.DIGIT }
 
   /*   quoted-string   =   [CFWS]
                                  DQUOTE *([FWS] qcontent) [FWS] DQUOTE
@@ -444,12 +430,7 @@ class MDNReportParser(val input: ParserInput) extends Parser {
   //                       %d35-91 /          ;  characters not including
   //                       %d93-126 /         ;  "\" or the quote character
   //                       obs-qtext
-  private def qtext: Rule0 = rule {
-    ch(33) |
-    CharPredicate(35.toChar to 91.toChar) |
-    CharPredicate(93.toChar to 126.toChar) |
-    obsQtext
-  }
+  private def qtext: Rule0 = rule { MDNReportParser.QTEXT | obsQtext }
 
   //obs-qtext       =   obs-NO-WS-CTL
   private def obsQtext: Rule0 = obsNoWsCtl
@@ -471,11 +452,7 @@ class MDNReportParser(val input: ParserInput) extends Parser {
   /*   dtext           =   %d33-90 /          ; Printable US-ASCII
                                  %d94-126 /         ;  characters not including
                                  obs-dtext          ;  "[", "]", or "\"   */
-  private def dtext = rule {
-    CharPredicate(33.toChar to 90.toChar) |
-    CharPredicate(94.toChar to 126.toChar) |
-    obsDtext
-  }
+  private def dtext = rule { MDNReportParser.DTEXT | obsDtext }
 
   //   obs-dtext       =   obs-NO-WS-CTL / quoted-pair
   private def obsDtext = rule { obsNoWsCtl | quotedPair }
