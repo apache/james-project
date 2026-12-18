@@ -102,30 +102,37 @@ public class DeletedMessageVaultDeletionListener implements EventListener.Reacti
      * A {@link MessageContentDeletionEvent} says a mailbox lost the message: it is copied for an owner who lost access to it.
      * Without additional references, no mailbox references the message and its blobs are still stored: it is copied if not
      * done yet (the events have no order), then its blobs are deleted. Subclasses overriding this method must keep that deletion.
+     *
+     * The blobs are never deleted unless the vault holds the message: a missing blob skips the deletion too.
      */
     @Override
     public Publisher<Void> reactiveEvent(Event event) {
         if (event instanceof MessageContentDeletionEvent contentDeletionEvent) {
-            if (contentDeletionEvent.hasAdditionalReferences()) {
-                return copy(contentDeletionEvent);
-            }
-            return copy(contentDeletionEvent)
-                .then(deleteBlobs(contentDeletionEvent));
+            return copyThenDeleteUnreferencedBlobs(contentDeletionEvent)
+                .onErrorResume(ObjectNotFoundException.class, e -> logMissingBlobs(contentDeletionEvent));
         }
         return Mono.empty();
     }
 
-    private Mono<Void> copy(MessageContentDeletionEvent contentDeletionEvent) {
+    private Mono<Void> copyThenDeleteUnreferencedBlobs(MessageContentDeletionEvent contentDeletionEvent) {
+        if (contentDeletionEvent.hasAdditionalReferences()) {
+            return forMessage(contentDeletionEvent);
+        }
         return forMessage(contentDeletionEvent)
-            .onErrorResume(ObjectNotFoundException.class, e -> Mono.from(deletedMessageVault.contains(contentDeletionEvent.getUsername(), contentDeletionEvent.messageId()))
-                .doOnNext(contained -> {
-                    if (contained) {
-                        LOGGER.info("Blobs of message {} are already deleted: the event without additional references copied it for {}", contentDeletionEvent.messageId(), contentDeletionEvent.getUsername().asString());
-                    } else {
-                        LOGGER.warn("Message {} is not copied to the deleted message vault of {}: its blobs were deleted before this event was handled", contentDeletionEvent.messageId(), contentDeletionEvent.getUsername().asString());
-                    }
-                })
-                .then());
+            .then(Mono.defer(() -> deleteBlobs(contentDeletionEvent)));
+    }
+
+    private Mono<Void> logMissingBlobs(MessageContentDeletionEvent contentDeletionEvent) {
+        return Mono.from(deletedMessageVault.contains(contentDeletionEvent.getUsername(), contentDeletionEvent.messageId()))
+            .doOnNext(contained -> {
+                if (contained) {
+                    LOGGER.info("Blobs of message {} are already deleted: the event without additional references copied it for {}", contentDeletionEvent.messageId(), contentDeletionEvent.getUsername().asString());
+                } else {
+                    LOGGER.warn("Message {} is not copied to the deleted message vault of {}: its header blob {} or body blob {} is missing, the other one is left if it is still stored",
+                        contentDeletionEvent.messageId(), contentDeletionEvent.getUsername().asString(), contentDeletionEvent.headerBlobId().orElse("none"), contentDeletionEvent.bodyBlobId());
+                }
+            })
+            .then();
     }
 
     private Mono<Void> deleteBlobs(MessageContentDeletionEvent contentDeletionEvent) {
@@ -171,7 +178,14 @@ public class DeletedMessageVaultDeletionListener implements EventListener.Reacti
             .map(contained -> !contained);
     }
 
+    /**
+     * Without additional references the message metadata is already deleted, so everybody lost access. Looking the references up
+     * could still find a copy made concurrently: it can not be read any more, and must not prevent the copy to the vault.
+     */
     private Mono<Boolean> hasLostAccess(MessageContentDeletionEvent messageContentDeletionEvent) {
+        if (!messageContentDeletionEvent.hasAdditionalReferences()) {
+            return Mono.just(true);
+        }
         MailboxSession session = sessionProvider.createSystemSession(messageContentDeletionEvent.getUsername());
 
         return Mono.from(messageIdManager.accessibleMessagesReactive(ImmutableSet.of(messageContentDeletionEvent.messageId()), session))
