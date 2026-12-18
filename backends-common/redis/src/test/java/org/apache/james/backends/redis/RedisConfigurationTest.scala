@@ -19,6 +19,8 @@
 
 package org.apache.james.backends.redis
 
+import java.time.Duration
+
 import io.lettuce.core.{ReadFrom, RedisURI}
 import org.apache.commons.configuration2.PropertiesConfiguration
 import org.apache.commons.configuration2.convert.DefaultListDelimiterHandler
@@ -61,6 +63,33 @@ class RedisConfigurationTest extends AnyFlatSpec with Matchers {
     val redisConfig = RedisConfiguration.from(config)
     redisConfig shouldEqual ClusterRedisConfiguration(RedisUris.liftOrThrow(List(RedisURI.create("redis://localhost:6379"), RedisURI.create("redis://localhost:6380"))), useSSL = false, mayBeSSLConfiguration = None,
       ioThreads = None, workerThreads = None, ReadFrom.MASTER)
+  }
+
+  it should "parse the cluster topology refresh period" in {
+    val config = new PropertiesConfiguration()
+    config.setListDelimiterHandler(new DefaultListDelimiterHandler(','))
+    config.addProperty("redisURL", "redis://localhost:6379?timeout=2s,redis://localhost:6380?timeout=2s")
+    config.addProperty("redis.topology", "cluster")
+    config.addProperty("redis.topologyRefreshPeriod", "4s")
+
+    RedisConfiguration.from(config).asInstanceOf[ClusterRedisConfiguration].topologyRefreshPeriod shouldEqual Duration.ofSeconds(4)
+  }
+
+  it should "default the cluster topology refresh period to 30 seconds" in {
+    val config = new PropertiesConfiguration()
+    config.addProperty("redisURL", "redis://localhost:6379")
+    config.addProperty("redis.topology", "cluster")
+
+    RedisConfiguration.from(config).asInstanceOf[ClusterRedisConfiguration].topologyRefreshPeriod shouldEqual Duration.ofSeconds(30)
+  }
+
+  it should "reject a zero cluster topology refresh period" in {
+    val config = new PropertiesConfiguration()
+    config.addProperty("redisURL", "redis://localhost:6379")
+    config.addProperty("redis.topology", "cluster")
+    config.addProperty("redis.topologyRefreshPeriod", "0s")
+
+    assertThrows[IllegalArgumentException](RedisConfiguration.from(config))
   }
 
   it should "use default values for missing config values" in {

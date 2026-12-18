@@ -20,6 +20,8 @@
 package org.apache.james.backends.redis
 
 import java.io.File
+import java.time.Duration
+import java.time.temporal.ChronoUnit
 
 import com.google.common.base.{MoreObjects, Preconditions}
 import eu.timepit.refined
@@ -30,6 +32,7 @@ import org.apache.commons.configuration2.Configuration
 import org.apache.james.backends.redis.RedisConfiguration.{CLUSTER_TOPOLOGY, KEY_STORE_FILE_PATH_DEFAULT_VALUE, KEY_STORE_PASSWORD_DEFAULT_VALUE, MASTER_REPLICA_TOPOLOGY, REDIS_IGNORE_CERTIFICATE_CHECK, REDIS_IGNORE_CERTIFICATE_CHECK_DEFAULT_VALUE, REDIS_KEY_STORE_FILE_PATH_PROPERTY_NAME, REDIS_KEY_STORE_PASSWORD_PROPERTY_NAME, REDIS_SENTINEL_PASSWORD, SENTINEL_TOPOLOGY, STANDALONE_TOPOLOGY}
 import org.apache.james.backends.redis.RedisUris.{REDIS_URL_PROPERTY_NAME, RedisUris}
 import org.apache.james.filesystem.api.FileSystem
+import org.apache.james.util.DurationParser
 import org.slf4j.{Logger, LoggerFactory}
 
 object RedisConfiguration {
@@ -187,13 +190,22 @@ case class MasterReplicaRedisConfiguration(redisURI: RedisUris, useSSL: Boolean,
 }
 
 object ClusterRedisConfiguration {
+  val TOPOLOGY_REFRESH_PERIOD_PROPERTY_NAME = "redis.topologyRefreshPeriod"
+  val TOPOLOGY_REFRESH_PERIOD_DEFAULT_VALUE: Duration = Duration.ofSeconds(30)
+
   def from(config: Configuration): ClusterRedisConfiguration =
     from(config.getStringArray(REDIS_URL_PROPERTY_NAME),
       RedisConfiguration.redisUseSsl(config),
       SSLConfiguration.from(config),
       RedisConfiguration.redisIoThreadsFrom(config),
       RedisConfiguration.redisWorkerThreadsFrom(config),
-      RedisConfiguration.redisReadFrom(config))
+      RedisConfiguration.redisReadFrom(config),
+      topologyRefreshPeriodFrom(config))
+
+  private def topologyRefreshPeriodFrom(config: Configuration): Duration =
+    Option(config.getString(TOPOLOGY_REFRESH_PERIOD_PROPERTY_NAME, null))
+      .map(DurationParser.parse(_, ChronoUnit.SECONDS))
+      .getOrElse(TOPOLOGY_REFRESH_PERIOD_DEFAULT_VALUE)
 
   def from(redisUris: Array[String],
            ioThreads: Option[Int],
@@ -206,13 +218,17 @@ object ClusterRedisConfiguration {
            mayBeSSLConfiguration: Option[SSLConfiguration],
            ioThreads: Option[Int] = None,
            workerThreads: Option[Int] = None,
-           readFrom: ReadFrom): ClusterRedisConfiguration = {
+           readFrom: ReadFrom,
+           topologyRefreshPeriod: Duration = TOPOLOGY_REFRESH_PERIOD_DEFAULT_VALUE): ClusterRedisConfiguration = {
     Preconditions.checkArgument(redisUris != null && redisUris.length > 0)
-    ClusterRedisConfiguration(RedisUris.from(redisUris), useSSL, mayBeSSLConfiguration, ioThreads, workerThreads, readFrom)
+    ClusterRedisConfiguration(RedisUris.from(redisUris), useSSL, mayBeSSLConfiguration, ioThreads, workerThreads, readFrom, topologyRefreshPeriod)
   }
 }
 
-case class ClusterRedisConfiguration(redisURI: RedisUris, useSSL: Boolean, mayBeSSLConfiguration: Option[SSLConfiguration], ioThreads: Option[Int], workerThreads: Option[Int], readFrom: ReadFrom) extends RedisConfiguration {
+case class ClusterRedisConfiguration(redisURI: RedisUris, useSSL: Boolean, mayBeSSLConfiguration: Option[SSLConfiguration], ioThreads: Option[Int], workerThreads: Option[Int], readFrom: ReadFrom,
+                                     topologyRefreshPeriod: Duration = ClusterRedisConfiguration.TOPOLOGY_REFRESH_PERIOD_DEFAULT_VALUE) extends RedisConfiguration {
+  require(topologyRefreshPeriod.isPositive, s"${ClusterRedisConfiguration.TOPOLOGY_REFRESH_PERIOD_PROPERTY_NAME} must be positive, got $topologyRefreshPeriod")
+
   override def asString: String = MoreObjects.toStringHelper(this)
     .add("topology", CLUSTER_TOPOLOGY)
     .add("redisURI", redisURI.value.map(_.toString).mkString(";"))
@@ -220,6 +236,7 @@ case class ClusterRedisConfiguration(redisURI: RedisUris, useSSL: Boolean, mayBe
     .add("workerThreads", workerThreads)
     .add("useSSL", useSSL)
     .add("readFrom", readFrom)
+    .add("topologyRefreshPeriod", topologyRefreshPeriod)
     .toString
 }
 
