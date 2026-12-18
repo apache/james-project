@@ -177,6 +177,18 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
     }
 
     @Override
+    public void channelReadComplete(ChannelHandlerContext ctx) throws Exception {
+        if (readingSuspendedForIdle.get()) {
+            // Input is held back: ByteToMessageDecoder would ask for more, as it decoded nothing, even though auto read
+            // is off. What is buffered would not be bounded.
+            discardSomeReadBytes();
+            ctx.fireChannelReadComplete();
+            return;
+        }
+        super.channelReadComplete(ctx);
+    }
+
+    @Override
     protected void decode(ChannelHandlerContext ctx, ByteBuf in, List<Object> out) throws Exception {
         int readerIndex = in.readerIndex();
         try {
@@ -238,7 +250,7 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
 
         if (idleAwaitingLineHandler.get() != null) {
             if (in.isReadable()) {
-                // Bound what is buffered meanwhile
+                // Bound what is buffered meanwhile, see channelReadComplete
                 readingSuspendedForIdle.set(true);
                 ctx.channel().config().setAutoRead(false);
             }
