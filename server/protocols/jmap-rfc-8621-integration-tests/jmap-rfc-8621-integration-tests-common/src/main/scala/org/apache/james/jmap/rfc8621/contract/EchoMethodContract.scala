@@ -130,6 +130,38 @@ trait EchoMethodContract {
   }
 
   @Test
+  def deeplyNestedArgumentsShouldBeRejectedWithoutFailingTheOtherCalls(): Unit = {
+    val nested: String = "[" * 900 + "]" * 900
+
+    val response: String = `given`()
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(
+        s"""{
+           |  "using":["urn:ietf:params:jmap:core"],
+           |  "methodCalls":[
+           |    ["Core/echo",{"nested":$nested},"c0"],
+           |    ["Core/echo",{"ids":["x"]},"c1"]
+           |  ]
+           |}""".stripMargin)
+    .when()
+      .post()
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract()
+      .asString()
+
+    assertThatJson(response).isEqualTo(
+      s"""{
+         |  "sessionState":"${SESSION_STATE.value}",
+         |  "methodResponses":[
+         |    ["error",{"type":"invalidArguments","description":"The objects and arrays of the arguments are nested over more than 64 levels"},"c0"],
+         |    ["Core/echo",{"ids":["x"]},"c1"]
+         |  ]
+         |}""".stripMargin)
+  }
+
+  @Test
   @Tag(CategoryTags.BASIC_FEATURE)
   def echoMethodShouldRespondOKWithRFC8621VersionAndSupportedMethod(): Unit = {
 

@@ -122,8 +122,19 @@ case class InvalidResultReferenceException(message: String) extends IllegalArgum
 
 case class TooLargeArgumentsException(message: String) extends IllegalArgumentException
 
+case class TooDeepArgumentsException(maxDepth: Int) extends IllegalArgumentException {
+  val message: String = s"The objects and arrays of the arguments are nested over more than $maxDepth levels"
+}
+
 object JsonSize {
-  /** Whether the keys of an object, at any depth, satisfy the predicate. */
+  /** Whether objects and arrays are nested over more than the given number of levels: deeper ones are not read. */
+  def isDeeperThan(value: JsValue, maxDepth: Int): Boolean = value match {
+    case JsObject(underlying) => maxDepth == 0 || underlying.values.exists(isDeeperThan(_, maxDepth - 1))
+    case JsArray(values) => maxDepth == 0 || values.exists(isDeeperThan(_, maxDepth - 1))
+    case _ => false
+  }
+
+  /** Whether the keys of an object, at any depth, satisfy the predicate. Recursive: the depth has to be checked first. */
   def existsKeys(value: JsValue)(predicate: Iterable[String] => Boolean): Boolean = value match {
     case JsObject(underlying) => predicate(underlying.keys) || underlying.values.exists(existsKeys(_)(predicate))
     case JsArray(values) => values.exists(existsKeys(_)(predicate))

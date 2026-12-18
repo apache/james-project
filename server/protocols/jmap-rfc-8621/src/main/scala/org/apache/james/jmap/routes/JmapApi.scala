@@ -34,6 +34,12 @@ import scala.jdk.CollectionConverters._
 
 object JMAPApi {
   val LOGGER: Logger = LoggerFactory.getLogger(classOf[JMAPApi])
+
+  /**
+   * The most levels of nested objects and arrays accepted in the arguments of a method call, the arguments being the first
+   * one. Each level of an Email/query filter uses two of them.
+   */
+  val MAX_ARGUMENTS_DEPTH: Int = 64
 }
 
 class JMAPApi (methods: Set[Method], defaultCapabilities: Set[CapabilityIdentifier], configuration: JmapRfc8621Configuration) {
@@ -91,13 +97,17 @@ class JMAPApi (methods: Set[Method], defaultCapabilities: Set[CapabilityIdentifi
         .collectSeq())
 
   private def process(capabilities: Set[CapabilityIdentifier], mailboxSession: MailboxSession, invocation: InvocationWithContext) : SFlux[InvocationWithContext] = {
-    val resolution: Either[IllegalArgumentException, Invocation] = validateKeys(invocation.invocation)
+    val resolution: Either[IllegalArgumentException, Invocation] = validateArguments(invocation.invocation)
       .flatMap(invocation.processingContext.resolveBackReferences)
       // Result references bring objects of the former responses
-      .flatMap(validateKeys)
+      .flatMap(validateArguments)
 
     SFlux.fromPublisher(
       resolution match {
+        case Left(e: TooDeepArgumentsException) => SFlux.just[InvocationWithContext](InvocationWithContext(Invocation.error(
+          errorCode = ErrorCode.InvalidArguments,
+          description = e.message,
+          methodCallId = invocation.invocation.methodCallId), invocation.processingContext))
         case Left(e: TooLargeArgumentsException) => SFlux.just[InvocationWithContext](InvocationWithContext(Invocation.error(
           errorCode = ErrorCode.RequestTooLarge,
           description = e.message,
@@ -121,6 +131,14 @@ class JMAPApi (methods: Set[Method], defaultCapabilities: Set[CapabilityIdentifi
               _ => SFlux.fromPublisher(method.process(capabilities, invocation, mailboxSession)))))
       .getOrElse(SFlux.just(InvocationWithContext(Invocation.error(ErrorCode.UnknownMethod, invocation.invocation.methodCallId), invocation.processingContext)))
       .onErrorResume(throwable => SMono.just(InvocationWithContext(Invocation.error(ErrorCode.ServerFail, throwable.getMessage, invocation.invocation.methodCallId), invocation.processingContext)))
+
+  // The depth is checked first: the arguments are then read recursively
+  private def validateArguments(invocation: Invocation): Either[IllegalArgumentException, Invocation] =
+    if (JsonSize.isDeeperThan(invocation.arguments.value, JMAPApi.MAX_ARGUMENTS_DEPTH)) {
+      Left(TooDeepArgumentsException(JMAPApi.MAX_ARGUMENTS_DEPTH))
+    } else {
+      validateKeys(invocation)
+    }
 
   private def validateKeys(invocation: Invocation): Either[TooLargeArgumentsException, Invocation] =
     if (JsonSize.existsKeys(invocation.arguments.value)(keys => keys.size > configuration.maxKeysInObject || SharedHashCodes.areTooMany(keys))) {
