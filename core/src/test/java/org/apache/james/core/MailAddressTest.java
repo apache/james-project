@@ -38,6 +38,9 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.Lists;
+
 import nl.jqno.equalsverifier.EqualsVerifier;
 
 class MailAddressTest {
@@ -575,5 +578,53 @@ class MailAddressTest {
     @Test
     void upperCaseUnicodeDomainShouldBeEqualToItsLowerCaseForm() throws AddressException {
         assertThat(new MailAddress("info@GRÅ.org")).isEqualTo(new MailAddress("info@grå.org"));
+    }
+
+    @Test
+    void compareToShouldBeConsistentWithEquals() throws AddressException {
+        ImmutableList<MailAddress> addresses = ImmutableList.of(
+            MailAddress.nullSender(),
+            new MailAddress("bob@domain.tld"),
+            new MailAddress("BOB@domain.tld"),
+            new MailAddress("bob@DOMAIN.tld"),
+            new MailAddress("bob@other.tld"),
+            new MailAddress("alice@domain.tld"),
+            new MailAddress("\"ſam\"@domain.tld"),
+            new MailAddress("\"SAM\"@domain.tld"),
+            new MailAddress("\"İzmir\"@domain.tld"),
+            new MailAddress("\"izmir\"@domain.tld"),
+            new MailAddress("µ@domain.tld"),
+            new MailAddress("μ@domain.tld"),
+            new MailAddress("ß@domain.tld"),
+            new MailAddress("ẞ@domain.tld"),
+            new MailAddress("ss@domain.tld"),
+            new MailAddress("ÿ@domain.tld"),
+            new MailAddress("Ÿ@domain.tld"),
+            // Deseret letters, upper then lower case: outside the basic multilingual plane
+            new MailAddress(Character.toString(0x10400) + "@domain.tld"),
+            new MailAddress(Character.toString(0x10428) + "@domain.tld"));
+
+        assertThat(Lists.cartesianProduct(addresses, addresses))
+            .allSatisfy(pair -> {
+                MailAddress first = pair.get(0);
+                MailAddress second = pair.get(1);
+                assertThat(first.compareTo(second) == 0).isEqualTo(first.equals(second));
+                assertThat(Integer.signum(first.compareTo(second))).isEqualTo(-Integer.signum(second.compareTo(first)));
+            });
+    }
+
+    @Test
+    void compareToShouldOrderByLocalPartThenByDomain() throws AddressException {
+        assertThat(Stream.of(
+                new MailAddress("bob@a.tld"),
+                new MailAddress("Alice@b.tld"),
+                MailAddress.nullSender(),
+                new MailAddress("alice@a.tld"))
+            .sorted())
+            .containsExactly(
+                MailAddress.nullSender(),
+                new MailAddress("alice@a.tld"),
+                new MailAddress("Alice@b.tld"),
+                new MailAddress("bob@a.tld"));
     }
 }

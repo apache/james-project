@@ -25,7 +25,7 @@ import org.apache.james.mailbox.model.MessageId;
 import com.google.common.base.MoreObjects;
 import com.google.common.base.Objects;
 
-public class InMemoryMessageId implements MessageId {
+public class InMemoryMessageId implements MessageId, Comparable<InMemoryMessageId> {
 
     public static class Factory implements MessageId.Factory {
         
@@ -69,6 +69,11 @@ public class InMemoryMessageId implements MessageId {
     @Override
     public final int hashCode() {
         return Objects.hashCode(value);
+    }
+
+    @Override
+    public int compareTo(InMemoryMessageId other) {
+        return Long.compare(value, other.value);
     }
 
     @Override

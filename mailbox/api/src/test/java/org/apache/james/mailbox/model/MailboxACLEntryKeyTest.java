@@ -33,6 +33,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.Lists;
+
 class MailboxACLEntryKeyTest {
     private static final String GROUP_1 = "group1";
     private static final String USER_1 = "user1";
@@ -217,5 +220,27 @@ class MailboxACLEntryKeyTest {
     void specialNamesShouldMatchTheNamesUsernamesCanNotTake() {
         assertThat(Arrays.stream(SpecialName.values()).map(SpecialName::name))
             .containsExactlyInAnyOrder(Username.ACL_ANYONE, Username.ACL_AUTHENTICATED, Username.ACL_OWNER);
+    }
+
+    @Test
+    void compareToShouldBeConsistentWithEquals() {
+        ImmutableList<EntryKey> keys = ImmutableList.of(
+            EntryKey.createUserEntryKey("bob"),
+            EntryKey.deserialize("bob"),
+            EntryKey.deserialize("-bob"),
+            EntryKey.deserialize("$bob"),
+            EntryKey.deserialize("-$bob"),
+            EntryKey.createUserEntryKey("alice"),
+            MailboxACL.OWNER_KEY,
+            MailboxACL.ANYONE_KEY,
+            MailboxACL.ANYONE_NEGATIVE_KEY);
+
+        assertThat(Lists.cartesianProduct(keys, keys))
+            .allSatisfy(pair -> {
+                EntryKey first = pair.get(0);
+                EntryKey second = pair.get(1);
+                assertThat(first.compareTo(second) == 0).isEqualTo(first.equals(second));
+                assertThat(Integer.signum(first.compareTo(second))).isEqualTo(-Integer.signum(second.compareTo(first)));
+            });
     }
 }

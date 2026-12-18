@@ -67,4 +67,15 @@ class CassandraMessageIdTest {
     void shouldBeSerializable() {
         assertThat(new CassandraMessageId.Factory().generate().isSerializable()).isTrue();
     }
+
+    @Test
+    void compareToShouldBeConsistentWithEquals() {
+        CassandraMessageId id = CassandraMessageId.of(UUID.fromString("1e6f0d12-3456-11ee-8000-000000000001"));
+        CassandraMessageId sameId = CassandraMessageId.of(UUID.fromString("1e6f0d12-3456-11ee-8000-000000000001"));
+        CassandraMessageId otherId = CassandraMessageId.of(UUID.fromString("1e6f0d12-3456-11ee-8000-000000000002"));
+
+        assertThat(id.compareTo(sameId)).isZero();
+        assertThat(id.compareTo(otherId)).isNegative();
+        assertThat(otherId.compareTo(id)).isPositive();
+    }
 }

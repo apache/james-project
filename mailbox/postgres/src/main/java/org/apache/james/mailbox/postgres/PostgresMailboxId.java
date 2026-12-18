@@ -26,7 +26,7 @@ import org.apache.james.mailbox.model.MailboxId;
 
 import com.google.common.base.MoreObjects;
 
-public class PostgresMailboxId implements MailboxId, Serializable {
+public class PostgresMailboxId implements MailboxId, Serializable, Comparable<PostgresMailboxId> {
 
     public static class Factory implements MailboxId.Factory {
         @Override
@@ -74,6 +74,11 @@ public class PostgresMailboxId implements MailboxId, Serializable {
     @Override
     public final int hashCode() {
         return Objects.hash(id);
+    }
+
+    @Override
+    public int compareTo(PostgresMailboxId other) {
+        return id.compareTo(other.id);
     }
 
     @Override
