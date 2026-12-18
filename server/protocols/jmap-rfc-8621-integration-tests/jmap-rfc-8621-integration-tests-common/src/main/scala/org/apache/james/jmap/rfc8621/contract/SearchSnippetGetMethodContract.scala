@@ -44,7 +44,7 @@ import org.apache.james.utils.DataProbeImpl
 import org.assertj.core.api.Assertions.assertThat
 import org.awaitility.Awaitility
 import org.awaitility.Durations.ONE_HUNDRED_MILLISECONDS
-import org.hamcrest.Matchers.{hasItem, hasSize}
+import org.hamcrest.Matchers.{equalTo, hasItem, hasSize}
 import org.junit.jupiter.api.{BeforeEach, Test}
 
 trait SearchSnippetGetMethodContract {
@@ -132,6 +132,26 @@ trait SearchSnippetGetMethodContract {
              |]""".stripMargin)
     }
   }
+
+  @Test
+  def tooManyEmailIdsShouldBeRejected(): Unit =
+    `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(
+        s"""{
+           |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+           |  "methodCalls": [["SearchSnippet/get", {
+           |    "accountId": "$bobAccountId",
+           |    "filter": {"subject": "paradise"},
+           |    "emailIds": [${(0 to 500).map(i => s""""$i"""").mkString(",")}]
+           |  }, "c1"]]
+           |}""".stripMargin)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .body("methodResponses[0][0]", equalTo("error"))
+      .body("methodResponses[0][1].type", equalTo("requestTooLarge"))
 
   @Test
   def previewShouldBeInSearchSnippetWhenMatched(server: GuiceJamesServer): Unit = {
