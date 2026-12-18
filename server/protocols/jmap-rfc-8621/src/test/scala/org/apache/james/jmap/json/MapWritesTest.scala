@@ -20,27 +20,35 @@
 
 package org.apache.james.jmap.json
 
-import java.time.Duration
+import java.lang.management.ManagementFactory
 
+import com.sun.management.ThreadMXBean
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 import play.api.libs.json.{Json, Writes}
 
 class MapWritesTest extends AnyWordSpec with Matchers {
+  private val threads: ThreadMXBean = ManagementFactory.getThreadMXBean.asInstanceOf[ThreadMXBean]
+
+  private def allocatedBytes(operation: => Any): Long = {
+    val before = threads.getCurrentThreadAllocatedBytes
+    operation
+    threads.getCurrentThreadAllocatedBytes - before
+  }
+
   "mapWrites" should {
     "write each entry" in {
       mapWrites[Int, String](_.toString, Writes.StringWrites).writes(Map(1 -> "a", 2 -> "b")) should be(Json.obj("1" -> "a", "2" -> "b"))
     }
 
-    "write entries in a time proportional to their count" in {
-      val count = 50000
-      val entries = (0 until count).map(i => i -> "value").toMap
-      val start = System.nanoTime()
+    "allocate memory proportionally to the count of entries" in {
+      val writes = mapWrites[Int, String](_.toString, Writes.StringWrites)
+      def entries(count: Int): Map[Int, String] = (0 until count).map(i => i -> "value").toMap
+      val (small, large) = (entries(2000), entries(4000))
+      writes.writes(small)
 
-      val result = mapWrites[Int, String](_.toString, Writes.StringWrites).writes(entries)
-
-      Duration.ofNanos(System.nanoTime() - start).toSeconds should be < 5L
-      result.value.size should be(count)
+      // Copying the entries already written for each entry multiplies it by 4
+      allocatedBytes(writes.writes(large)) should be < 3 * allocatedBytes(writes.writes(small))
     }
   }
 }
