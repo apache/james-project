@@ -111,9 +111,16 @@ Example configuration:
 ....
 
 == MaxRcptHandler
-If activated you can limit the maximal recipients.
+Limits the number of recipients of a mail. The `RCPT` commands over the limit are answered `452 4.5.3`: the recipients
+accepted before are kept and the client is expected to send the mail again to the other ones.
 
-This handler should be considered experimental.
+Available for both SMTP and LMTP. The shipped configurations enable it with a limit of 1000 recipients. There is no limit
+when it is not configured.
+
+`maxRcpt` defaults to 1000, `0` meaning no limit. Negative values prevent the startup.
+
+A recipient that a hook declared before accepts is not checked, hence declare `MaxRcptHandler` first when using
+`SupressDuplicateRcptHandler` or `AcceptRecipientIfRelayingIsAllowed`.
 
 Example configuration:
 
@@ -122,7 +129,7 @@ Example configuration:
 <handlerchain>
     <!-- ... -->
     <handler class="org.apache.james.smtpserver.fastfail.MaxRcptHandler">
-        <maxRcpt>10</maxRcpt>
+        <maxRcpt>1000</maxRcpt>
     </handler>
 </handlerchain>
 ....

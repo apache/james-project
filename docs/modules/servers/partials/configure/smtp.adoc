@@ -210,6 +210,8 @@ If none is specified a default is generated
 | handlerchain
 | The configuration handler chain. See xref:{pages-path}/configure/smtp-hooks.adoc[this page] for configuring out-of the
 box extra SMTP handlers and hooks.
+The shipped configuration limits the recipients of a mail to 1000 with
+xref:{pages-path}/configure/smtp-hooks.adoc#_maxrcpthandler[MaxRcptHandler].
 
 | bossWorkerCount
 | Set the maximum count of boss threads. Boss threads are responsible for accepting incoming SMTP connections

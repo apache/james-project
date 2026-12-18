@@ -53,6 +53,7 @@ import org.apache.james.dnsservice.api.DNSService;
 import org.apache.james.protocols.netty.AbstractChannelPipelineFactory;
 import org.apache.james.rrt.lib.MappingSource;
 import org.apache.james.server.core.configuration.Configuration;
+import org.apache.james.smtpserver.fastfail.MaxRcptHandler;
 import org.apache.mailet.Mail;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
@@ -1100,6 +1101,72 @@ public class SMTPServerTest {
 
         smtpProtocol1.quit();
 
+    }
+
+    @Test
+    void recipientsShouldNotBeLimitedWithoutMaxRcptHandler() throws Exception {
+        init(smtpConfiguration);
+
+        SMTPClient client = clientWithRecipients(MaxRcptHandler.DEFAULT_MAX_RCPT + 1);
+
+        assertThat(client.getReplyCode()).isEqualTo(250);
+    }
+
+    @Test
+    void recipientsShouldBeLimitedTo1000WhenMaxRcptIsMissing() throws Exception {
+        smtpConfiguration.addProperty("handlerchain.handler.[@class]", MaxRcptHandler.class.getName());
+        init(smtpConfiguration);
+
+        SMTPClient client = clientWithRecipients(MaxRcptHandler.DEFAULT_MAX_RCPT);
+        client.addRecipient("other@localhost");
+        assertThat(client.getReplyString()).startsWith("452 4.5.3");
+
+        client.sendShortMessageData("Subject: test\r\n\r\nbody\r\n");
+        assertThat(client.getReplyCode()).isEqualTo(250);
+        assertThat(testSystem.queue.getLastMail().getRecipients()).hasSize(MaxRcptHandler.DEFAULT_MAX_RCPT);
+    }
+
+    @Test
+    void postmasterShouldBeLimitedToo() throws Exception {
+        smtpConfiguration.setMaxRcpt(1);
+        init(smtpConfiguration);
+
+        SMTPClient client = clientWithRecipients(1);
+        client.addRecipient("postmaster@localhost");
+
+        assertThat(client.getReplyCode()).isEqualTo(452);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, MaxRcptHandler.DEFAULT_MAX_RCPT + 1})
+    void configuredMaxRcptShouldBeApplied(int maxRcpt) throws Exception {
+        smtpConfiguration.setMaxRcpt(maxRcpt);
+        init(smtpConfiguration);
+
+        SMTPClient client = clientWithRecipients(MaxRcptHandler.DEFAULT_MAX_RCPT + 1);
+
+        assertThat(client.getReplyCode()).isEqualTo(250);
+    }
+
+    @Test
+    void negativeMaxRcptShouldBeRejected() {
+        smtpConfiguration.setMaxRcpt(-1);
+
+        assertThatThrownBy(() -> init(smtpConfiguration))
+            .hasStackTraceContaining("'maxRcpt' must be positive, or 0 for no limit");
+    }
+
+    private SMTPClient clientWithRecipients(int count) throws Exception {
+        SMTPClient client = new SMTPClient();
+        InetSocketAddress bindedAddress = testSystem.getBindedAddress();
+        client.connect(bindedAddress.getAddress().getHostAddress(), bindedAddress.getPort());
+        client.helo("localhost");
+        client.setSender("mail_sender1@james.apache.org");
+        for (int i = 0; i < count; i++) {
+            client.addRecipient("test" + i + "@localhost");
+        }
+        assertThat(client.getReplyCode()).isEqualTo(250);
+        return client;
     }
 
     @Test

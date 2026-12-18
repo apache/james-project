@@ -78,4 +78,13 @@ public class MaxRcptHandlerTest {
         assertThat(HookReturnCode.declined()).describedAs("Not Rejected..").isEqualTo(resp);
     }
 
+    @Test
+    void zeroShouldMeanNoLimit() throws Exception {
+        MaxRcptHandler handler = new MaxRcptHandler();
+
+        handler.setMaxRcpt(0);
+
+        assertThat(handler.doRcpt(setupMockedSession(3), MaybeSender.nullSender(), new MailAddress("test@test")).getResult())
+            .isEqualTo(HookReturnCode.declined());
+    }
 }

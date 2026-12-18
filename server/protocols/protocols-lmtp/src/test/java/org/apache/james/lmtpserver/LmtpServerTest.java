@@ -85,6 +85,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.github.fge.lambdas.Throwing;
 import com.google.inject.name.Names;
@@ -336,6 +338,42 @@ class LmtpServerTest {
                     .as("no INBOX is created as nothing is delivered")
                     .isFalse();
             }
+        }
+    }
+
+    @Nested
+    class MaxRcptTest {
+        @ParameterizedTest
+        @ValueSource(strings = {"lmtpmaxrcpt.xml", "lmtpmailetmaxrcpt.xml"})
+        void recipientsOverMaxRcptShouldBeTemporarilyRejected(String configuration) throws Exception {
+            assertThat(replyToThirdRecipient(configuration)).startsWith("452 4.5.3");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"lmtp.xml", "lmtpmailet.xml"})
+        void recipientsShouldNotBeLimitedWithoutMaxRcptHandler(String configuration) throws Exception {
+            assertThat(replyToThirdRecipient(configuration)).startsWith("250");
+        }
+
+        private String replyToThirdRecipient(String configuration) throws Exception {
+            lmtpServerFactory = createLMTPServer(createMockProtocolHandlerLoaderBase()
+                .put(binder -> binder.bind(MailProcessor.class).toInstance(new RecordingMailProcessor()))
+                .put(binder -> binder.bind(MailboxManager.class).annotatedWith(Names.named("mailboxmanager")).toInstance(mock(MailboxManager.class)))
+                .build(), configuration);
+            SocketChannel server = SocketChannel.open();
+            server.connect(new InetSocketAddress(LOCALHOST_IP, getLmtpPort(lmtpServerFactory)));
+            readBytes(server);
+
+            server.write(ByteBuffer.wrap(("LHLO " + DOMAIN + "\r\n").getBytes(StandardCharsets.UTF_8)));
+            readBytes(server);
+            server.write(ByteBuffer.wrap(("MAIL FROM: <bob@" + DOMAIN + ">\r\n").getBytes(StandardCharsets.UTF_8)));
+            readBytes(server);
+            for (int i = 0; i < 2; i++) {
+                server.write(ByteBuffer.wrap("RCPT TO: <bob@examplebis.local>\r\n".getBytes(StandardCharsets.UTF_8)));
+                assertThat(new String(readBytes(server), StandardCharsets.UTF_8)).startsWith("250");
+            }
+            server.write(ByteBuffer.wrap("RCPT TO: <cedric@examplebis.local>\r\n".getBytes(StandardCharsets.UTF_8)));
+            return new String(readBytes(server), StandardCharsets.UTF_8);
         }
     }
 

@@ -148,6 +148,10 @@
          
         <!-- The configuration handler chain -->
         <handlerchain>
+            <!-- Limits the recipients of a mail, 0 meaning no limit. Remove this handler to accept any number of recipients -->
+            <handler class="org.apache.james.smtpserver.fastfail.MaxRcptHandler">
+                <maxRcpt>1000</maxRcpt>
+            </handler>
 
             <!-- This connect handler can be used to enable POP3 before SMTP support -->
             <!-- Plz note that only the ip get stored to indentify an authenticated client -->
@@ -232,13 +236,6 @@
             <!-- If you want James to act as a spamtrap or honeypot, you may comment ValidRcptHandler -->
             <!-- and implement the needed processors in spoolmanager.xml -->
             <handler class="org.apache.james.smtpserver.fastfail.ValidRcptHandler"/>
-            
-            <!-- If activated you can limit the maximal recipients -->
-            <!-- 
-            <handler class="org.apache.james.smtpserver.fastfail.MaxRcptHandler">
-                <maxRcpt>10</maxRcpt>               
-            </handler>
-             -->
             
             <!-- If uncomment this block you can enable greylisting. For more infos-->
             <!-- how greylisting work see: http://projects.puremagic.com/greylisting/whitepaper.html -->
