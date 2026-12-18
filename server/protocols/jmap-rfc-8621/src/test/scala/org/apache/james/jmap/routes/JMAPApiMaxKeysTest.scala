@@ -102,7 +102,7 @@ class JMAPApiMaxKeysTest extends AnyWordSpec with Matchers {
   private def objectOf(size: Int): JsObject = JsObject((0 until size).map(i => s"key$i" -> JsTrue))
 
   private def tooManyKeys(maximum: Int, callId: String): JsArray =
-    tooLarge(s"An object of the arguments has more than $maximum keys", callId)
+    tooLarge(s"An object of the arguments has more than $maximum keys, or more than 32 keys sharing a hash code", callId)
 
   private def tooLarge(description: String, callId: String): JsArray =
     Json.arr("error", Json.obj("type" -> "requestTooLarge", "description" -> description), callId)

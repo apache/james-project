@@ -42,9 +42,17 @@ class EmailSetSerializer @Inject()(messageIdFactory: MessageId.Factory, mailboxI
         case (property, value) => EntryValidation.from(property, value)
       }.toSeq)
 
+    private def patchedKeys(entries: Seq[EntryValidation]): Iterable[Any] = entries.view.collect {
+      case KeywordAddition(keyword) => keyword
+      case KeywordRemoval(keyword) => keyword
+      case MailboxAddition(id) => id
+      case MailboxRemoval(id) => id
+    }
+
     private def asEmailSetUpdate(entries: Seq[EntryValidation]): JsResult[EmailSetUpdate] =
       entries.flatMap(_.asJsError)
         .headOption
+        .orElse(SharedHashCodes.findError(patchedKeys(entries)))
         .getOrElse({
           val mailboxReset: Option[MailboxIds] = entries.flatMap {
             case update: MailboxReset => Some(update)

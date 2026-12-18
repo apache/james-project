@@ -22,6 +22,7 @@ import jakarta.inject.Inject
 import org.apache.james.jmap.core.CapabilityIdentifier.CapabilityIdentifier
 import org.apache.james.jmap.core.Invocation.MethodName
 import org.apache.james.jmap.core.{CapabilityFactory, ErrorCode, Invocation, JmapRfc8621Configuration, MaxCallsInRequest, MissingCapabilityException, RequestObject, ResponseObject}
+import org.apache.james.jmap.json.SharedHashCodes
 import org.apache.james.jmap.method.{InvocationWithContext, Method}
 import org.apache.james.mailbox.MailboxSession
 import org.slf4j.{Logger, LoggerFactory}
@@ -122,10 +123,10 @@ class JMAPApi (methods: Set[Method], defaultCapabilities: Set[CapabilityIdentifi
       .onErrorResume(throwable => SMono.just(InvocationWithContext(Invocation.error(ErrorCode.ServerFail, throwable.getMessage, invocation.invocation.methodCallId), invocation.processingContext)))
 
   private def validateKeys(invocation: Invocation): Either[TooLargeArgumentsException, Invocation] =
-    if (JsonSize.existsKeys(invocation.arguments.value)(_.size > configuration.maxKeysInObject)) {
+    if (JsonSize.existsKeys(invocation.arguments.value)(keys => keys.size > configuration.maxKeysInObject || SharedHashCodes.areTooMany(keys))) {
       // The error on the number of objects of a /set call is more precise
       Left(TooLargeArgumentsException(validateSetObjectCount(invocation).left.getOrElse(
-        s"An object of the arguments has more than ${configuration.maxKeysInObject} keys")))
+        s"An object of the arguments has more than ${configuration.maxKeysInObject} keys, or more than ${SharedHashCodes.MAX_KEYS_PER_HASH_CODE} keys sharing a hash code")))
     } else {
       Right(invocation)
     }
