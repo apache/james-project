@@ -184,7 +184,8 @@ class MailboxGetMethod @Inject() (serializer: MailboxSerializer,
             mailboxSession = mailboxSession,
             subscriptions = subscriptions,
             allMailboxesMetadata = mailboxes,
-            quotaLoader = quotaLoader))
+            quotaLoader = quotaLoader),
+            maxConcurrency = 5)
       }
 
   private def getAllMailboxesMetaData(capabilities: Set[CapabilityIdentifier], mailboxSession: MailboxSession): SMono[Map[MailboxPath, MailboxMetaData]] =
