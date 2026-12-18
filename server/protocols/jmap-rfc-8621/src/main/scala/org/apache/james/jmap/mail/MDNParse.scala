@@ -27,6 +27,7 @@ import org.apache.james.mailbox.model.MessageId
 import org.apache.james.mdn.MDN
 import org.apache.james.mime4j.dom.Message
 
+import scala.collection.immutable.TreeMap
 import scala.jdk.CollectionConverters._
 import scala.jdk.OptionConverters._
 
@@ -94,7 +95,8 @@ object MDNParsed {
         .filter(error => error.nonEmpty),
       extensionFields = Option(report.getExtensionFields.asScala
         .map(extension => (extension.getFieldName, extension.getRawValue))
-        .toMap).filter(_.nonEmpty))
+        // Sorted by name: does not rely on the hash codes of the names
+        .to(TreeMap)).filter(_.nonEmpty))
   }
 }
 
