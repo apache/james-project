@@ -84,8 +84,9 @@ public class FileBlobStoreDAO implements BlobStoreDAO {
     public InputStreamBlob read(BucketName bucketName, BlobId blobId) throws ObjectStoreIOException, ObjectNotFoundException {
         File blob = getBlobFile(bucketName, blobId);
         try {
-            return InputStreamBlob.of(new FileInputStream(blob), readMetadata(blob.toPath()));
-        } catch (FileNotFoundException e) {
+            BlobMetadata metadata = readMetadata(blob.toPath());
+            return InputStreamBlob.of(new FileInputStream(blob), metadata);
+        } catch (FileNotFoundException | ObjectNotFoundException e) {
             throw new ObjectNotFoundException(String.format("Cannot locate %s within %s", blobId.asString(), bucketName.asString()), e);
         }
     }
