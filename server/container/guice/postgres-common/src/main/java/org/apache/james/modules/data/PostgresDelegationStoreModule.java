@@ -31,7 +31,6 @@ public class PostgresDelegationStoreModule extends AbstractModule {
     @Override
     public void configure() {
         bind(DelegationStore.class).to(PostgresDelegationStore.class);
-        bind(PostgresDelegationStore.UserExistencePredicate.class).to(PostgresDelegationStore.UserExistencePredicateImplementation.class);
 
         Multibinder.newSetBinder(binder(), UsernameChangeTaskStep.class)
             .addBinding().to(DelegationUsernameChangeTaskStep.class);

@@ -22,7 +22,6 @@ package org.apache.james.user.postgres;
 import static org.apache.james.backends.postgres.utils.PostgresExecutor.DEFAULT_INJECT;
 import static org.apache.james.user.postgres.PostgresUserDataDefinition.PostgresUserTable.ALGORITHM;
 import static org.apache.james.user.postgres.PostgresUserDataDefinition.PostgresUserTable.AUTHORIZED_USERS;
-import static org.apache.james.user.postgres.PostgresUserDataDefinition.PostgresUserTable.DELEGATED_USERS;
 import static org.apache.james.user.postgres.PostgresUserDataDefinition.PostgresUserTable.HASHED_PASSWORD;
 import static org.apache.james.user.postgres.PostgresUserDataDefinition.PostgresUserTable.TABLE;
 import static org.apache.james.user.postgres.PostgresUserDataDefinition.PostgresUserTable.TABLE_NAME;
@@ -46,19 +45,20 @@ import org.apache.james.user.lib.UsersDAO;
 import org.apache.james.user.lib.model.Algorithm;
 import org.apache.james.user.lib.model.DefaultUser;
 import org.jooq.Condition;
-import org.jooq.DSLContext;
-import org.jooq.Field;
-import org.jooq.Record;
-import org.jooq.UpdateConditionStep;
 import org.jooq.impl.DSL;
 
 import com.google.common.base.Preconditions;
-import com.google.common.collect.ImmutableList;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 public class PostgresUsersDAO implements UsersDAO {
+    /**
+     * Delegations are stored on the row of the delegator, upserted when missing: for a user of another repository
+     * (LDAP), or one deleted meanwhile. Such a row has no password: it is not an account.
+     */
+    private static final Condition IS_ACCOUNT = HASHED_PASSWORD.isNotNull();
+
     private final PostgresExecutor postgresExecutor;
     private final Algorithm algorithm;
     private final Algorithm.HashingMode fallbackHashingMode;
@@ -83,7 +83,8 @@ public class PostgresUsersDAO implements UsersDAO {
 
     private Mono<DefaultUser> getUserByNameReactive(Username name) {
         return postgresExecutor.executeRow(dsl -> Mono.from(dsl.selectFrom(TABLE_NAME)
-                .where(USERNAME.eq(name.asString()))))
+                .where(USERNAME.eq(name.asString()))
+                .and(IS_ACCOUNT)))
             .map(record -> new DefaultUser(name, record.get(HASHED_PASSWORD),
                 Algorithm.of(record.get(ALGORITHM), fallbackHashingMode), algorithm));
     }
@@ -97,6 +98,9 @@ public class PostgresUsersDAO implements UsersDAO {
                 .set(HASHED_PASSWORD, defaultUser.getHashedPassword())
                 .set(ALGORITHM, defaultUser.getHashAlgorithm().asString())
                 .where(USERNAME.eq(user.getUserName().asString()))
+                // A row holding only delegations is not an account: setting its password would grant its authorized
+                // users access to a new account, see addUser
+                .and(IS_ACCOUNT)
                 .returning(USERNAME)))
             .map(record -> record.get(USERNAME))
             .blockOptional()
@@ -109,16 +113,22 @@ public class PostgresUsersDAO implements UsersDAO {
 
     @Override
     public void removeUser(Username name) throws UsersRepositoryException {
-        // The reverse delegation index is stored on the user row: clean delegations before dropping it, otherwise the
-        // removed user would stay authorized on its delegators accounts, and a re-created account would inherit it.
-        removeDelegations(name).block();
-
-        boolean executed = postgresExecutor.executeRow(dslContext -> Mono.from(dslContext.deleteFrom(TABLE_NAME)
-                .where(USERNAME.eq(name.asString()))
-                .returning(USERNAME)))
-            .map(record -> record.get(USERNAME))
-            .blockOptional()
-            .isPresent();
+        // The removed user must not stay authorized on its delegators accounts: a re-created account would inherit it
+        Condition rowsToLock = USERNAME.eq(name.asString()).or(AUTHORIZED_USERS.contains(new String[]{name.asString()}));
+        // Rows are locked by username first: two removals locking each other's rows in opposite orders would deadlock
+        boolean executed = postgresExecutor.executeTransaction(dslContext -> Flux.from(dslContext.select(USERNAME)
+                    .from(TABLE_NAME)
+                    .where(rowsToLock)
+                    .orderBy(USERNAME)
+                    .forUpdate())
+                .then(Mono.from(dslContext.update(TABLE_NAME)
+                    .set(DSL.field(AUTHORIZED_USERS.getName()), (Object) DSL.field("array_remove(" + AUTHORIZED_USERS.getName() + ", ?)", name.asString()))
+                    .where(AUTHORIZED_USERS.contains(new String[]{name.asString()}))))
+                .then(Mono.from(dslContext.deleteFrom(TABLE_NAME)
+                    .where(USERNAME.eq(name.asString()))
+                    .returning(USERNAME)))
+                .hasElement())
+            .block();
 
         if (!executed) {
             throw new UsersRepositoryException("Unable to update user");
@@ -132,12 +142,12 @@ public class PostgresUsersDAO implements UsersDAO {
 
     @Override
     public Mono<Boolean> containsReactive(Username name) {
-        return postgresExecutor.executeExists(dsl -> dsl.selectOne().from(TABLE_NAME).where(USERNAME.eq(name.asString())));
+        return postgresExecutor.executeExists(dsl -> dsl.selectOne().from(TABLE_NAME).where(USERNAME.eq(name.asString())).and(IS_ACCOUNT));
     }
 
     @Override
     public int countUsers() {
-        return postgresExecutor.executeRow(dsl -> Mono.from(dsl.select(count()).from(TABLE_NAME)))
+        return postgresExecutor.executeRow(dsl -> Mono.from(dsl.select(count()).from(TABLE_NAME).where(IS_ACCOUNT)))
             .map(record -> record.get(0, Integer.class))
             .block();
     }
@@ -167,6 +177,7 @@ public class PostgresUsersDAO implements UsersDAO {
         return postgresExecutor.executeRowsPaginated((dslContext, lastRecord) -> dslContext.select(USERNAME)
                 .from(TABLE_NAME)
                 .where(condition)
+                .and(IS_ACCOUNT)
                 .and(lastRecord.map(record -> USERNAME.greaterThan(record.get(USERNAME))).orElseGet(DSL::noCondition))
                 .orderBy(USERNAME))
             .map(record -> Username.of(record.get(USERNAME)));
@@ -180,104 +191,70 @@ public class PostgresUsersDAO implements UsersDAO {
         postgresExecutor.executeRow(dslContext -> Mono.from(dslContext.insertInto(TABLE_NAME, USERNAME, HASHED_PASSWORD, ALGORITHM)
                 .values(user.getUserName().asString(), user.getHashedPassword(), user.getHashAlgorithm().asString())
                 .onConflictOnConstraint(USERNAME_PRIMARY_KEY)
-                .doNothing()
+                // A row without password only holds the users authorized while it was not an account (see IS_ACCOUNT):
+                // the account takes it over without them, as removeUser does: a new account must not grant access to anybody.
+                .doUpdate()
+                .set(HASHED_PASSWORD, user.getHashedPassword())
+                .set(ALGORITHM, user.getHashAlgorithm().asString())
+                .set(AUTHORIZED_USERS, (String[]) null)
+                .where(DSL.field(TABLE.getName() + "." + HASHED_PASSWORD.getName()).isNull())
                 .returning(USERNAME)))
             .switchIfEmpty(Mono.error(new AlreadyExistInUsersRepositoryException("User with username " + username + " already exist!")))
             .block();
     }
 
-    public Mono<Void> addAuthorizedUser(Username baseUser, Username userWithAccess, boolean targetUserExists) {
-        return addUserToList(AUTHORIZED_USERS, baseUser, userWithAccess)
-            .then(addDelegatedUser(baseUser, userWithAccess, targetUserExists));
-    }
-
-    private Mono<Void> addDelegatedUser(Username baseUser, Username userWithAccess, boolean targetUserExists) {
-        if (targetUserExists) {
-            return addUserToList(DELEGATED_USERS, userWithAccess, baseUser);
-        } else {
-            return Mono.empty();
-        }
-    }
-
-    private Mono<Void> addUserToList(Field<String[]> field, Username baseUser, Username targetUser) {
-        String fullAuthorizedUsersColumnName = TABLE.getName() + "." + field.getName();
-        return postgresExecutor.executeVoid(dslContext ->
-            Mono.from(dslContext.insertInto(TABLE_NAME)
-                .set(USERNAME, baseUser.asString())
-                .set(field, DSL.array(targetUser.asString()))
-                .onConflict(USERNAME)
-                .doUpdate()
-                .set(DSL.field(field.getName()),
-                    (Object) DSL.field("array_append(coalesce(" + fullAuthorizedUsersColumnName + ", array[]::varchar[]), ?)",
-                        targetUser.asString()))
-                .where(DSL.field(fullAuthorizedUsersColumnName).isNull()
-                    .or(DSL.field(fullAuthorizedUsersColumnName).notContains(new String[]{targetUser.asString()})))));
+    /**
+     * A delegation is stored once, in the authorized users of the delegator: delegated users are read from it, see
+     * {@link #getDelegatedToUsers(Username)}. Each change of a delegation thus updates a single row.
+     */
+    public Mono<Void> addAuthorizedUser(Username baseUser, Username userWithAccess) {
+        String fullAuthorizedUsersColumnName = TABLE.getName() + "." + AUTHORIZED_USERS.getName();
+        return postgresExecutor.executeVoid(dslContext -> Mono.from(dslContext.insertInto(TABLE_NAME)
+            .set(USERNAME, baseUser.asString())
+            .set(AUTHORIZED_USERS, DSL.array(userWithAccess.asString()))
+            .onConflict(USERNAME)
+            .doUpdate()
+            .set(DSL.field(AUTHORIZED_USERS.getName()),
+                (Object) DSL.field("array_append(coalesce(" + fullAuthorizedUsersColumnName + ", array[]::varchar[]), ?)",
+                    userWithAccess.asString()))
+            .where(DSL.field(fullAuthorizedUsersColumnName).isNull()
+                .or(DSL.field(fullAuthorizedUsersColumnName).notContains(new String[]{userWithAccess.asString()})))));
     }
 
     public Mono<Void> removeAuthorizedUser(Username baseUser, Username userWithAccess) {
-        return removeUserInAuthorizedList(baseUser, userWithAccess)
-            .then(removeUserInDelegatedList(userWithAccess, baseUser));
+        return postgresExecutor.executeVoid(dslContext -> Mono.from(dslContext.update(TABLE_NAME)
+            .set(DSL.field(AUTHORIZED_USERS.getName()),
+                (Object) DSL.field("array_remove(" + AUTHORIZED_USERS.getName() + ", ?)", userWithAccess.asString()))
+            .where(USERNAME.eq(baseUser.asString()))
+            .and(AUTHORIZED_USERS.isNotNull())));
     }
 
     public Mono<Void> removeDelegatedToUser(Username baseUser, Username delegatedToUser) {
-        return removeUserInDelegatedList(baseUser, delegatedToUser)
-            .then(removeUserInAuthorizedList(delegatedToUser, baseUser));
-    }
-
-    private Mono<Void> removeUserInAuthorizedList(Username baseUser, Username targetUser) {
-        return removeUserFromList(AUTHORIZED_USERS, baseUser, targetUser);
-    }
-
-    private Mono<Void> removeUserInDelegatedList(Username baseUser, Username targetUser) {
-        return removeUserFromList(DELEGATED_USERS, baseUser, targetUser);
-    }
-
-    private Mono<Void> removeUserFromList(Field<String[]> field, Username baseUser, Username targetUser) {
-        return postgresExecutor.executeVoid(dslContext ->
-            Mono.from(createQueryRemoveUserFromList(dslContext, field, baseUser, targetUser)));
-    }
-
-    private UpdateConditionStep<Record> createQueryRemoveUserFromList(DSLContext dslContext, Field<String[]> field, Username baseUser, Username targetUser) {
-        return dslContext.update(TABLE_NAME)
-            .set(DSL.field(field.getName()),
-                (Object) DSL.field("array_remove(" + field.getName() + ", ?)",
-                    targetUser.asString()))
-            .where(USERNAME.eq(baseUser.asString()))
-            .and(DSL.field(field.getName()).isNotNull());
-    }
-
-    private Mono<Void> removeDelegations(Username name) {
-        return getDelegatedToUsers(name)
-            .concatMap(delegator -> removeAuthorizedUser(delegator, name))
-            .then(removeAllAuthorizedUsers(name));
+        return removeAuthorizedUser(delegatedToUser, baseUser);
     }
 
     public Mono<Void> removeAllAuthorizedUsers(Username baseUser) {
-        return getAuthorizedUsers(baseUser)
-            .collect(ImmutableList.toImmutableList())
-            .flatMap(usernames -> postgresExecutor.executeVoid(dslContext ->
-                Mono.from(dslContext.batch(usernames.stream()
-                    .map(username -> createQueryRemoveUserFromList(dslContext, DELEGATED_USERS, username, baseUser))
-                    .collect(ImmutableList.toImmutableList())))))
-            .then(postgresExecutor.executeVoid(dslContext -> Mono.from(dslContext.update(TABLE_NAME)
-                .setNull(AUTHORIZED_USERS)
-                .where(USERNAME.eq(baseUser.asString())))));
+        return postgresExecutor.executeVoid(dslContext -> Mono.from(dslContext.update(TABLE_NAME)
+            .set(AUTHORIZED_USERS, (String[]) null)
+            .where(USERNAME.eq(baseUser.asString()))));
     }
 
     public Flux<Username> getAuthorizedUsers(Username name) {
-        return getUsersFromList(AUTHORIZED_USERS, name);
-    }
-
-    public Flux<Username> getDelegatedToUsers(Username name) {
-        return getUsersFromList(DELEGATED_USERS, name);
-    }
-
-    public Flux<Username> getUsersFromList(Field<String[]> field, Username name) {
-        return postgresExecutor.executeRow(dslContext -> Mono.from(dslContext.select(field)
+        return postgresExecutor.executeRow(dslContext -> Mono.from(dslContext.select(AUTHORIZED_USERS)
                 .from(TABLE_NAME)
                 .where(USERNAME.eq(name.asString()))))
-            .flatMapMany(record -> Optional.ofNullable(record.get(field))
+            .flatMapMany(record -> Optional.ofNullable(record.get(AUTHORIZED_USERS))
                 .map(Flux::fromArray).orElse(Flux.empty()))
             .map(Username::of);
+    }
+
+    /**
+     * The users who authorized this one, read with the GIN index on authorized users.
+     */
+    public Flux<Username> getDelegatedToUsers(Username name) {
+        return postgresExecutor.executeRows(dslContext -> Flux.from(dslContext.select(USERNAME)
+                .from(TABLE_NAME)
+                .where(AUTHORIZED_USERS.contains(new String[]{name.asString()}))))
+            .map(record -> Username.of(record.get(USERNAME)));
     }
 }

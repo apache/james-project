@@ -20,6 +20,7 @@
 package org.apache.james.user.postgres;
 
 import org.apache.james.backends.postgres.PostgresDataDefinition;
+import org.apache.james.backends.postgres.PostgresIndex;
 import org.apache.james.backends.postgres.PostgresTable;
 import org.jooq.Field;
 import org.jooq.Name;
@@ -36,6 +37,10 @@ public interface PostgresUserDataDefinition {
         Field<String> HASHED_PASSWORD = DSL.field("hashed_password", SQLDataType.VARCHAR);
         Field<String> ALGORITHM = DSL.field("algorithm", SQLDataType.VARCHAR(100));
         Field<String[]> AUTHORIZED_USERS = DSL.field("authorized_users", SQLDataType.VARCHAR.getArrayDataType());
+        /**
+         * Neither read nor written anymore: delegated users are read from AUTHORIZED_USERS, see AUTHORIZED_USERS_INDEX.
+         * Kept so that the table is unchanged, it can be dropped.
+         */
         Field<String[]> DELEGATED_USERS = DSL.field("delegated_users", SQLDataType.VARCHAR.getArrayDataType());
 
         Name USERNAME_PRIMARY_KEY = DSL.name("users_username_pk");
@@ -50,9 +55,16 @@ public interface PostgresUserDataDefinition {
                 .constraint(DSL.constraint(USERNAME_PRIMARY_KEY).primaryKey(USERNAME))))
             .disableRowLevelSecurity()
             .build();
+
+        // Reads the users who authorized a given user: `authorized_users @> array[username]`.
+        // jOOQ cannot express USING gin: it is appended to the table name.
+        PostgresIndex AUTHORIZED_USERS_INDEX = PostgresIndex.name("users_authorized_users_index")
+            .createIndexStep((dsl, indexName) -> dsl.createIndexIfNotExists(indexName)
+                .on(DSL.table(TABLE_NAME.getName() + " USING gin"), AUTHORIZED_USERS));
     }
 
     PostgresDataDefinition MODULE = PostgresDataDefinition.builder()
         .addTable(PostgresUserTable.TABLE)
+        .addIndex(PostgresUserTable.AUTHORIZED_USERS_INDEX)
         .build();
 }
