@@ -165,11 +165,13 @@ public class FileProtocolSessionBuilder extends ProtocolSessionBuilder {
                 }
                 if (clientMsg.endsWith("{}") || clientMsg.endsWith("{+}")) {
                     List<ProtocolSession.LiteralPart> parts = literalParts();
-                    if (!parts.isEmpty()) {
-                        session.literal(sessionNumber, clientMsg, parts, location);
-                        lastClientMsg = clientMsg;
-                        return;
+                    if (parts.isEmpty()) {
+                        throw new Exception("A 'C:' line ending with '{}' or '{+}' must be followed by 'L:' or 'L-:' lines"
+                            + " (use an empty 'L-:' line for an empty literal)");
                     }
+                    session.literal(sessionNumber, clientMsg, parts, location);
+                    lastClientMsg = clientMsg;
+                    return;
                 }
                 session.cl(sessionNumber, clientMsg, location);
                 lastClientMsg = clientMsg;

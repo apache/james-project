@@ -33,6 +33,8 @@ import org.apache.james.mpt.api.Session;
 import org.apache.james.mpt.protocol.FileProtocolSessionBuilder;
 import org.apache.james.mpt.protocol.ProtocolSession;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ProtocolSessionSyntaxTest {
 
@@ -184,6 +186,28 @@ class ProtocolSessionSyntaxTest {
         assertThat(session.written).containsExactly(
             "A1 APPEND INBOX {15+}", "RAW:Subject: é\r\n\r\n", "",
             "A2 LOGIN {6}", "RAW:björn", " secret");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"C: A1 APPEND INBOX {}\n", "C: A1 APPEND INBOX {+}\n", "C: A1 APPEND INBOX {}\nS: A1 OK.*\n"})
+    void literalWithoutContentLinesShouldBeRejected(String script) {
+        assertThatThrownBy(() -> parse("# comment\n" + script))
+            .hasMessageContaining("test:2")
+            .hasMessageContaining("must be followed by 'L:' or 'L-:' lines");
+    }
+
+    @Test
+    void emptyLiteralShouldBeSentWithAZeroSize() throws Exception {
+        ProtocolSession protocolSession = parse("""
+            C: A1 APPEND INBOX {+}
+            L-:
+            C:
+            """);
+        ScriptedSession session = new ScriptedSession();
+
+        protocolSession.runSessions(new Session[] {session});
+
+        assertThat(session.written).containsExactly("A1 APPEND INBOX {0+}", "RAW:", "");
     }
 
     @Test
