@@ -29,6 +29,28 @@ import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableList;
 
 public class FlagsUpdateStageResult {
+    /**
+     * Gathers many results in a time proportional to their count, whereas {@link #merge(FlagsUpdateStageResult)} copies them.
+     */
+    public static class Builder {
+        private final ImmutableList.Builder<ComposedMessageId> failed = ImmutableList.builder();
+        private final ImmutableList.Builder<UpdatedFlags> succeeded = ImmutableList.builder();
+
+        public Builder add(FlagsUpdateStageResult result) {
+            failed.addAll(result.failed);
+            succeeded.addAll(result.succeeded);
+            return this;
+        }
+
+        public FlagsUpdateStageResult build() {
+            return new FlagsUpdateStageResult(failed.build(), succeeded.build());
+        }
+    }
+
+    public static Builder builder() {
+        return new Builder();
+    }
+
     public static FlagsUpdateStageResult success(UpdatedFlags updatedFlags) {
         return new FlagsUpdateStageResult(ImmutableList.of(), ImmutableList.of(updatedFlags));
     }

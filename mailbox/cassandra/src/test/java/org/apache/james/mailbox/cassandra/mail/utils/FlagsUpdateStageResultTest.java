@@ -157,4 +157,22 @@ class FlagsUpdateStageResultTest {
             .isFalse();
     }
 
+    @Test
+    void builderShouldGatherResultsInOrder() {
+        FlagsUpdateStageResult result = FlagsUpdateStageResult.builder()
+            .add(FlagsUpdateStageResult.success(UPDATED_FLAGS))
+            .add(FlagsUpdateStageResult.fail(UID))
+            .add(FlagsUpdateStageResult.none())
+            .add(FlagsUpdateStageResult.success(OTHER_UPDATED_FLAGS))
+            .add(FlagsUpdateStageResult.fail(OTHER_UID))
+            .build();
+
+        assertThat(result.getSucceeded()).containsExactly(UPDATED_FLAGS, OTHER_UPDATED_FLAGS);
+        assertThat(result.getFailed()).containsExactly(UID, OTHER_UID);
+    }
+
+    @Test
+    void builderShouldReturnNoneByDefault() {
+        assertThat(FlagsUpdateStageResult.builder().build()).isEqualTo(FlagsUpdateStageResult.none());
+    }
 }
