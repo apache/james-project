@@ -130,6 +130,14 @@ for each FETCH, SEARCH, STORE, EXPUNGE or CLOSE. Its deletion, its renaming or a
 discards it at once.
 It is an optional duration, for instance `30s` (milliseconds when no unit is given). Defaults to `60s`. `0` disables this cache.
 
+| `maxFetchedPartSections`
+| Sets the maximum number of distinct sections of body parts that a `FETCH` or `UID FETCH` command may request, as the message is
+read again for each of them. `BODY[1]`, `BODY[1.MIME]`, `BODY[1.HEADER]` and `BODY[1.TEXT]` are four sections. `BODY.PEEK[1]` and
+`BODY[1]<0.100>` are the same section as `BODY[1]`, and `BODY[1.HEADER.FIELDS (Subject)]` as `BODY[1.HEADER]`. Sections without part
+number, like `BODY[]` or `BODY[HEADER]`, are not counted.
+Commands past that limit are answered `NO [LIMIT]` and not executed.
+It is an optional integer that defaults to 256. `0` disables this limit. Negative values are refused at startup.
+
 | `idCommandResponse`
 | Configures the server response to the IMAP ID command.
 It is an optional element containing up to 30 `field` elements.

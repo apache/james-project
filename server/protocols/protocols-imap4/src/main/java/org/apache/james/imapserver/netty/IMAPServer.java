@@ -237,6 +237,7 @@ public class IMAPServer extends AbstractConfigurableAsyncServer implements ImapC
             .adminUsers(adminUsers)
             .selectedMailboxCacheTtl(Optional.ofNullable(configuration.getString("selectedMailboxCacheTtl", null))
                 .map(DurationParser::parse))
+            .maxFetchedPartSections(configuration.getInt("maxFetchedPartSections", ImapConfiguration.DEFAULT_MAX_FETCHED_PART_SECTIONS))
             .build();
     }
 

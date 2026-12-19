@@ -41,12 +41,14 @@ import jakarta.inject.Inject;
 
 import org.apache.commons.configuration2.Configuration;
 import org.apache.james.core.Username;
+import org.apache.james.imap.api.ImapConfiguration;
 import org.apache.james.imap.api.ImapConstants;
 import org.apache.james.imap.api.display.HumanReadableText;
 import org.apache.james.imap.api.message.Capability;
 import org.apache.james.imap.api.message.FetchData;
 import org.apache.james.imap.api.message.FetchData.Item;
 import org.apache.james.imap.api.message.IdRange;
+import org.apache.james.imap.api.message.response.StatusResponse.ResponseCode;
 import org.apache.james.imap.api.message.response.StatusResponseFactory;
 import org.apache.james.imap.api.process.ImapSession;
 import org.apache.james.imap.api.process.SelectedMailbox;
@@ -241,6 +243,7 @@ public class FetchProcessor extends AbstractMailboxProcessor<FetchRequest> {
     private final LocalCacheConfiguration localCacheConfiguration;
     private final Metric localCacheHitMetric;
     private final Metric localCacheMissMetric;
+    private int maxFetchedPartSections = ImapConfiguration.DEFAULT_MAX_FETCHED_PART_SECTIONS;
 
     @Inject
     public FetchProcessor(MailboxManager mailboxManager, StatusResponseFactory factory,
@@ -255,7 +258,18 @@ public class FetchProcessor extends AbstractMailboxProcessor<FetchRequest> {
     }
 
     @Override
+    public void configure(ImapConfiguration imapConfiguration) {
+        super.configure(imapConfiguration);
+
+        this.maxFetchedPartSections = imapConfiguration.getMaxFetchedPartSections();
+    }
+
+    @Override
     protected Mono<Void> processRequestReactive(FetchRequest request, ImapSession session, Responder responder) {
+        if (requestsTooManyPartSections(request.getFetch())) {
+            return Mono.fromRunnable(() ->
+                no(request, responder, HumanReadableText.FAILURE_TOO_MANY_FETCHED_PART_SECTIONS, ResponseCode.limit()));
+        }
         IdRange[] idSet = request.getIdSet();
         FetchData fetch = computeFetchData(request, session);
         long changedSince = fetch.getChangedSince();
@@ -275,6 +289,19 @@ public class FetchProcessor extends AbstractMailboxProcessor<FetchRequest> {
                 no(request, responder, HumanReadableText.SEARCH_FAILED);
                 return Mono.empty();
             });
+    }
+
+    /**
+     * Each message is read again for each section (content, headers, text, MIME headers) of each distinct part.
+     */
+    private boolean requestsTooManyPartSections(FetchData fetch) {
+        return maxFetchedPartSections > 0
+            && fetch.getBodyElements().size() > maxFetchedPartSections
+            && FetchDataConverter.getFetchGroup(fetch)
+                .getPartContentDescriptors()
+                .stream()
+                .mapToInt(part -> part.profiles().size())
+                .sum() > maxFetchedPartSections;
     }
 
     private Mono<Void> processFetch(FetchRequest request, ImapSession session, Responder responder, SelectedMailbox selected, FetchData fetch, long changedSince) {

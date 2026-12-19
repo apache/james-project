@@ -25,6 +25,8 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.apache.commons.configuration2.HierarchicalConfiguration;
 import org.apache.commons.configuration2.tree.ImmutableNode;
@@ -33,6 +35,8 @@ import org.apache.james.util.ClassLoaderUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class IMAPServerFetchPartsTest extends AbstractIMAPServerTest {
     private static final String NESTED_MESSAGE = """
@@ -105,6 +109,12 @@ class IMAPServerFetchPartsTest extends AbstractIMAPServerTest {
         return ConfigLoader.getConfig(ClassLoaderUtils.getSystemResourceAsSharedStream("imapServer.xml"));
     }
 
+    private String sections(int count) {
+        return IntStream.rangeClosed(1, count)
+            .mapToObj(i -> "BODY.PEEK[" + i + "]")
+            .collect(Collectors.joining(" ", "(", ")"));
+    }
+
     @Test
     void fetchShouldReturnBothContentAndMimeHeadersOfAPart() throws Exception {
         assertThat(send("FETCH 1 (BODY.PEEK[2] BODY.PEEK[2.MIME])"))
@@ -145,6 +155,77 @@ class IMAPServerFetchPartsTest extends AbstractIMAPServerTest {
     void fetchShouldReturnBothHeaderAndTextOfANestedMessage() throws Exception {
         assertThat(send("FETCH 1 (BODY.PEEK[1.HEADER] BODY.PEEK[1.TEXT])"))
             .contains("* 1 FETCH (BODY[1.HEADER] {44}\r\nSubject: inner\r\nContent-Type: text/plain\r\n\r\n BODY[1.TEXT] {10}\r\ninner body)\r\n")
+            .contains("OK FETCH completed.");
+    }
+
+    @Test
+    void fetchShouldAcceptAsManyPartSectionsAsTheLimit() throws Exception {
+        assertThat(send("FETCH 1 " + sections(256)))
+            .contains("BODY[2] {6}\r\nsecond")
+            .contains("OK FETCH completed.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"FETCH 1 ", "UID FETCH 1:* "})
+    void fetchShouldRejectMorePartSectionsThanTheLimit(String command) throws Exception {
+        assertThat(send(command + sections(257)))
+            .contains("NO [LIMIT]")
+            .doesNotContain("* 1 FETCH");
+    }
+
+    @Test
+    void sessionShouldBeUsableAfterARejectedFetch() throws Exception {
+        send("FETCH 1 " + sections(257));
+
+        assertThat(send("FETCH 1 (FLAGS BODY.PEEK[2])"))
+            .contains("* 1 FETCH (FLAGS (\\Recent) BODY[2] {6}\r\nsecond)\r\n")
+            .contains("OK FETCH completed.");
+    }
+
+    @Test
+    void fetchShouldCountEachSectionOfAPart() throws Exception {
+        String sections = IntStream.rangeClosed(1, 64)
+            .mapToObj(i -> "BODY.PEEK[%d] BODY.PEEK[%d.MIME] BODY.PEEK[%d.HEADER] BODY.PEEK[%d.TEXT]".formatted(i, i, i, i))
+            .collect(Collectors.joining(" "));
+
+        assertThat(send("FETCH 1 (" + sections + ")"))
+            .contains("OK FETCH completed.");
+        assertThat(send("FETCH 1 (" + sections + " BODY.PEEK[65])"))
+            .contains("NO [LIMIT]")
+            .doesNotContain("* 1 FETCH");
+    }
+
+    @Test
+    void fetchShouldCountOnceASectionRequestedSeveralTimes() throws Exception {
+        String sections = IntStream.rangeClosed(1, 300)
+            .mapToObj(i -> "BODY[2] BODY.PEEK[2]<0." + i + "> BODY.PEEK[1.HEADER.FIELDS (X-" + i + ")]")
+            .collect(Collectors.joining(" ", "(", " BODY.PEEK[1.HEADER])"));
+
+        assertThat(send("FETCH 1 " + sections))
+            .contains("BODY[2]<0> {1}\r\ns ")
+            .contains("BODY[2]<0> {6}\r\nsecond")
+            .contains("OK FETCH completed.");
+    }
+
+    @Test
+    void fetchShouldNotCountSectionsWithoutPartNumber() throws Exception {
+        String sections = IntStream.range(0, 300)
+            .mapToObj(i -> "BODY.PEEK[HEADER.FIELDS (X-" + i + ")]")
+            .collect(Collectors.joining(" ", "(", " BODY.PEEK[] BODY.PEEK[HEADER] BODY.PEEK[TEXT])"));
+
+        assertThat(send("FETCH 1 " + sections))
+            .contains("OK FETCH completed.");
+    }
+
+    @Test
+    void zeroShouldDisableTheLimit() throws Exception {
+        stop();
+        HierarchicalConfiguration<ImmutableNode> configuration = imapConfiguration();
+        configuration.addProperty("maxFetchedPartSections", 0);
+        start(configuration);
+
+        assertThat(send("FETCH 1 " + sections(300)))
+            .contains("BODY[2] {6}\r\nsecond")
             .contains("OK FETCH completed.");
     }
 }
