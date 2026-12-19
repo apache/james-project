@@ -56,6 +56,17 @@ Change list:
  - [IMAP literals are limited to 100 MiB by default](#imap-literals-are-limited-to-100-mib-by-default)
  - [The james.protocols.mdc.hostname option is removed](#the-jamesprotocolsmdchostname-option-is-removed)
  - [Shipped SMTP and LMTP configurations limit the message size to 50M](#shipped-smtp-and-lmtp-configurations-limit-the-message-size-to-50m)
+ - [JAMES-4230 Upgrade all nodes together when the deleted message vault is enabled](#james-4230-upgrade-all-nodes-together-when-the-deleted-message-vault-is-enabled)
+
+### JAMES-4230 Upgrade all nodes together when the deleted message vault is enabled
+
+Date: 17/12/2026
+
+Concerned products: Distributed James and Postgres James with the deleted message vault enabled and deduplication turned off
+
+Nodes on the previous version never delete the header and body blobs of the messages they copy to the vault, and they
+still lose the messages they delete before the vault copies them. Upgrade all nodes together, and roll back all nodes
+together, instead of a rolling upgrade.
 
 ### TLS client authentication requires a truststore
 

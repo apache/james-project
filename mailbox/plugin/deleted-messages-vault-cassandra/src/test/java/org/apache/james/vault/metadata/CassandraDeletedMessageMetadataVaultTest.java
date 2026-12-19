@@ -109,6 +109,25 @@ public class CassandraDeletedMessageMetadataVaultTest implements DeletedMessageM
         }
 
         @Test
+        void retrieveStorageInformationShouldReturnEmptyWhenMetadataDAOFailed(CassandraCluster cassandra) {
+            cassandra.getConf()
+                .registerScenario(fail()
+                    .times(1)
+                    .whenQueryStartsWith("INSERT INTO deletedmessagemetadata (bucketname,owner,messageid,payload)"));
+
+            try {
+                Mono.from(testee.store(DELETED_MESSAGE)).block();
+            } catch (Exception e) {
+                // ignored
+            }
+
+            Optional<StorageInformation> maybeInfo = Mono.from(metadataVault().retrieveStorageInformation(DELETED_MESSAGE.getDeletedMessage().getOwner(),
+                DELETED_MESSAGE.getDeletedMessage().getMessageId()))
+                .blockOptional();
+            assertThat(maybeInfo).isEmpty();
+        }
+
+        @Test
         void listShouldReturnMessagesWhenUserPerBucketDAOFailed(CassandraCluster cassandra) {
             cassandra.getConf()
                 .registerScenario(fail()
@@ -142,6 +161,31 @@ public class CassandraDeletedMessageMetadataVaultTest implements DeletedMessageM
                 DELETED_MESSAGE.getDeletedMessage().getMessageId()))
                 .blockOptional();
             assertThat(maybeInfo).isPresent();
+        }
+
+        @Test
+        void storeRetriedAfterUserPerBucketFailureShouldListTheMessageInItsBucket(CassandraCluster cassandra) {
+            cassandra.getConf()
+                .registerScenario(fail()
+                    .times(1)
+                    .whenQueryStartsWith("INSERT INTO userperbucket (bucketname,user)"));
+
+            try {
+                Mono.from(testee.store(DELETED_MESSAGE)).block();
+            } catch (Exception e) {
+                // ignored
+            }
+
+            // The vault stores again only what it does not find: a half-written entry must not be found
+            Optional<StorageInformation> storageInformationAfterFailure = Mono.from(metadataVault().retrieveStorageInformation(
+                    DELETED_MESSAGE.getDeletedMessage().getOwner(), DELETED_MESSAGE.getDeletedMessage().getMessageId()))
+                .blockOptional();
+            if (storageInformationAfterFailure.isEmpty()) {
+                Mono.from(testee.store(DELETED_MESSAGE)).block();
+            }
+
+            assertThat(Flux.from(metadataVault().listRelatedBuckets()).collectList().block())
+                .containsExactly(BUCKET_NAME);
         }
 
         @Disabled("The bucket being not referenced, the entry will not be dropped. Note that this get corrected by next " +

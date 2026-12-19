@@ -23,6 +23,7 @@ import static org.apache.james.backends.cassandra.init.configuration.JamesExecut
 import static org.apache.james.backends.cassandra.init.configuration.JamesExecutionProfiles.ConsistencyChoice.WEAK;
 import static org.apache.james.util.FunctionalUtils.negate;
 
+import java.time.Duration;
 import java.util.Optional;
 
 import jakarta.inject.Inject;
@@ -56,22 +57,27 @@ import org.apache.james.mailbox.cassandra.mail.CassandraUserMailboxRightsDAO;
 import org.apache.james.mailbox.cassandra.mail.MessageRepresentation;
 import org.apache.james.mailbox.events.MailboxEvents.Expunged;
 import org.apache.james.mailbox.events.MailboxEvents.MailboxDeletion;
+import org.apache.james.mailbox.events.MailboxEvents.MessageContentDeletionEvent;
 import org.apache.james.mailbox.model.MailboxACL;
 import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.mailbox.model.MessageRange;
 import org.apache.james.mailbox.model.ThreadId;
+import org.apache.james.mailbox.store.MailboxBlobDeletionMode;
 import org.apache.james.mailbox.store.event.EventFactory;
 import org.apache.james.mailbox.store.mail.MessageMapper;
 import org.apache.james.util.AuditTrail;
 import org.apache.james.util.streams.Limit;
 import org.reactivestreams.Publisher;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.util.retry.Retry;
 
 /**
  * This listener cleans Cassandra metadata up. It retrieves dandling unreferenced metadata after the delete operation
@@ -87,7 +93,9 @@ import reactor.core.publisher.Mono;
 public class DeleteMessageListener implements EventListener.ReactiveGroupEventListener {
     public static final String CONTENT_DELETION = "contentDeletion";
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(DeleteMessageListener.class);
     private static final Optional<CassandraId> ALL_MAILBOXES = Optional.empty();
+    private static final Retry UNREFERENCED_EVENT_DISPATCH_RETRY = Retry.backoff(3, Duration.ofMillis(100)).maxBackoff(Duration.ofSeconds(1));
 
     public static class DeleteMessageListenerGroup extends Group {
 
@@ -109,6 +117,7 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
     private final BlobStore blobStore;
     private final CassandraConfiguration cassandraConfiguration;
     private final EventBus contentDeletionEventBus;
+    private final MailboxBlobDeletionMode blobDeletionMode;
 
     @Inject
     public DeleteMessageListener(CassandraThreadDAO threadDAO, CassandraThreadLookupDAO threadLookupDAO,
@@ -119,7 +128,8 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
                                  CassandraFirstUnseenDAO firstUnseenDAO, CassandraDeletedMessageDAO deletedMessageDAO,
                                  CassandraMailboxCounterDAO counterDAO, CassandraMailboxRecentsDAO recentsDAO, BlobStore blobStore,
                                  CassandraConfiguration cassandraConfiguration,
-                                 @Named(CONTENT_DELETION) EventBus contentDeletionEventBus) {
+                                 @Named(CONTENT_DELETION) EventBus contentDeletionEventBus,
+                                 MailboxBlobDeletionMode blobDeletionMode) {
         this.threadDAO = threadDAO;
         this.threadLookupDAO = threadLookupDAO;
         this.imapUidDAO = imapUidDAO;
@@ -136,6 +146,7 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
         this.blobStore = blobStore;
         this.cassandraConfiguration = cassandraConfiguration;
         this.contentDeletionEventBus = contentDeletionEventBus;
+        this.blobDeletionMode = blobDeletionMode;
     }
 
     @Override
@@ -202,14 +213,20 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
     private Mono<Void> handleMessageDeletion(CassandraMessageId messageId, MailboxId mailboxId, ThreadId threadId, Flags flags, Username owner, MailboxPath mailboxPath) {
         return Mono.zip(readMessage(messageId), getMailboxACL((CassandraId) mailboxId))
             .flatMap(tuple -> dispatchThenKeepIfUnreferenced(Mono.defer(() -> isUnreferenced(messageId)),
-                dispatchMessageContentDeletionEvent(mailboxId, owner, tuple.getT2(), flags, tuple.getT1(), mailboxPath), tuple.getT1()))
-            .flatMap(message -> deleteUnreferencedAttachments(message)
-                .then(deleteMessageBlobs(message))
-                .then(messageDAOV3.delete(messageId))
-                .then(threadLookupDAO.selectOneRow(threadId, messageId)
-                    .flatMap(key -> threadDAO.deleteSome(key.getUsername(), key.getMimeMessageIds())
-                        .collectList()))
-                .then(threadLookupDAO.deleteOneRow(threadId, messageId)));
+                    dispatchMessageContentDeletionEvent(mailboxId, owner, tuple.getT2(), flags, tuple.getT1(), mailboxPath), tuple.getT1())
+                .flatMap(message -> deleteMessage(message, messageId, threadId,
+                    dispatchMessageUnreferencedEvent(mailboxId, owner, tuple.getT2(), flags, message, mailboxPath))));
+    }
+
+    private Mono<Void> deleteMessage(MessageRepresentation message, CassandraMessageId messageId, ThreadId threadId, Mono<Void> dispatchMessageUnreferencedEvent) {
+        return deleteUnreferencedAttachments(message)
+            .then(deleteMessageBlobs(message))
+            .then(messageDAOV3.delete(messageId))
+            .then(dispatchMessageUnreferencedEvent)
+            .then(threadLookupDAO.selectOneRow(threadId, messageId)
+                .flatMap(key -> threadDAO.deleteSome(key.getUsername(), key.getMimeMessageIds())
+                    .collectList()))
+            .then(threadLookupDAO.deleteOneRow(threadId, messageId));
     }
 
     /**
@@ -241,7 +258,35 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
                 "size", Long.toString(message.getSize())))
             .log("Message deleted");
 
-        return Mono.from(contentDeletionEventBus.dispatch(EventFactory.messageContentDeleted()
+        return Mono.from(contentDeletionEventBus.dispatch(messageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, message, mailboxPath, true),
+            ImmutableSet.of()));
+    }
+
+    /**
+     * Sent after the message metadata is deleted, so no mailbox can reference the message again. Only in ASYNCHRONOUS mode,
+     * where the header and body blobs are still stored.
+     *
+     * A retry of the mailbox event cannot send it again, as the message can not be read any more: the send is retried here.
+     * When it still fails, the blobs are left, never a message without content, and their ids are logged for a manual cleanup.
+     */
+    private Mono<Void> dispatchMessageUnreferencedEvent(MailboxId mailboxId, Username owner, MailboxACL mailboxACL, Flags flags, MessageRepresentation message, MailboxPath mailboxPath) {
+        if (blobDeletionMode != MailboxBlobDeletionMode.ASYNCHRONOUS) {
+            return Mono.empty();
+        }
+        return Mono.defer(() -> {
+            MessageContentDeletionEvent event = messageContentDeletionEvent(mailboxId, owner, mailboxACL, flags, message, mailboxPath, false);
+            return Mono.defer(() -> Mono.from(contentDeletionEventBus.dispatch(event, ImmutableSet.of())))
+                .retryWhen(UNREFERENCED_EVENT_DISPATCH_RETRY)
+                .onErrorResume(e -> {
+                    LOGGER.error("Could not send the content deletion event of unreferenced message {} of {}: its header blob {} and body blob {} are left in the blob store",
+                        message.getMessageId().serialize(), owner.asString(), message.getHeaderId().asString(), message.getBodyId().asString(), e);
+                    return Mono.empty();
+                });
+        });
+    }
+
+    private MessageContentDeletionEvent messageContentDeletionEvent(MailboxId mailboxId, Username owner, MailboxACL mailboxACL, Flags flags, MessageRepresentation message, MailboxPath mailboxPath, boolean hasAdditionalReferences) {
+        return EventFactory.messageContentDeleted()
             .randomEventId()
             .user(owner)
             .mailboxId(mailboxId)
@@ -254,8 +299,8 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
             .bodyBlobId(message.getBodyId().asString())
             .headerBlobId(message.getHeaderId().asString())
             .mailboxPath(mailboxPath.asString())
-            .build(),
-            ImmutableSet.of()));
+            .hasAdditionalReferences(hasAdditionalReferences)
+            .build();
     }
 
     /**
@@ -273,21 +318,18 @@ public class DeleteMessageListener implements EventListener.ReactiveGroupEventLi
             .switchIfEmpty(unreference.then(Mono.<MessageRepresentation>empty()))
             .flatMap(message -> dispatchThenKeepIfUnreferenced(Mono.defer(() -> isUnreferenced(messageId, excludedId)),
                 dispatchMessageContentDeletionEvent(excludedId, owner, mailboxACL, flags, message, mailboxPath), message))
-            .flatMap(message -> deleteUnreferencedAttachments(message)
-                .then(deleteMessageBlobs(message))
-                .then(messageDAOV3.delete(messageId))
-                .then(threadLookupDAO.selectOneRow(threadId, messageId)
-                    .flatMap(key -> threadDAO.deleteSome(key.getUsername(), key.getMimeMessageIds())
-                        .collectList()))
-                .then(threadLookupDAO.deleteOneRow(threadId, messageId)));
+            .flatMap(message -> deleteMessage(message, messageId, threadId,
+                dispatchMessageUnreferencedEvent(excludedId, owner, mailboxACL, flags, message, mailboxPath)));
     }
 
-    private Mono<MessageRepresentation> deleteMessageBlobs(MessageRepresentation message) {
+    private Mono<Void> deleteMessageBlobs(MessageRepresentation message) {
+        if (blobDeletionMode == MailboxBlobDeletionMode.ASYNCHRONOUS) {
+            return Mono.empty();
+        }
         return Flux.merge(
                 blobStore.delete(blobStore.getDefaultBucketName(), message.getHeaderId()),
                 blobStore.delete(blobStore.getDefaultBucketName(), message.getBodyId()))
-            .then()
-            .thenReturn(message);
+            .then();
     }
 
     private Mono<MessageRepresentation> readMessage(CassandraMessageId id) {

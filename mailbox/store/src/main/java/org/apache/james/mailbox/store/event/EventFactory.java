@@ -562,6 +562,7 @@ public class EventFactory {
         private Optional<String> headerBlobId;
         private Optional<String> headerContent;
         private Optional<String> mailboxPath;
+        private boolean hasAdditionalReferences;
 
         MessageContentDeletionFinalStage(Event.EventId eventId,
                                          Username username,
@@ -586,6 +587,7 @@ public class EventFactory {
             this.headerBlobId = Optional.empty();
             this.headerContent = Optional.empty();
             this.mailboxPath = Optional.empty();
+            this.hasAdditionalReferences = true;
         }
 
         public MessageContentDeletionFinalStage headerBlobId(String headerBlobId) {
@@ -600,6 +602,11 @@ public class EventFactory {
 
         public MessageContentDeletionFinalStage mailboxPath(String mailboxPath) {
             this.mailboxPath = Optional.ofNullable(mailboxPath);
+            return this;
+        }
+
+        public MessageContentDeletionFinalStage hasAdditionalReferences(boolean hasAdditionalReferences) {
+            this.hasAdditionalReferences = hasAdditionalReferences;
             return this;
         }
 
@@ -627,7 +634,8 @@ public class EventFactory {
                 headerBlobId,
                 headerContent,
                 bodyBlobId,
-                mailboxPath);
+                mailboxPath,
+                hasAdditionalReferences);
         }
     }
 

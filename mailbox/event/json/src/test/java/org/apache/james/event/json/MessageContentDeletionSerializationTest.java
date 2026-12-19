@@ -232,6 +232,64 @@ class MessageContentDeletionSerializationTest {
         }
         """;
 
+    private static final MessageContentDeletionEvent EVENT_WITHOUT_ADDITIONAL_REFERENCES = new MessageContentDeletionEvent(
+        EVENT_ID,
+        USERNAME,
+        MAILBOX_ID,
+        MAILBOX_ACL,
+        MESSAGE_ID,
+        SIZE,
+        INTERNAL_DATE,
+        FLAGS,
+        HAS_ATTACHMENTS,
+        HEADER_BLOB_ID,
+        HEADER_CONTENT,
+        BODY_BLOB_ID,
+        Optional.empty(),
+        false);
+
+    private static final String JSON_WITHOUT_ADDITIONAL_REFERENCES = """
+        {
+            "MessageContentDeletionEvent": {
+                "eventId": "6e0dd59d-660e-4d9b-b22f-0354479f47b4",
+                "username": "user@domain.tld",
+                "size": 12345,
+                "hasAttachments": true,
+                "internalDate": "2024-12-15T08:23:45Z",
+                "flags": {
+                    "systemFlags": ["Flagged"],
+                    "userFlags": ["$Forwarded"]
+                },
+                "mailboxId": "18",
+                "mailboxACL": {
+                    "entries": {
+                        "bob@domain.tld": "r"
+                    }
+                },
+                "headerBlobId": "header-blob-id",
+                "messageId": "42",
+                "bodyBlobId": "body-blob-id",
+                "headerContent": "Header: value",
+                "hasAdditionalReferences": false
+            }
+        }
+        """;
+
+    @Test
+    void eventWithoutAdditionalReferencesShouldBeWellSerialized() {
+        assertThatJson(EVENT_SERIALIZER.toJson(EVENT_WITHOUT_ADDITIONAL_REFERENCES).json()).isEqualTo(JSON_WITHOUT_ADDITIONAL_REFERENCES);
+    }
+
+    @Test
+    void eventWithoutAdditionalReferencesShouldBeWellDeserialized() {
+        assertThat(EVENT_SERIALIZER.fromJson(JSON_WITHOUT_ADDITIONAL_REFERENCES).get()).isEqualTo(EVENT_WITHOUT_ADDITIONAL_REFERENCES);
+    }
+
+    @Test
+    void eventWithoutTheFieldShouldHaveAdditionalReferences() {
+        assertThat(((MessageContentDeletionEvent) EVENT_SERIALIZER.fromJson(JSON).get()).hasAdditionalReferences()).isTrue();
+    }
+
     @Test
     void messageContentDeletionEventShouldBeWellSerialized() {
         assertThatJson(EVENT_SERIALIZER.toJson(EVENT).json()).isEqualTo(JSON);

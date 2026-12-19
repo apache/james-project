@@ -34,6 +34,7 @@ import jakarta.inject.Inject;
 
 import org.apache.james.blob.api.BlobId;
 import org.apache.james.blob.api.BlobStore;
+import org.apache.james.blob.api.ObjectNotFoundException;
 import org.apache.james.core.MailAddress;
 import org.apache.james.core.MaybeSender;
 import org.apache.james.events.Event;
@@ -57,6 +58,7 @@ import org.slf4j.LoggerFactory;
 
 import com.google.common.collect.ImmutableSet;
 
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 public class DeletedMessageVaultDeletionListener implements EventListener.ReactiveGroupEventListener {
@@ -96,18 +98,58 @@ public class DeletedMessageVaultDeletionListener implements EventListener.Reacti
         return event instanceof MessageContentDeletionEvent;
     }
 
+    /**
+     * A {@link MessageContentDeletionEvent} says a mailbox lost the message: it is copied for an owner who lost access to it.
+     * Without additional references, no mailbox references the message and its blobs are still stored: it is copied if not
+     * done yet (the events have no order), then its blobs are deleted. Subclasses overriding this method must keep that deletion.
+     *
+     * The blobs are never deleted unless the vault holds the message: a missing blob skips the deletion too.
+     */
     @Override
     public Publisher<Void> reactiveEvent(Event event) {
         if (event instanceof MessageContentDeletionEvent contentDeletionEvent) {
+            return copyThenDeleteUnreferencedBlobs(contentDeletionEvent)
+                .onErrorResume(ObjectNotFoundException.class, e -> logMissingBlobs(contentDeletionEvent));
+        }
+        return Mono.empty();
+    }
+
+    private Mono<Void> copyThenDeleteUnreferencedBlobs(MessageContentDeletionEvent contentDeletionEvent) {
+        if (contentDeletionEvent.hasAdditionalReferences()) {
             return forMessage(contentDeletionEvent);
         }
+        return forMessage(contentDeletionEvent)
+            .then(Mono.defer(() -> deleteBlobs(contentDeletionEvent)));
+    }
 
-        return Mono.empty();
+    private Mono<Void> logMissingBlobs(MessageContentDeletionEvent contentDeletionEvent) {
+        return Mono.from(deletedMessageVault.contains(contentDeletionEvent.getUsername(), contentDeletionEvent.messageId()))
+            .doOnNext(contained -> {
+                if (contained) {
+                    LOGGER.info("Blobs of message {} are already deleted: the event without additional references copied it for {}", contentDeletionEvent.messageId(), contentDeletionEvent.getUsername().asString());
+                } else if (contentDeletionEvent.hasAdditionalReferences()) {
+                    LOGGER.warn("Message {} is not copied to the deleted message vault of {}: its blobs were deleted before this event was handled",
+                        contentDeletionEvent.messageId(), contentDeletionEvent.getUsername().asString());
+                } else {
+                    LOGGER.warn("Message {} is not copied to the deleted message vault of {}: its header blob {} or body blob {} is missing, the other one is left if it is still stored",
+                        contentDeletionEvent.messageId(), contentDeletionEvent.getUsername().asString(), contentDeletionEvent.headerBlobId().orElse("none"), contentDeletionEvent.bodyBlobId());
+                }
+            })
+            .then();
+    }
+
+    private Mono<Void> deleteBlobs(MessageContentDeletionEvent contentDeletionEvent) {
+        return Flux.concat(
+                Mono.justOrEmpty(contentDeletionEvent.headerBlobId())
+                    .flatMap(headerBlobId -> Mono.from(blobStore.delete(blobStore.getDefaultBucketName(), blobIdFactory.parse(headerBlobId)))),
+                Mono.from(blobStore.delete(blobStore.getDefaultBucketName(), blobIdFactory.parse(contentDeletionEvent.bodyBlobId()))))
+            .then();
     }
 
     public Mono<Void> forMessage(MessageContentDeletionEvent messageContentDeletionEvent) {
         return hasLostAccess(messageContentDeletionEvent)
             .filter(Boolean::booleanValue)
+            .filterWhen(any -> isNotInTheVaultYet(messageContentDeletionEvent))
             .flatMap(any -> fetchMessageHeaderBytes(messageContentDeletionEvent))
             .flatMap(bytes -> {
                 Optional<Message> mimeMessage = parseMessage(new ByteArrayInputStream(bytes), messageContentDeletionEvent.messageId());
@@ -131,7 +173,22 @@ public class DeletedMessageVaultDeletionListener implements EventListener.Reacti
             .then();
     }
 
+    /**
+     * The two events of the last reference can both copy the message: the second one must not add a duplicate.
+     */
+    private Mono<Boolean> isNotInTheVaultYet(MessageContentDeletionEvent messageContentDeletionEvent) {
+        return Mono.from(deletedMessageVault.contains(messageContentDeletionEvent.getUsername(), messageContentDeletionEvent.messageId()))
+            .map(contained -> !contained);
+    }
+
+    /**
+     * Without additional references the message metadata is already deleted, so everybody lost access. Looking the references up
+     * could still find a copy made concurrently: it can not be read any more, and must not prevent the copy to the vault.
+     */
     private Mono<Boolean> hasLostAccess(MessageContentDeletionEvent messageContentDeletionEvent) {
+        if (!messageContentDeletionEvent.hasAdditionalReferences()) {
+            return Mono.just(true);
+        }
         MailboxSession session = sessionProvider.createSystemSession(messageContentDeletionEvent.getUsername());
 
         return Mono.from(messageIdManager.accessibleMessagesReactive(ImmutableSet.of(messageContentDeletionEvent.messageId()), session))

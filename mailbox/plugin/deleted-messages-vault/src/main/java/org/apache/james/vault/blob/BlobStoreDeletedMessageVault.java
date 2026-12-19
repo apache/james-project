@@ -121,6 +121,15 @@ public class BlobStoreDeletedMessageVault implements DeletedMessageVault {
                 .flatMap(storageInformation -> loadMimeMessage(storageInformation, username, messageId)));
     }
 
+    @Override
+    public Publisher<Boolean> contains(Username username, MessageId messageId) {
+        Preconditions.checkNotNull(username);
+        Preconditions.checkNotNull(messageId);
+
+        return Mono.from(messageMetadataVault.retrieveStorageInformation(username, messageId))
+            .hasElement();
+    }
+
     private Mono<InputStream> loadMimeMessage(StorageInformation storageInformation, Username username, MessageId messageId) {
         return Mono.from(blobStore.readReactive(storageInformation.getBucketName(), storageInformation.getBlobId(), LOW_COST))
             .onErrorResume(
