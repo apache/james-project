@@ -27,6 +27,7 @@ import java.util.stream.Stream;
 import jakarta.mail.Flags;
 
 import org.apache.james.core.Username;
+import org.apache.james.mailbox.exception.TooManyUserFlagsException;
 
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
@@ -125,6 +126,8 @@ public class StorageDirective {
     private static final String SEEN_PREFIX = "Seen_";
     private static final String IMPORTANT_PREFIX = "Important_";
     private static final String KEYWORDS_PREFIX = "Keywords_";
+    /** Above the number of keywords a mailbox accepts for a message: this does not change whether they are accepted */
+    private static final long MAX_KEYWORDS = Math.max(1024, TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE + 1L);
 
     public static Builder builder() {
         return new Builder();
@@ -215,7 +218,11 @@ public class StorageDirective {
                     flags.add(Flags.Flag.FLAGGED);
                 }
             });
-        keywords.stream().flatMap(Collection::stream).forEach(flags::add);
+        keywords.stream()
+            .flatMap(Collection::stream)
+            .distinct()
+            .limit(MAX_KEYWORDS)
+            .forEach(flags::add);
         return Optional.of(flags);
     }
 
