@@ -664,7 +664,6 @@
         <es-reporter.version>6.0.0-RC3</es-reporter.version>
         <guava.version>33.8.0-jre</guava.version>
         <scram.version>3.4</scram.version>
-        <jutf7.version>1.0.0</jutf7.version>
         <kerby.version>2.1.2</kerby.version>
         <apache.httpcomponents.version>4.5.14</apache.httpcomponents.version>
 
@@ -2147,6 +2146,11 @@
             </dependency>
             <dependency>
                 <groupId>${james.protocols.groupId}</groupId>
+                <artifactId>protocols-jutf7</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${james.protocols.groupId}</groupId>
                 <artifactId>protocols-lmtp</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -2202,11 +2206,6 @@
                 <groupId>ch.qos.logback</groupId>
                 <artifactId>logback-classic</artifactId>
                 <version>${logback.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.beetstra.jutf7</groupId>
-                <artifactId>jutf7</artifactId>
-                <version>${jutf7.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.fasterxml.jackson.core</groupId>
