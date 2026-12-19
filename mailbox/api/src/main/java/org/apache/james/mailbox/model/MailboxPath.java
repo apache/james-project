@@ -20,6 +20,7 @@
 package org.apache.james.mailbox.model;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -47,7 +48,10 @@ import com.google.common.collect.Iterables;
 /**
  * The path to a mailbox.
  */
-public class MailboxPath {
+public class MailboxPath implements Comparable<MailboxPath> {
+    private static final Comparator<MailboxPath> COMPARATOR = Comparator.comparing(MailboxPath::getNamespace)
+        .thenComparing(MailboxPath::getUser, Comparator.nullsFirst(Comparator.naturalOrder()))
+        .thenComparing(MailboxPath::getName, Comparator.nullsFirst(Comparator.naturalOrder()));
 
     private static final Splitter PART_SPLITTER = Splitter.on(':');
     private static final Joiner PARTS_JOINER = Joiner.on(':');
@@ -280,6 +284,11 @@ public class MailboxPath {
     @Override
     public String toString() {
         return asString();
+    }
+
+    @Override
+    public final int compareTo(MailboxPath other) {
+        return COMPARATOR.compare(this, other);
     }
 
     @Override

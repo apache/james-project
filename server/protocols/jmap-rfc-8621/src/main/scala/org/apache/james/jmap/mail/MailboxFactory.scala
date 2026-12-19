@@ -67,7 +67,7 @@ case class MailboxValidation(mailboxName: MailboxName,
                              totalEmails: TotalEmails,
                              totalThreads: TotalThreads)
 
-case class Subscriptions(subscribedNames: Set[MailboxPath]) {
+case class Subscriptions(subscribedNames: java.util.Set[MailboxPath]) {
   def isSubscribed(name: MailboxPath): IsSubscribed = IsSubscribed(subscribedNames.contains(name))
 
   def isSubscribed(metaData: MailboxMetaData): IsSubscribed = isSubscribed(metaData.getPath)
@@ -125,7 +125,7 @@ class MailboxFactory @Inject() (mailboxManager: MailboxManager,
   def create(mailboxMetaData: MailboxMetaData,
              mailboxSession: MailboxSession,
              subscriptions: Subscriptions,
-             allMailboxesMetadata: Map[MailboxPath, MailboxMetaData],
+             allMailboxesMetadata: java.util.Map[MailboxPath, MailboxMetaData],
              quotaLoader: QuotaLoader): SMono[Mailbox] = {
 
     val sanitizedCounters: MailboxCounters.Sanitized = mailboxMetaData.getCounters.sanitize()
@@ -142,7 +142,7 @@ class MailboxFactory @Inject() (mailboxManager: MailboxManager,
             val rights: Rights = getRights(mailboxMetaData.getResolvedAcls)
             val namespace: MailboxNamespace = getNamespace(mailboxMetaData.getPath, mailboxSession)
             val parentPath: Option[MailboxPath] = getParentPath(mailboxMetaData.getPath, mailboxSession)
-            val parentId: Option[MailboxId] = parentPath.flatMap(path => allMailboxesMetadata.get(path)).map(_.getId)
+            val parentId: Option[MailboxId] = parentPath.flatMap(path => Option(allMailboxesMetadata.get(path))).map(_.getId)
             val isSubscribed: IsSubscribed = subscriptions.isSubscribed(mailboxMetaData)
 
             Mailbox(

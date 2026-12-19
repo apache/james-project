@@ -72,6 +72,7 @@ import org.slf4j.LoggerFactory;
 import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -347,7 +348,7 @@ public class ListProcessor<T extends ListRequest> extends AbstractMailboxProcess
 
         listRecursiveMatch.forEach(pair -> responseBuilders.add(new SubscribedListResponse(pair.getLeft(), pair.getRight(), Optional.ofNullable(searchedResultMap.get(pair.getLeft())),
             isRelative(patterns, pair.getLeft()))));
-        Set<MailboxPath> listRecursiveMatchPath = listRecursiveMatch.stream().map(Pair::getKey).collect(Collectors.toUnmodifiableSet());
+        Set<MailboxPath> listRecursiveMatchPath = listRecursiveMatch.stream().map(Pair::getKey).collect(ImmutableSet.toImmutableSet());
 
         allSubscribedSearch.stream()
             .distinct()
@@ -402,7 +403,8 @@ public class ListProcessor<T extends ListRequest> extends AbstractMailboxProcess
 
         Set<MailboxPath> allSubscribedSearchParent = allSubscribedSearch.stream()
             .flatMap(mailboxPath -> mailboxPath.getParents(mailboxSession.getPathDelimiter()).stream())
-            .collect(Collectors.toSet());
+            .collect(ImmutableSet.toImmutableSet());
+        Set<MailboxPath> allSubscribed = ImmutableSet.copyOf(allSubscribedSearch);
 
         return searchedResultMap.entrySet().stream()
             .filter(pair -> allSubscribedSearchParent.contains(pair.getKey()))
@@ -413,7 +415,7 @@ public class ListProcessor<T extends ListRequest> extends AbstractMailboxProcess
                     .forMetaData(metaData)
                     .name(mailboxName)
                     .childInfos(ListResponse.ChildInfo.SUBSCRIBED)
-                    .returnSubscribed(allSubscribedSearch.contains(pair.getKey()))
+                    .returnSubscribed(allSubscribed.contains(pair.getKey()))
                     .mailboxType(getMailboxType(listRequest, session, metaData.getPath()))
                     .build()))
                     .stream();
