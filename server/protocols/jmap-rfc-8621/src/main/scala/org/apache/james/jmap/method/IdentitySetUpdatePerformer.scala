@@ -23,7 +23,7 @@ import jakarta.inject.Inject
 import org.apache.james.jmap.api.identity.{IdentityNotFoundException, IdentityRepository, IdentityUpdateRequest}
 import org.apache.james.jmap.api.model.IdentityId
 import org.apache.james.jmap.core.SetError.SetErrorDescription
-import org.apache.james.jmap.core.{ClientId, SetError}
+import org.apache.james.jmap.core.{ClientId, JmapRfc8621Configuration, SetError}
 import org.apache.james.jmap.json.IdentitySerializer
 import org.apache.james.jmap.mail.{IdentitySet, IdentitySetParseException, IdentitySetRequest, InvalidPropertyException, UnparsedIdentityId}
 import org.apache.james.jmap.method.IdentitySetUpdatePerformer.IdentityUpdate.{knownProperties, serverSetProperty}
@@ -86,7 +86,7 @@ object IdentitySetUpdatePerformer {
   }
 }
 
-class IdentitySetUpdatePerformer @Inject()(identityRepository: IdentityRepository) {
+class IdentitySetUpdatePerformer @Inject()(identityRepository: IdentityRepository, configuration: JmapRfc8621Configuration) {
   def update(request: IdentitySetRequest, mailboxSession: MailboxSession, processingContext: ProcessingContext): SMono[IdentitySetUpdateResults] =
     SFlux.fromIterable(SetTargetResolver.updates(request.update.getOrElse(Map()).toSeq, IdentityTargets.keys, processingContext))
       .concatMap { target =>
@@ -106,6 +106,7 @@ class IdentitySetUpdatePerformer @Inject()(identityRepository: IdentityRepositor
 
   private def parseRequest(jsObject: JsObject): Either[Exception, IdentityUpdateRequest] = for {
     validJsObject <- IdentitySet.validateProperties(serverSetProperty, knownProperties, jsObject)
+    _ <- IdentitySet.validateAddressCounts(configuration.maxAddressesInIdentity, validJsObject)
     parsedRequest <- IdentitySerializer.deserializeIdentityUpdateRequest(validJsObject)
       .asEither
       .left.map(errors => IdentitySetParseException.from(errors))

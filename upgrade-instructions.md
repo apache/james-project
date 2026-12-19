@@ -60,6 +60,7 @@ Change list:
  - [JAMES-4230 Upgrade all nodes together when the deleted message vault is enabled](#james-4230-upgrade-all-nodes-together-when-the-deleted-message-vault-is-enabled)
  - [Shipped SMTP and LMTP configurations limit mails to 1000 recipients](#shipped-smtp-and-lmtp-configurations-limit-mails-to-1000-recipients)
  - [Shipped JMAP configurations limit mails to 1000 recipients](#shipped-jmap-configurations-limit-mails-to-1000-recipients)
+ - [JMAP identities have at most 256 reply-to and 256 bcc addresses by default](#jmap-identities-have-at-most-256-reply-to-and-256-bcc-addresses-by-default)
  - [POP3 extensions read the deleted messages of a session as a Set](#pop3-extensions-read-the-deleted-messages-of-a-session-as-a-set)
 
 ### JAMES-4230 Upgrade all nodes together when the deleted message vault is enabled
@@ -374,6 +375,18 @@ validations already listed if any:
 send.extra.validations=MaxRcptEmailSubmissionSetValidation
 send.max.rcpt=1000
 ```
+
+### JMAP identities have at most 256 reply-to and 256 bcc addresses by default
+
+Date: 19/12/2026
+
+Concerned products: all the products with a JMAP server
+
+`Identity/set` now rejects with `invalidArguments` the creations and the updates setting more than 256 addresses in `replyTo`, or in
+`bcc`. The other creations and updates of the call are not affected. Identities already stored with more addresses are kept: they can
+still be read and destroyed, and their other properties updated.
+
+Set `identity.max.addresses` in `jmap.properties` to change this limit, `0` meaning unlimited.
 
 ### POP3 extensions read the deleted messages of a session as a Set
 
