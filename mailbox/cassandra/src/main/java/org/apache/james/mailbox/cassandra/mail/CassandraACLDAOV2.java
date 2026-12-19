@@ -121,9 +121,15 @@ public class CassandraACLDAOV2 {
                     .stream()
                     .map(Throwing.function(MailboxACL.Rfc4314Rights::deserialize))
                     .reduce(MailboxACL.NO_RIGHTS, Throwing.binaryOperator(MailboxACL.Rfc4314Rights::union));
-                return new MailboxACL(ImmutableMap.of(entryKey, rights));
+                return new MailboxACL.Entry(entryKey, rights);
             }))
-            .reduce(Throwing.biFunction(MailboxACL::union));
+            .collectList()
+            .filter(entries -> !entries.isEmpty())
+            .map(entries -> new MailboxACL(entries.stream()
+                .collect(ImmutableMap.toImmutableMap(
+                    MailboxACL.Entry::getKey,
+                    MailboxACL.Entry::getValue,
+                    Throwing.binaryOperator(MailboxACL.Rfc4314Rights::union)))));
     }
 
     public Mono<Void> updateACL(CassandraId cassandraId, MailboxACL.ACLCommand command) {
