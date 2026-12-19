@@ -19,6 +19,8 @@
 
 package org.apache.james.jmap.method
 
+import java.util
+
 import eu.timepit.refined.auto._
 import jakarta.inject.Inject
 import org.apache.james.jmap.api.change.MailboxChangeRepository
@@ -39,6 +41,8 @@ import org.apache.james.metrics.api.MetricFactory
 import play.api.libs.json.JsObject
 import reactor.core.scala.publisher.{SFlux, SMono}
 
+import scala.collection.mutable
+import scala.jdk.CollectionConverters._
 import scala.util.Try
 
 object MailboxGetResults {
@@ -58,6 +62,21 @@ case class MailboxGetResults(mailboxes: Set[Mailbox], notFound: NotFound) {
     list = mailboxes.toList.sortBy(_.sortOrder),
     notFound = notFound)
 }
+
+object AllMailboxes {
+  def from(mailboxes: collection.Seq[MailboxMetaData]): AllMailboxes = {
+    val byPath = new util.LinkedHashMap[MailboxPath, MailboxMetaData]
+    mailboxes.foreach(mailbox => byPath.put(mailbox.getPath, mailbox))
+
+    // The response keeps the order of up to 4 mailboxes: the one of a Scala map whose keys are the paths, which would compare one
+    // by one the paths that share a hash code
+    val byPathHash = mutable.HashMap[Int, mutable.ArrayBuffer[MailboxMetaData]]()
+    byPath.values().forEach(mailbox => byPathHash.getOrElseUpdate(mailbox.getPath.hashCode(), mutable.ArrayBuffer()).addOne(mailbox))
+    AllMailboxes(byPath, byPathHash.values.flatten)
+  }
+}
+
+case class AllMailboxes(byPath: util.Map[MailboxPath, MailboxMetaData], inHashOrder: Iterable[MailboxMetaData])
 
 class MailboxGetMethod @Inject() (serializer: MailboxSerializer,
                                   mailboxManager: MailboxManager,
@@ -130,7 +149,7 @@ class MailboxGetMethod @Inject() (serializer: MailboxSerializer,
   private def retrieveSubscriptions(mailboxSession: MailboxSession): SMono[Subscriptions] =
     SFlux(subscriptionManager.subscriptionsReactive(mailboxSession))
       .collectSeq()
-      .map(seq => Subscriptions(seq.toSet))
+      .map(seq => Subscriptions(new util.HashSet[MailboxPath](seq.asJava)))
 
   private def getMailboxResultById(capabilities: Set[CapabilityIdentifier],
                                    mailboxId: MailboxId,
@@ -156,26 +175,27 @@ class MailboxGetMethod @Inject() (serializer: MailboxSerializer,
   }
 
   private def getAllMailboxes(capabilities: Set[CapabilityIdentifier], mailboxSession: MailboxSession): SFlux[Mailbox] =
-    SMono.zip(array => (array(0).asInstanceOf[Map[MailboxPath, MailboxMetaData]],
+    SMono.zip(array => (array(0).asInstanceOf[AllMailboxes],
           array(1).asInstanceOf[QuotaLoaderWithPreloadedDefault],
           array(2).asInstanceOf[Subscriptions]),
         getAllMailboxesMetaData(capabilities, mailboxSession),
         quotaFactory.loadFor(mailboxSession),
         retrieveSubscriptions(mailboxSession))
       .flatMapMany {
-        case (mailboxes, quotaLoader, subscriptions) => SFlux.fromIterable(mailboxes.values)
+        case (mailboxes, quotaLoader, subscriptions) => SFlux.fromIterable(mailboxes.inHashOrder)
           .flatMap(mailbox => mailboxFactory.create(mailboxMetaData = mailbox,
             mailboxSession = mailboxSession,
             subscriptions = subscriptions,
-            allMailboxesMetadata = mailboxes,
+            allMailboxesMetadata = mailboxes.byPath,
             quotaLoader = quotaLoader))
       }
 
-  private def getAllMailboxesMetaData(capabilities: Set[CapabilityIdentifier], mailboxSession: MailboxSession): SMono[Map[MailboxPath, MailboxMetaData]] =
+  private def getAllMailboxesMetaData(capabilities: Set[CapabilityIdentifier], mailboxSession: MailboxSession): SMono[AllMailboxes] =
       SFlux.fromPublisher(mailboxManager.search(
           mailboxQuery(capabilities, mailboxSession),
           mailboxSession))
-        .collectMap(_.getPath)
+        .collectSeq()
+        .map(AllMailboxes.from)
 
   private def mailboxQuery(capabilities: Set[CapabilityIdentifier], mailboxSession: MailboxSession) =
     if (capabilities.contains(CapabilityIdentifier.JAMES_SHARES)) {

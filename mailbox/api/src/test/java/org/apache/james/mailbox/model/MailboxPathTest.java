@@ -23,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
 import java.util.stream.Stream;
 
 import org.apache.james.core.Username;
@@ -41,6 +42,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import com.google.common.base.CharMatcher;
 import com.google.common.base.Strings;
+import com.google.common.collect.ImmutableList;
 
 import nl.jqno.equalsverifier.EqualsVerifier;
 
@@ -545,5 +547,22 @@ class MailboxPathTest {
             assertThat(mailboxPath.getParents(folderDelimiter()))
                     .isEmpty();
         }
+    }
+
+    @Test
+    void compareToShouldBeConsistentWithEquals() {
+        List<MailboxPath> paths = ImmutableList.of(
+            new MailboxPath("#private", null, null),
+            new MailboxPath("#private", null, "AaAa"),
+            new MailboxPath("#private", Username.of("bob"), null),
+            new MailboxPath("#private", Username.of("bob"), "AaAa"),
+            new MailboxPath("#private", Username.of("bob"), "AaBB"),
+            new MailboxPath("#private", Username.of("bob"), "BBBB"),
+            new MailboxPath("#private", Username.of("cedric"), "AaAa"),
+            new MailboxPath("#public", Username.of("bob"), "AaAa"));
+
+        assertThat(ImmutableList.copyOf(paths).reverse().stream().sorted()).containsExactlyElementsOf(paths);
+        assertThat(paths).allSatisfy(path -> assertThat(paths.stream().filter(other -> path.compareTo(other) == 0)).containsExactly(path));
+        assertThat(paths).allSatisfy(path -> assertThat(path.compareTo(new MailboxPath(path))).isZero());
     }
 }
