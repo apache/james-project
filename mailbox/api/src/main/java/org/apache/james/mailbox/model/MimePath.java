@@ -33,7 +33,7 @@ import com.google.common.collect.ImmutableList;
  * must implement equals. Two paths are equal if and only if each position
  * is identical.
  */
-public final class MimePath {
+public final class MimePath implements Comparable<MimePath> {
     private final int[] positions;
 
     public MimePath(int[] positions) {
@@ -47,6 +47,11 @@ public final class MimePath {
      */
     public int[] getPositions() {
         return positions;
+    }
+
+    @Override
+    public int compareTo(MimePath other) {
+        return Arrays.compare(positions, other.positions);
     }
 
     @Override

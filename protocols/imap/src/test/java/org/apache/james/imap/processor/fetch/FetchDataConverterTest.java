@@ -24,7 +24,10 @@ import static org.apache.james.imap.api.message.SectionType.HEADER;
 import static org.apache.james.imap.api.message.SectionType.MIME;
 import static org.apache.james.imap.api.message.SectionType.TEXT;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
+import java.util.EnumSet;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.apache.james.imap.api.ImapConstants;
@@ -34,6 +37,9 @@ import org.apache.james.imap.api.message.FetchData.Item;
 import org.apache.james.mailbox.model.FetchGroup;
 import org.apache.james.mailbox.model.FetchGroup.Profile;
 import org.apache.james.mailbox.model.MimePath;
+import org.apache.james.mailbox.model.PartContentDescriptor;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -76,5 +82,32 @@ class FetchDataConverterTest {
     void getFetchGroupShouldReturnCorrectValue(FetchData.Builder initial, FetchGroup expected) {
         assertThat(FetchDataConverter.getFetchGroup(initial.build()))
             .isEqualTo(expected);
+    }
+
+    @Test
+    void getFetchGroupShouldMergeTheProfilesOfAPart() {
+        FetchData fetchData = FetchData.builder()
+            .add(new BodyFetchElement("BODY[0.1.2]", CONTENT, PATH, null, null, null), PEEK)
+            .add(new BodyFetchElement("BODY[4]", TEXT, new int[]{4}, null, null, null), PEEK)
+            .add(new BodyFetchElement("BODY[0.1.2.MIME]", MIME, PATH, null, null, null), PEEK)
+            .build();
+
+        assertThat(FetchDataConverter.getFetchGroup(fetchData).getPartContentDescriptors())
+            .extracting(PartContentDescriptor::path, PartContentDescriptor::profiles)
+            .containsExactlyInAnyOrder(
+                tuple(new MimePath(PATH), EnumSet.of(Profile.MIME_CONTENT, Profile.MIME_HEADERS)),
+                tuple(new MimePath(new int[]{4}), EnumSet.of(Profile.BODY_CONTENT)));
+    }
+
+    @Test
+    @Timeout(10)
+    void getFetchGroupShouldSupportManyPartsSharingAHashCode() {
+        int count = 5000;
+        FetchData.Builder builder = FetchData.builder();
+        IntStream.range(0, count)
+            .forEach(i -> builder.add(new BodyFetchElement("BODY[" + i + "]", CONTENT, new int[]{1 + i, 31 * (count - i) + 1}, null, null, null), PEEK));
+
+        assertThat(FetchDataConverter.getFetchGroup(builder.build()).getPartContentDescriptors())
+            .hasSize(count);
     }
 }

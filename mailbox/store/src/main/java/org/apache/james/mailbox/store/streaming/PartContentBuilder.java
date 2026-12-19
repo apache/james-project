@@ -224,7 +224,8 @@ public class PartContentBuilder {
 
     public List<Header> getMimeHeaders() throws IOException, UnexpectedEOFException, MimeException {
         final List<Header> results;
-        if (empty) {
+        // The single part of a nested message has no MIME headers of its own: the next ones are those of another part
+        if (empty || parser.getState() == EntityState.T_BODY) {
             results = Collections.emptyList();
         } else {
             results = new ArrayList<>();
@@ -305,7 +306,9 @@ public class PartContentBuilder {
     private void advancedToMessage() throws IOException, UnexpectedEOFException, MimeException {
         for (EntityState state = parser.getState(); state != EntityState.T_START_MESSAGE; state = parser
                 .next()) {
-            if (state == EntityState.T_END_OF_STREAM) {
+            // The requested part is not a message: the next one belongs to another part
+            if (state == EntityState.T_BODY || state == EntityState.T_START_MULTIPART
+                    || state == EntityState.T_END_BODYPART || state == EntityState.T_END_OF_STREAM) {
                 throw new UnexpectedEOFException();
             }
         }

@@ -20,6 +20,7 @@
 package org.apache.james.mailbox.model;
 
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.Objects;
 
@@ -28,7 +29,10 @@ import java.util.Objects;
  * implementations MUST implement equals. Two implementations are equal
  * if and only if their paths are equal.
  */
-public class PartContentDescriptor extends Profiles<PartContentDescriptor> {
+public class PartContentDescriptor extends Profiles<PartContentDescriptor> implements Comparable<PartContentDescriptor> {
+    private static final Comparator<PartContentDescriptor> COMPARATOR = Comparator.comparing(PartContentDescriptor::path,
+        Comparator.nullsFirst(Comparator.naturalOrder()));
+
     private final MimePath path;
 
     public PartContentDescriptor(MimePath path) {
@@ -52,6 +56,11 @@ public class PartContentDescriptor extends Profiles<PartContentDescriptor> {
      */
     public MimePath path() {
         return path;
+    }
+
+    @Override
+    public int compareTo(PartContentDescriptor other) {
+        return COMPARATOR.compare(this, other);
     }
 
     @Override
