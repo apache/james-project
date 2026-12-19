@@ -30,6 +30,7 @@ import org.apache.james.jmap.method.MailboxSetCreatePerformer.{MailboxCreationFa
 import org.apache.james.jmap.routes.{ProcessingContext, SessionSupplier}
 import org.apache.james.jmap.utils.quotas.QuotaLoaderWithPreloadedDefaultFactory
 import org.apache.james.mailbox.MailboxSession.isPrimaryAccount
+import org.apache.james.mailbox.acl.ACLEntriesLimit
 import org.apache.james.mailbox.exception.{DifferentDomainException, InsufficientRightsException, MailboxException, MailboxExistsException, MailboxNameException, MailboxNotFoundException}
 import org.apache.james.mailbox.model.MailboxACL.{Right => JavaRight}
 import org.apache.james.mailbox.model.{MailboxId, MailboxPath}
@@ -152,6 +153,8 @@ class MailboxSetCreatePerformer @Inject()(serializer: MailboxSerializer,
       case Some(_) if !supportSharedMailbox =>
         Left(MailboxCreationParseException(SetError.invalidArguments(
           SetErrorDescription(s"Setting rights requires the ${JAMES_SHARES.value} capability"), Some(Properties("rights")))))
+      case Some(rights) if ACLEntriesLimit.CONFIGURED.isExceeded(0, rights.rights.size) =>
+        Left(invalidRights(s"A mailbox can not have more than ${ACLEntriesLimit.CONFIGURED.maxEntries} ACL entries"))
       case Some(rights) => SharedWithValidator.validate(rights)
         .map(_ => ())
         .left.map {
