@@ -57,6 +57,7 @@ Change list:
  - [IMAP announces at most 64 user flags per mailbox](#imap-announces-at-most-64-user-flags-per-mailbox)
  - [IMAP FETCH requests at most 256 sections of body parts by default](#imap-fetch-requests-at-most-256-sections-of-body-parts-by-default)
  - [Users can give at most 1000 entries to the ACL of a mailbox by default](#users-can-give-at-most-1000-entries-to-the-acl-of-a-mailbox-by-default)
+ - [Mailbox ACL entries of a group named anyone no longer apply to everybody](#mailbox-acl-entries-of-a-group-named-anyone-no-longer-apply-to-everybody)
  - [The james.protocols.mdc.hostname option is removed](#the-jamesprotocolsmdchostname-option-is-removed)
  - [Shipped SMTP and LMTP configurations limit the message size to 50M](#shipped-smtp-and-lmtp-configurations-limit-the-message-size-to-50m)
  - [JAMES-4230 Upgrade all nodes together when the deleted message vault is enabled](#james-4230-upgrade-all-nodes-together-when-the-deleted-message-vault-is-enabled)
@@ -327,6 +328,15 @@ entries are kept: they can still be read, and their entries can be changed or re
 limited.
 
 Set the `james.mailbox.max.acl.entries` system property in `jvm.properties` to change this limit, `-1` meaning unlimited.
+
+### Mailbox ACL entries of a group named anyone no longer apply to everybody
+
+Date: 19/12/2026
+
+Concerned products: all James products enabling IMAP or JMAP.
+
+The entry of a group named `anyone` (`$anyone`) in the ACL of a mailbox was read as the special entry `anyone`. It no longer
+applies to everybody. The special entry `anyone` does not change.
 
 ### IMAP FETCH requests at most 256 sections of body parts by default
 
