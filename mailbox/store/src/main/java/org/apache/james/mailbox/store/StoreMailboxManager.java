@@ -675,17 +675,18 @@ public class StoreMailboxManager implements MailboxManager {
             SubscriptionMapper subscriptionMapper = mailboxSessionMapperFactory.getSubscriptionMapper(fromSession);
 
             return subscriptionMapper.findSubscriptionsForUserReactive(fromSession.getUser())
-                .collectList()
-                .flatMap(subscriptions -> Flux.fromIterable(renamedResults)
+                .map(Subscription::getMailbox)
+                .collect(ImmutableSet.toImmutableSet())
+                .flatMap(subscribedMailboxes -> Flux.fromIterable(renamedResults)
                     .concatMap(renamedResult -> {
                         Function<Subscription, Mono<Void>> renameFunction = subscription -> subscriptionMapper.deleteReactive(subscription)
                             .then(subscriptionMapper.saveReactive(new Subscription(toSession.getUser(), renamedResult.getDestinationPath().asEscapedString())));
                         Subscription legacySubscription = new Subscription(fromSession.getUser(), renamedResult.getOriginPath().getName());
-                        if (subscriptions.contains(legacySubscription)) {
+                        if (subscribedMailboxes.contains(legacySubscription.getMailbox())) {
                             return renameFunction.apply(legacySubscription);
                         }
                         Subscription subscription = new Subscription(fromSession.getUser(), renamedResult.getOriginPath().asEscapedString());
-                        if (subscriptions.contains(subscription)) {
+                        if (subscribedMailboxes.contains(subscription.getMailbox())) {
                             return renameFunction.apply(subscription);
                         }
                         return Mono.empty();
