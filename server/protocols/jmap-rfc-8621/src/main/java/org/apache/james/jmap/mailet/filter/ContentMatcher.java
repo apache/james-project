@@ -60,6 +60,7 @@ public interface ContentMatcher {
     class AddressHeader {
         private static final Logger LOGGER = LoggerFactory.getLogger(AddressHeader.class);
 
+        private final Optional<String> name;
         private final Optional<String> personal;
         private final Optional<String> address;
         private final String fullAddress;
@@ -68,7 +69,8 @@ public interface ContentMatcher {
             this.fullAddress = fullAddress;
             Optional<InternetAddress> internetAddress = parseFullAddress();
             this.address = internetAddress.map(InternetAddress::getAddress);
-            this.personal = internetAddress.map(InternetAddress::getPersonal)
+            this.name = internetAddress.map(InternetAddress::getPersonal);
+            this.personal = name
                 .or(() -> address)
                 .or(() -> Optional.of(fullAddress));
         }
@@ -114,18 +116,33 @@ public interface ContentMatcher {
                 || personal.filter(text::equalsIgnoreCase).isPresent();
         }
 
+        boolean isAddressWithoutName() {
+            return name.isEmpty() && address.filter(value -> value.indexOf('@') > 0).isPresent();
+        }
+
+        boolean containsIgnoreCase(String text) {
+            return Strings.CI.contains(fullAddress, text);
+        }
+
+        /**
+         * Only looks in the address of the mailbox when there is one: its name does not tell who it is.
+         */
+        boolean containsAddressIgnoreCase(String searchedAddress) {
+            return address.map(value -> fullAddress.endsWith(">") ? "<" + value + ">" : value)
+                .map(value -> Strings.CI.contains(value, searchedAddress))
+                .orElseGet(() -> containsIgnoreCase(searchedAddress));
+        }
+
         boolean matchesIgnoreCase(AddressHeader other) {
             boolean sameAddress = OptionalUtils.matches(address, other.address, String::equalsIgnoreCase);
             boolean samePersonal = OptionalUtils.matches(personal, other.personal, String::equalsIgnoreCase);
             boolean personalMatchesAddress = OptionalUtils.matches(personal, other.address, String::equalsIgnoreCase);
-            boolean addressMatchesPersonal = OptionalUtils.matches(address, other.personal, String::equalsIgnoreCase);
 
             return fullAddress.equalsIgnoreCase(other.fullAddress)
                 || (sameAddress && samePersonal)
                 || (sameAddress && !personal.isPresent())
                 || (samePersonal && !address.isPresent())
-                || (personalMatchesAddress && sameAddress)
-                || (addressMatchesPersonal && samePersonal);
+                || (personalMatchesAddress && sameAddress);
         }
     }
 
@@ -223,7 +240,7 @@ public interface ContentMatcher {
 
     ContentMatcher ADDRESS_CONTAINS_MATCHER = (contents, valueToMatch) -> contents
         .map(ContentMatcher::asAddressHeader)
-        .anyMatch(addressHeader -> StringUtils.containsIgnoreCase(addressHeader.fullAddress, valueToMatch));
+        .anyMatch(addressContains(valueToMatch));
     ContentMatcher ADDRESS_NOT_CONTAINS_MATCHER = negate(ADDRESS_CONTAINS_MATCHER);
     ContentMatcher ADDRESS_NOT_EXACTLY_EQUALS_MATCHER = negate(new ExactAddressContentMatcher());
     ContentMatcher ADDRESS_START_WITH_MATCHER = (contents, valueToMatch) -> contents
@@ -268,6 +285,18 @@ public interface ContentMatcher {
         .put(Rule.Condition.FixedField.SAVED_DATE, DATE_MATCHER_REGISTRY)
         .put(Rule.Condition.FixedField.FLAG, FLAG_MATCHER_REGISTRY)
         .build();
+
+    private static Predicate<AddressHeader> addressContains(String valueToMatch) {
+        boolean isAddress = AddressHelper.readSingleAddressAsString(valueToMatch)
+            // Not the address read: @james.org is written ""@james.org
+            .map(any -> new AddressHeader(valueToMatch))
+            .filter(AddressHeader::isAddressWithoutName)
+            .isPresent();
+        if (isAddress) {
+            return addressHeader -> addressHeader.containsAddressIgnoreCase(valueToMatch);
+        }
+        return addressHeader -> addressHeader.containsIgnoreCase(valueToMatch);
+    }
 
     static ContentMatcher negate(ContentMatcher contentMatcher) {
         return (Stream<String> contents, String valueToMatch) ->
