@@ -28,7 +28,7 @@ import com.google.common.base.Preconditions
 import com.google.common.collect.ImmutableList
 import org.apache.commons.configuration2.Configuration
 import org.apache.james.jmap.core.CapabilityIdentifier.CapabilityIdentifier
-import org.apache.james.jmap.core.JmapRfc8621Configuration.{JMAP_EMAIL_GET_FULL_MAX_SIZE_DEFAULT, JMAP_MAX_OBJECT_IN_GET, JMAP_MAX_OBJECT_IN_SET, JMAP_UPLOAD_QUOTA_LIMIT_DEFAULT, MAX_ATTACHMENTS_PER_MAIL_DEFAULT, MAX_SIZE_ATTACHMENTS_PER_MAIL_DEFAULT, REQUEST_MAX_TOKENS_DEFAULT, REQUEST_OBJECT_MAX_KEYS_DEFAULT, SEND_MAX_RCPT_DEFAULT, UPLOAD_LIMIT_DEFAULT}
+import org.apache.james.jmap.core.JmapRfc8621Configuration.{IDENTITY_MAX_ADDRESSES_DEFAULT, JMAP_EMAIL_GET_FULL_MAX_SIZE_DEFAULT, JMAP_MAX_OBJECT_IN_GET, JMAP_MAX_OBJECT_IN_SET, JMAP_UPLOAD_QUOTA_LIMIT_DEFAULT, MAX_ATTACHMENTS_PER_MAIL_DEFAULT, MAX_SIZE_ATTACHMENTS_PER_MAIL_DEFAULT, REQUEST_MAX_TOKENS_DEFAULT, REQUEST_OBJECT_MAX_KEYS_DEFAULT, SEND_MAX_RCPT_DEFAULT, UPLOAD_LIMIT_DEFAULT}
 import org.apache.james.jmap.pushsubscription.{PushClientConfiguration, VapidConfiguration}
 import org.apache.james.rrt.api.RecipientValidator
 import org.apache.james.util.{DurationParser, Size}
@@ -65,6 +65,7 @@ object JmapConfigProperties {
   val SEND_VALIDATE_RCPT_PROPERTY: String = "send.validate.rcpt"
   val SEND_EXTRA_VALIDATIONS_PROPERTY: String = "send.extra.validations"
   val SEND_MAX_RCPT_PROPERTY: String = "send.max.rcpt"
+  val IDENTITY_MAX_ADDRESSES_PROPERTY: String = "identity.max.addresses"
 }
 
 object JmapRfc8621Configuration {
@@ -81,6 +82,7 @@ object JmapRfc8621Configuration {
   val REQUEST_OBJECT_MAX_KEYS_DEFAULT: Int = 1024
   val REQUEST_MAX_TOKENS_DEFAULT: Int = 250_000
   val SEND_MAX_RCPT_DEFAULT: Int = 1000
+  val IDENTITY_MAX_ADDRESSES_DEFAULT: Int = 256
 
   val LOCALHOST_CONFIGURATION: JmapRfc8621Configuration = JmapRfc8621Configuration(
     urlPrefixString = URL_PREFIX_DEFAULT,
@@ -138,6 +140,7 @@ object JmapRfc8621Configuration {
       extraEmailSubmissionValidations = Optional.ofNullable(configuration.getList(classOf[String], SEND_EXTRA_VALIDATIONS_PROPERTY, null))
         .orElse(ImmutableList.of()),
       maxRecipientsOnSend = positiveInt(configuration, SEND_MAX_RCPT_PROPERTY, SEND_MAX_RCPT_DEFAULT),
+      maxAddressesInIdentity = positiveOrZeroInt(configuration, IDENTITY_MAX_ADDRESSES_PROPERTY, IDENTITY_MAX_ADDRESSES_DEFAULT),
       webPushEnabled = configuration.getBoolean(WEB_PUSH_ENABLED_PROPERTY, true),
       maxTimeoutSeconds = Optional.ofNullable(configuration.getInteger(WEB_PUSH_MAX_TIMEOUT_SECONDS_PROPERTY, null)).map(Integer2int).toScala,
       maxConnections = Optional.ofNullable(configuration.getInteger(WEB_PUSH_MAX_CONNECTIONS_PROPERTY, null)).map(Integer2int).toScala,
@@ -159,6 +162,15 @@ object JmapRfc8621Configuration {
       .map(Integer2int)
       .map(value => {
         Preconditions.checkArgument(value > 0, s"`$property` must be positive".asInstanceOf[Object])
+        value
+      })
+      .getOrElse(defaultValue)
+
+  private def positiveOrZeroInt(configuration: Configuration, property: String, defaultValue: Int): Int =
+    Option(configuration.getInteger(property, null))
+      .map(Integer2int)
+      .map(value => {
+        Preconditions.checkArgument(value >= 0, s"`$property` must be positive, or 0".asInstanceOf[Object])
         value
       })
       .getOrElse(defaultValue)
@@ -188,7 +200,8 @@ case class JmapRfc8621Configuration(urlPrefixString: String,
                                     vapid: Option[VapidConfiguration] = None,
                                     requestObjectMaxKeys: Int = REQUEST_OBJECT_MAX_KEYS_DEFAULT,
                                     requestMaxTokens: Int = REQUEST_MAX_TOKENS_DEFAULT,
-                                    maxRecipientsOnSend: Int = SEND_MAX_RCPT_DEFAULT) {
+                                    maxRecipientsOnSend: Int = SEND_MAX_RCPT_DEFAULT,
+                                    maxAddressesInIdentity: Int = IDENTITY_MAX_ADDRESSES_DEFAULT) {
 
   // The most keys of an object of the arguments of a method call, at any depth: at least the number of objects a call can
   // get, set or import. Arrays can be longer.

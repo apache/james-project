@@ -107,6 +107,20 @@ class JmapRfc8621ConfigurationTest {
   def maxRecipientsOnSendShouldBeReadWhenConfigured(): Unit =
     assertThat(configurationWith("send.max.rcpt" -> "50").maxRecipientsOnSend).isEqualTo(50)
 
+  @ParameterizedTest
+  @CsvSource(Array("0", "50"))
+  def maxAddressesInIdentityShouldBeReadWhenConfigured(value: String): Unit =
+    assertThat(configurationWith("identity.max.addresses" -> value).maxAddressesInIdentity).isEqualTo(value.toInt)
+
+  @Test
+  def maxAddressesInIdentityShouldBe256ByDefault(): Unit =
+    assertThat(configurationWith().maxAddressesInIdentity).isEqualTo(256)
+
+  @Test
+  def maxAddressesInIdentityShouldNotBeNegative(): Unit =
+    assertThatThrownBy(() => configurationWith("identity.max.addresses" -> "-1"))
+      .hasMessage("`identity.max.addresses` must be positive, or 0")
+
   @Test
   def vapidShouldBeAbsentByDefault(): Unit =
     assertThat(configurationWith().vapid.isDefined).isFalse

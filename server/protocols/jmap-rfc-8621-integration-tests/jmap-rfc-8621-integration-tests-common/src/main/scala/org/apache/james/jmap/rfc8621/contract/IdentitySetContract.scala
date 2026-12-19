@@ -3136,4 +3136,37 @@ trait IdentitySetContract {
         |  "notDestroyed": {"#": {"type": "invalidArguments", "description": "$${json-unit.any-string}"}}
         |}""".stripMargin)
   }
+
+  @Test
+  def tooManyAddressesShouldBeRejectedWithoutFailingTheOtherCreationsAndUpdates(): Unit = {
+    val previousId = createIdentityInAPreviousRequest("previous")
+    val addresses = (0 to 256).map(i => s"""{"email": "user$i@domain.tld"}""").mkString("[", ",", "]")
+
+    val response = postIdentityRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:submission"],
+      |  "methodCalls": [
+      |    ["Identity/set", {
+      |      "accountId": "$bobAccountId",
+      |      "create": {
+      |        "valid": {"email": "${bobUsername.asString}", "replyTo": [{"email": "user@domain.tld"}]},
+      |        "invalid": {"email": "${bobUsername.asString}", "replyTo": $addresses}
+      |      },
+      |      "update": {"$previousId": {"bcc": $addresses}}
+      |    }, "c1"]
+      |  ]
+      |}""".stripMargin)
+
+    def error(property: String): String =
+      s"""{"type": "invalidArguments", "description": "An identity can not have more than 256 addresses in a property", "properties": ["$property"]}"""
+
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1].created.valid.id")
+      .isPresent
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1].notCreated")
+      .isEqualTo(s"""{"invalid": ${error("replyTo")}}""")
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1].notUpdated")
+      .isEqualTo(s"""{"$previousId": ${error("bcc")}}""")
+  }
 }
