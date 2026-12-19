@@ -57,7 +57,7 @@ class MailboxFactoryTest extends AnyWordSpec with Matchers {
     mailbox.setACL(acl)
     val metaData = new MailboxMetaData(mailbox, '.', Children.HAS_NO_CHILDREN, Selectability.NONE, acl, MailboxCounters.empty(id))
 
-    testee.create(metaData, bobSession, Subscriptions(Set()), Map(), _ => SMono.just(ownerQuotas))
+    testee.create(metaData, bobSession, Subscriptions(java.util.Set.of()), java.util.Map.of(), _ => SMono.just(ownerQuotas))
       .block()
   }
 
