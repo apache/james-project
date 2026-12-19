@@ -22,7 +22,6 @@ package org.apache.james.imap.processor;
 import static org.apache.james.mailbox.MessageManager.MailboxMetaData.RecentMode.IGNORE;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -65,6 +64,7 @@ import org.slf4j.LoggerFactory;
 import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -84,7 +84,7 @@ public class StoreProcessor extends AbstractMailboxProcessor<StoreRequest> {
         List<MessageUid> failed = new ArrayList<>();
         List<NullableMessageSequenceNumber> failedMsns = new ArrayList<>();
         Flags flags = request.getFlags();
-        List<String> userFlags = Arrays.asList(flags.getUserFlags());
+        Set<String> userFlags = ImmutableSet.copyOf(flags.getUserFlags());
         boolean omitExpunged = (!request.isUseUids());
 
         if (rejectUnchangedSinceZeroWithSystemFlagUpdate(request, responder, idSet, flags)) {
@@ -137,7 +137,7 @@ public class StoreProcessor extends AbstractMailboxProcessor<StoreRequest> {
             });
     }
 
-    private Mono<Void> handleRange(StoreRequest request, ImapSession session, Responder responder, SelectedMailbox selected, MessageManager mailbox, MailboxSession mailboxSession, List<MessageUid> failed, List<NullableMessageSequenceNumber> failedMsns, List<String> userFlags, MessageRange messageSet) {
+    private Mono<Void> handleRange(StoreRequest request, ImapSession session, Responder responder, SelectedMailbox selected, MessageManager mailbox, MailboxSession mailboxSession, List<MessageUid> failed, List<NullableMessageSequenceNumber> failedMsns, Set<String> userFlags, MessageRange messageSet) {
         if (messageSet != null) {
             if (request.getUnchangedSince() != -1) {
                 return Flux.from(mailbox.listMessagesMetadata(messageSet, mailboxSession))
@@ -152,7 +152,7 @@ public class StoreProcessor extends AbstractMailboxProcessor<StoreRequest> {
         return Mono.empty();
     }
 
-    private Optional<MessageUid> filterIfFailed(StoreRequest request, SelectedMailbox selected, List<MessageUid> failed, List<NullableMessageSequenceNumber> failedMsns, List<String> userFlags, ComposedMessageIdWithMetaData r) {
+    private Optional<MessageUid> filterIfFailed(StoreRequest request, SelectedMailbox selected, List<MessageUid> failed, List<NullableMessageSequenceNumber> failedMsns, Set<String> userFlags, ComposedMessageIdWithMetaData r) {
         MessageUid uid = r.getComposedMessageId().getUid();
 
         boolean fail = false;
