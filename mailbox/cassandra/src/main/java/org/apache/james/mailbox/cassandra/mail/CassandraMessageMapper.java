@@ -523,7 +523,8 @@ public class CassandraMessageMapper implements MessageMapper {
         return toBeUpdated
             // Sequential: updates run concurrently yet results keep the UID order, so that IMAP STORE answers in order
             .flatMapSequential(metadata -> tryFlagsUpdate(flagsUpdateCalculator, newModSeq, metadata), reactorConcurrency)
-            .reduce(FlagsUpdateStageResult.none(), FlagsUpdateStageResult::merge)
+            .collect(FlagsUpdateStageResult::builder, FlagsUpdateStageResult.Builder::add)
+            .map(FlagsUpdateStageResult.Builder::build)
             .flatMap(result -> updateIndexesForUpdatesResult(mailboxId, result));
     }
 
