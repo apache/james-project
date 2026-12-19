@@ -22,6 +22,7 @@ package org.apache.james.jmap.method
 import java.io.InputStream
 import java.time.format.{DateTimeFormatter, DateTimeParseException}
 import java.time.{Clock, Duration, LocalDateTime, ZoneId, ZonedDateTime}
+import java.util
 
 import cats.implicits.toTraverseOps
 import com.google.common.collect.ImmutableMap
@@ -176,6 +177,12 @@ object EmailSubmissionSetMethod {
     }
   }
   case class CreationResults(created: Seq[CreationResult]) {
+    private lazy val resultsByCreationId: util.TreeMap[String, CreationResult] = {
+      val results: util.TreeMap[String, CreationResult] = new util.TreeMap()
+      created.foreach(result => results.putIfAbsent(result.emailSubmissionCreationId.id.value, result))
+      results
+    }
+
     def retrieveCreated: Map[EmailSubmissionCreationId, EmailSubmissionCreationResponse] = created
       .flatMap {
         case success: CreationSuccess => Some(success.emailSubmissionCreationId, success.emailSubmissionCreationResponse)
@@ -211,7 +218,7 @@ object EmailSubmissionSetMethod {
       }
     }
     private def retrieveCreationResult(creationId: EmailSubmissionCreationId): Option[CreationResult] =
-      created.find(_.emailSubmissionCreationId.equals(creationId))
+      Option(resultsByCreationId.get(creationId.id.value))
   }
 }
 
