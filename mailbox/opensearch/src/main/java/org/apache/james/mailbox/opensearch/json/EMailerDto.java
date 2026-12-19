@@ -19,11 +19,23 @@
 
 package org.apache.james.mailbox.opensearch.json;
 
+import java.util.Comparator;
 import java.util.Optional;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.google.common.collect.ComparisonChain;
 
 public record EMailerDto(@JsonProperty(JsonMessageConstants.EMailer.NAME) Optional<String> name,
                          @JsonProperty(JsonMessageConstants.EMailer.ADDRESS) String address,
-                         @JsonProperty(JsonMessageConstants.EMailer.DOMAIN) String domain) {
+                         @JsonProperty(JsonMessageConstants.EMailer.DOMAIN) String domain) implements Comparable<EMailerDto> {
+    private static final Comparator<String> NULLS_FIRST = Comparator.nullsFirst(Comparator.naturalOrder());
+
+    @Override
+    public int compareTo(EMailerDto other) {
+        return ComparisonChain.start()
+            .compare(address, other.address, NULLS_FIRST)
+            .compare(name.orElse(null), other.name.orElse(null), NULLS_FIRST)
+            .compare(domain, other.domain, NULLS_FIRST)
+            .result();
+    }
 }
