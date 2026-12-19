@@ -24,14 +24,27 @@ import java.time.Clock;
 import org.apache.james.blob.api.BlobId;
 import org.apache.james.blob.api.BlobIdUpdater;
 import org.apache.james.blob.api.BlobStoreDAO;
+import org.apache.james.blob.compaction.BlobReCompactionTaskAdditionalInformationDTO;
+import org.apache.james.blob.compaction.BlobReCompactionTaskDTO;
 import org.apache.james.blob.compaction.CompactionConfiguration;
+import org.apache.james.blob.compaction.InitialBlobCompactionTaskAdditionalInformationDTO;
+import org.apache.james.blob.compaction.InitialBlobCompactionTaskDTO;
 import org.apache.james.blob.compaction.InitialCompaction;
 import org.apache.james.blob.compaction.ReCompaction;
+import org.apache.james.modules.blobstore.server.BlobCompactionRoutesModule;
 import org.apache.james.server.blob.deduplication.GenerationAwareBlobId;
+import org.apache.james.server.task.json.dto.AdditionalInformationDTO;
+import org.apache.james.server.task.json.dto.AdditionalInformationDTOModule;
+import org.apache.james.server.task.json.dto.TaskDTO;
+import org.apache.james.server.task.json.dto.TaskDTOModule;
+import org.apache.james.task.Task;
+import org.apache.james.task.TaskExecutionDetails;
+import org.apache.james.webadmin.dto.DTOModuleInjections;
 
 import com.google.inject.AbstractModule;
 import com.google.inject.Provides;
 import com.google.inject.Singleton;
+import com.google.inject.multibindings.ProvidesIntoSet;
 import com.google.inject.name.Named;
 
 public class BlobCompactionModule extends AbstractModule {
@@ -46,6 +59,39 @@ public class BlobCompactionModule extends AbstractModule {
     @Override
     protected void configure() {
         bind(CompactionConfiguration.class).toInstance(configuration);
+        install(new BlobCompactionRoutesModule());
+    }
+
+    @ProvidesIntoSet
+    TaskDTOModule<? extends Task, ? extends TaskDTO> initialTask(InitialCompaction compaction) {
+        return InitialBlobCompactionTaskDTO.module(compaction);
+    }
+
+    @ProvidesIntoSet
+    TaskDTOModule<? extends Task, ? extends TaskDTO> reCompactionTask(ReCompaction compaction) {
+        return BlobReCompactionTaskDTO.module(compaction);
+    }
+
+    @ProvidesIntoSet
+    AdditionalInformationDTOModule<? extends TaskExecutionDetails.AdditionalInformation, ? extends AdditionalInformationDTO> initialDetails() {
+        return InitialBlobCompactionTaskAdditionalInformationDTO.SERIALIZATION_MODULE;
+    }
+
+    @ProvidesIntoSet
+    AdditionalInformationDTOModule<? extends TaskExecutionDetails.AdditionalInformation, ? extends AdditionalInformationDTO> reCompactionDetails() {
+        return BlobReCompactionTaskAdditionalInformationDTO.SERIALIZATION_MODULE;
+    }
+
+    @Named(DTOModuleInjections.WEBADMIN_DTO)
+    @ProvidesIntoSet
+    AdditionalInformationDTOModule<? extends TaskExecutionDetails.AdditionalInformation, ? extends AdditionalInformationDTO> webAdminInitialDetails() {
+        return initialDetails();
+    }
+
+    @Named(DTOModuleInjections.WEBADMIN_DTO)
+    @ProvidesIntoSet
+    AdditionalInformationDTOModule<? extends TaskExecutionDetails.AdditionalInformation, ? extends AdditionalInformationDTO> webAdminReCompactionDetails() {
+        return reCompactionDetails();
     }
 
     @Provides

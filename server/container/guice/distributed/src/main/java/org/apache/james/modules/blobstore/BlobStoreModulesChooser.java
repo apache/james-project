@@ -211,7 +211,6 @@ public class BlobStoreModulesChooser {
         return ImmutableList.<Module>builder()
             .add(chooseBlobStoreDAOModule(choosingConfiguration.getImplementation()))
             .add(chooseChunkingModule(choosingConfiguration))
-            .addAll(choosingConfiguration.getCompactionConfiguration().stream().map(BlobCompactionModule::new).toList())
             .add(chooseEncryptionModule(choosingConfiguration.getCryptoConfig()))
             .add(chooseCompressionModule(choosingConfiguration.getCompressionConfiguration()))
             .addAll(chooseStoragePolicyModule(choosingConfiguration.storageStrategy()))
@@ -219,6 +218,13 @@ public class BlobStoreModulesChooser {
             .add(binder -> binder.bind(BlobStoreConfiguration.class).toInstance(choosingConfiguration))
             .add(binder -> binder.bind(StorageStrategySupplier.class).toInstance(choosingConfiguration::storageStrategy))
             .build();
+    }
+
+    public static List<Module> chooseCompactionTaskModules(BlobStoreConfiguration configuration) {
+        return configuration.getCompactionConfiguration()
+            .<Module>map(BlobCompactionModule::new)
+            .stream()
+            .toList();
     }
 
     public static Module chooseChunkingModule(BlobStoreConfiguration configuration) {
