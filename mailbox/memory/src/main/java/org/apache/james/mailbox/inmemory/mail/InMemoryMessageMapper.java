@@ -26,6 +26,7 @@ import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 
@@ -50,6 +51,7 @@ import org.apache.james.mailbox.store.mail.utils.ApplicableFlagCalculator;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
 
 public class InMemoryMessageMapper extends AbstractMessageMapper {
     private final Map<InMemoryId, Map<MessageUid, MailboxMessage>> mailboxByUid;
@@ -166,9 +168,10 @@ public class InMemoryMessageMapper extends AbstractMessageMapper {
 
     @Override
     public Map<MessageUid, MessageMetaData> deleteMessages(Mailbox mailbox, List<MessageUid> uids) {
+        Set<MessageUid> uidsToDelete = ImmutableSet.copyOf(uids);
         return getMembershipByUidForMailbox(mailbox).values()
             .stream()
-            .filter(message -> uids.contains(message.getUid()))
+            .filter(message -> uidsToDelete.contains(message.getUid()))
             .peek(message -> delete(mailbox, message))
             .collect(ImmutableMap.toImmutableMap(MailboxMessage::getUid, MailboxMessage::metaData));
     }
