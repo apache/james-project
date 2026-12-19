@@ -256,16 +256,17 @@ public class RFC8621MethodsModule extends AbstractModule {
                                                                                  GuiceLoader guiceLoader) {
         ImmutableSet.Builder<EmailSubmissionSetValidation> validations = ImmutableSet.builder();
 
-        if (configuration.validateRecipientsOnSend()) {
-            validations.add(new ValidRcptEmailSubmissionSetValidation(recipientValidator.get(), configuration.recipientValidationPolicy()));
-        }
-
         configuration.extraEmailSubmissionValidations()
             .stream()
             .map(ClassName::new)
             .map(Throwing.function(guiceLoader.<EmailSubmissionSetValidation>withNamingSheme(
                 new NamingScheme.OptionalPackagePrefix(IMPLICIT_EMAIL_SUBMISSION_SET_VALIDATION_FQDN_PREFIX))::instantiate))
             .forEach(validations::add);
+
+        // Last, as it looks up each recipient: this allows limiting their number before
+        if (configuration.validateRecipientsOnSend()) {
+            validations.add(new ValidRcptEmailSubmissionSetValidation(recipientValidator.get(), configuration.recipientValidationPolicy()));
+        }
 
         return validations.build();
     }

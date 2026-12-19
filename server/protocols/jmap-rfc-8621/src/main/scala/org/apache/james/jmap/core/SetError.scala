@@ -41,6 +41,7 @@ object SetError {
   val tooLargeValue: SetErrorType = "tooLarge"
   val invalidRecipientsValue: SetErrorType = "invalidRecipients"
   val tooManyKeywordsValue: SetErrorType = "tooManyKeywords"
+  val tooManyRecipientsValue: SetErrorType = "tooManyRecipients"
 
   def invalidArguments(description: SetErrorDescription, properties: Option[Properties] = None): SetError =
     SetError(invalidArgumentValue, description, properties)
@@ -79,9 +80,13 @@ object SetError {
   def tooManyKeywords(description: SetErrorDescription): SetError =
     SetError(SetError.tooManyKeywordsValue, description, None)
 
+  def tooManyRecipients(description: SetErrorDescription, maxRecipients: Int, properties: Option[Properties] = None): SetError =
+    SetError(SetError.tooManyRecipientsValue, description, properties, maxRecipients = Some(maxRecipients))
+
   def invalidRecipients(description: SetErrorDescription, invalidRecipients: List[String], properties: Option[Properties] = None): SetError =
     SetError(SetError.invalidRecipientsValue, description, properties, Some(invalidRecipients))
 }
 
 case class SetError(`type`: SetErrorType, description: SetErrorDescription, properties: Option[Properties],
-                    invalidRecipients: Option[List[String]] = None)
+                    invalidRecipients: Option[List[String]] = None,
+                    maxRecipients: Option[Int] = None)

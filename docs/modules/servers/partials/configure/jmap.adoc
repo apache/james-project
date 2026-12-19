@@ -172,7 +172,11 @@ against every mail submitted through `EmailSubmission/set`, before it reaches th
 qualified class name (the `org.apache.james.jmap.method` package can be omitted), instantiated through Guice, and
 returning a SetError turns the creation into a `notCreated` entry. Validations run until the first rejection, in
 an unspecified order. See xref:{pages-path}/configure/email-submission-validations.adoc[EmailSubmission/set validations]
-for the validations the {server-name} ships.
+for the validations the {server-name} ships. The shipped configuration enables `MaxRcptEmailSubmissionSetValidation`.
+
+| send.max.rcpt
+| Optional positive integer, defaults to 1000. Maximum number of recipients of a mail submitted through
+`EmailSubmission/set`. Only applies when `send.extra.validations` lists `MaxRcptEmailSubmissionSetValidation`.
 
 | disabled.capabilities
 | Optional, defaults to empty. Coma separated list of JMAP capabilities to reject.
