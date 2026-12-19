@@ -22,11 +22,14 @@ package org.apache.james.mailbox.model;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 
 import com.google.common.annotations.VisibleForTesting;
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 
 /**
@@ -91,25 +94,23 @@ public class FetchGroup extends Profiles<FetchGroup> {
      *            bitwise profiles constant
      */
     public FetchGroup addPartContent(MimePath path, EnumSet<Profile> profiles) {
-        PartContentDescriptor newContent = retrieveUpdatedPartContentDescriptor(path, profiles);
+        return addPartContents(ImmutableList.of(new PartContentDescriptor(profiles, path)));
+    }
 
-        return new FetchGroup(profiles(),
-            Stream.concat(
-                partContentDescriptors.stream()
-                    .filter(descriptor -> !descriptor.path().equals(path)),
-                Stream.of(newContent))
-                .collect(ImmutableSet.toImmutableSet()));
+    /**
+     * Adds the given descriptors. The profiles of the descriptors of a same part are merged.
+     */
+    public FetchGroup addPartContents(Collection<PartContentDescriptor> descriptors) {
+        Map<MimePath, PartContentDescriptor> descriptorByPath = new LinkedHashMap<>();
+        Stream.concat(partContentDescriptors.stream(), descriptors.stream())
+            .forEach(descriptor -> descriptorByPath.merge(descriptor.path(), descriptor,
+                (first, second) -> first.with(second.profiles())));
+
+        return new FetchGroup(profiles(), ImmutableSet.copyOf(descriptorByPath.values()));
     }
 
     public FetchGroup addPartContent(MimePath path, Profile... profiles) {
         return addPartContent(path, EnumSet.copyOf(Arrays.asList(profiles)));
-    }
-
-    private PartContentDescriptor retrieveUpdatedPartContentDescriptor(MimePath path, EnumSet<Profile> profiles) {
-        return partContentDescriptors.stream()
-                .filter(descriptor -> path.equals(descriptor.path()))
-                .findFirst()
-            .orElseGet(() -> new PartContentDescriptor(profiles, path));
     }
 
     @Override
