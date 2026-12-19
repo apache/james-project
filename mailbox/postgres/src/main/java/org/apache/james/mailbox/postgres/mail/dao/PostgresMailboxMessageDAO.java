@@ -65,6 +65,7 @@ import jakarta.mail.Flags;
 import org.apache.commons.lang3.tuple.Pair;
 import org.apache.james.backends.postgres.utils.PostgresExecutor;
 import org.apache.james.core.Domain;
+import org.apache.james.mailbox.ApplicableFlagBuilder;
 import org.apache.james.mailbox.MessageUid;
 import org.apache.james.mailbox.ModSeq;
 import org.apache.james.mailbox.model.ComposedMessageIdWithMetaData;
@@ -475,11 +476,7 @@ public class PostgresMailboxMessageDAO {
                 .where(MAILBOX_ID.eq(mailboxId.asUuid()))))
             .map(record -> record.get(0, String.class))
             .collectList()
-            .map(flagList -> {
-                Flags flags = new Flags();
-                flagList.forEach(flags::add);
-                return flags;
-            });
+            .map(ApplicableFlagBuilder::limitUserFlags);
     }
 
     public Flux<MessageMetaData> resetRecentFlag(PostgresMailboxId mailboxId, List<MessageUid> uids, ModSeq newModSeq) {

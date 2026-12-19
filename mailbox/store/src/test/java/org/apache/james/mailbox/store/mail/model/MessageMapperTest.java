@@ -31,11 +31,13 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 import jakarta.mail.Flags;
 import jakarta.mail.Flags.Flag;
 
 import org.apache.james.core.Username;
+import org.apache.james.mailbox.ApplicableFlagBuilder;
 import org.apache.james.mailbox.FlagsBuilder;
 import org.apache.james.mailbox.MessageManager.FlagsUpdateMode;
 import org.apache.james.mailbox.MessageUid;
@@ -1127,6 +1129,21 @@ public abstract class MessageMapperTest {
                 .add(Flag.DELETED, Flag.ANSWERED, Flag.DRAFT, Flag.FLAGGED, Flag.SEEN)
                 .add(CUSTOMS_USER_FLAGS_VALUE)
                 .build());
+    }
+
+    @Test
+    void getApplicableFlagShouldLimitTheNumberOfUserFlags() throws Exception {
+        List<String> userFlags = IntStream.range(0, ApplicableFlagBuilder.MAX_APPLICABLE_USER_FLAGS + 10)
+            .mapToObj(i -> String.format("flag%05d", i))
+            .toList();
+        int half = userFlags.size() / 2;
+        message1.setFlags(FlagsBuilder.builder().add(userFlags.subList(half, userFlags.size()).toArray(String[]::new)).build());
+        message2.setFlags(FlagsBuilder.builder().add(userFlags.subList(0, half).toArray(String[]::new)).build());
+
+        saveMessages();
+
+        assertThat(messageMapper.getApplicableFlag(benwaInboxMailbox).getUserFlags())
+            .containsExactlyInAnyOrderElementsOf(userFlags.subList(0, ApplicableFlagBuilder.MAX_APPLICABLE_USER_FLAGS));
     }
 
     @Test
