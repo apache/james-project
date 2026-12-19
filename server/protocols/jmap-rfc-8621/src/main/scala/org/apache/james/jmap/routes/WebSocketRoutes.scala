@@ -19,12 +19,14 @@
 
 package org.apache.james.jmap.routes
 
-import java.nio.charset.StandardCharsets
+import java.nio.charset.{CharacterCodingException, StandardCharsets}
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicReference}
 import java.util.function.Predicate
 import java.util.{Optional, stream}
 
+import com.fasterxml.jackson.core.JsonParseException
 import com.google.common.collect.ImmutableMap
+import io.netty.buffer.ByteBufUtil
 import io.netty.handler.codec.http.HttpHeaderNames.CONTENT_TYPE
 import io.netty.handler.codec.http.websocketx.{PingWebSocketFrame, TextWebSocketFrame, WebSocketFrame}
 import io.netty.handler.codec.http.{HttpHeaderNames, HttpMethod}
@@ -131,7 +133,7 @@ class WebSocketRoutes @Inject() (@Named(InjectionKeys.RFC_8621) val authenticato
     val responseFlux: SFlux[OutboundMessage] = SFlux[WebSocketFrame](in.aggregateFrames()
       .receiveFrames())
       .filter(frame => frame.isInstanceOf[TextWebSocketFrame])
-      .map(frame => frame.asInstanceOf[TextWebSocketFrame].text())
+      .map(frame => ByteBufUtil.getBytes(frame.content()))
       .doOnNext(_ => requestCountMetric.increment())
       .flatMap(message => handleClientMessages(context)(message))
       .doOnTerminate(() => {
@@ -160,10 +162,11 @@ class WebSocketRoutes @Inject() (@Named(InjectionKeys.RFC_8621) val authenticato
     SFlux.interval(duration)
       .map(_ => new PingWebSocketFrame())
 
-  private def handleClientMessages(clientContext: ClientContext)(message: String): SMono[OutboundMessage] =
+  private def handleClientMessages(clientContext: ClientContext)(message: Array[Byte]): SMono[OutboundMessage] =
     Try(requestParser.parse(message)) match {
       case Success(json) => handleClientMessage(clientContext)(pushSerializer.deserializeWebSocketInboundMessage(json))
       case Failure(e: TooManyTokensInRequest) => SMono.just(asError(None)(e))
+      case Failure(e: JsonParseException) if e.getCause.isInstanceOf[CharacterCodingException] => SMono.just(asError(None)(e))
       case Failure(e) => handleClientMessage(clientContext)(JsError(e.getMessage))
     }
 
