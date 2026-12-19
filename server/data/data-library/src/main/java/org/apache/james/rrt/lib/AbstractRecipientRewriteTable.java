@@ -21,10 +21,15 @@ package org.apache.james.rrt.lib;
 import static org.apache.james.UserEntityValidator.EntityType.ALIAS;
 import static org.apache.james.UserEntityValidator.EntityType.GROUP;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Function;
+import java.util.Set;
 import java.util.regex.PatternSyntaxException;
 import java.util.stream.Stream;
 
@@ -111,7 +116,7 @@ public abstract class AbstractRecipientRewriteTable implements RecipientRewriteT
     public Mappings getResolvedMappings(String user, Domain domain, EnumSet<Type> mappingTypes) throws ErrorMappingException, RecipientRewriteTableException {
         Preconditions.checkState(this.configuration != null, "RecipientRewriteTable is not configured");
         return asUsername(user, domain)
-            .map(Throwing.<Username, Mappings>function(username -> getMappings(username, configuration.getMappingLimit(), mappingTypes)).sneakyThrow())
+            .map(Throwing.<Username, Mappings>function(username -> new MappingsResolution(mappingTypes).resolve(username, configuration.getMappingLimit()).asMappings()).sneakyThrow())
             .orElse(MappingsImpl.empty());
     }
 
@@ -124,64 +129,118 @@ public abstract class AbstractRecipientRewriteTable implements RecipientRewriteT
         }
     }
 
-    private Mappings getMappings(Username username, int mappingLimit, EnumSet<Type> mappingTypes) throws ErrorMappingException, RecipientRewriteTableException {
+    /**
+     * Resolves each address once, whatever the number of mappings leading to it.
+     */
+    private class MappingsResolution {
+        private final EnumSet<Type> mappingTypes;
+        private final Map<Username, ResolvedAddress> resolvedAddresses;
 
-        // We have to much mappings throw ErrorMappingException to avoid
-        // infinity loop
-        if (mappingLimit == 0) {
-            throw new TooManyMappingException("554 Too many mappings to process");
+        private MappingsResolution(EnumSet<Type> mappingTypes) {
+            this.mappingTypes = mappingTypes;
+            this.resolvedAddresses = new HashMap<>();
         }
 
-        Domain domain = username.getDomainPart().get();
-        String localPart = username.getLocalPart();
-        Stream<Mapping> targetMappings = mapAddress(localPart, domain).asStream()
-                .filter(mapping -> mappingTypes.contains(mapping.getType()));
+        private ResolvedAddress resolve(Username username, int mappingLimit) throws ErrorMappingException, RecipientRewriteTableException {
+            ResolvedAddress alreadyResolved = resolvedAddresses.get(username);
+            int requiredLimit = alreadyResolved == null ? 1 : alreadyResolved.requiredLimit;
 
+            // We have to much mappings throw ErrorMappingException to avoid
+            // infinity loop
+            if (mappingLimit < requiredLimit) {
+                throw new TooManyMappingException("554 Too many mappings to process");
+            }
+            if (alreadyResolved != null) {
+                return alreadyResolved;
+            }
+
+            ResolvedAddress resolved = resolveMappings(username, mappingLimit);
+            resolvedAddresses.put(username, resolved);
+            return resolved;
+        }
+
+        private ResolvedAddress resolveMappings(Username username, int mappingLimit) throws ErrorMappingException, RecipientRewriteTableException {
+            ResolvedAddress resolved = new ResolvedAddress();
+            Iterable<Mapping> targetMappings = mapAddress(username.getLocalPart(), username.getDomainPart().get());
+
+            try {
+                for (Mapping mapping : targetMappings) {
+                    if (mappingTypes.contains(mapping.getType())) {
+                        Optional<Username> rewrittenUser = rewriteUser(username, mapping)
+                            .map(rewritten -> rewritten.withDefaultDomainFromUser(username));
+                        if (rewrittenUser.isPresent()) {
+                            addMapping(resolved, mapping, username, rewrittenUser.get(), mappingLimit);
+                        }
+                    }
+                }
+                return resolved;
+            } catch (SkipMappingProcessingException e) {
+                return resolved.withoutMappings();
+            }
+        }
+
+        private void addMapping(ResolvedAddress resolved, Mapping mapping, Username originalUsername, Username rewrittenUsername, int mappingLimit) throws ErrorMappingException, RecipientRewriteTableException {
+            LOGGER.debug("Valid virtual user mapping {} to {}", originalUsername.asString(), rewrittenUsername.asString());
+
+            Mapping nonRecursiveResult = toMapping(rewrittenUsername, mapping.getType());
+            if (!configuration.isRecursive()) {
+                resolved.mappings.add(nonRecursiveResult);
+            } else if (originalUsername.equals(rewrittenUsername)) {
+                // The returned mapping is the same as the input: we need to handle identity to avoid loops.
+                mapping.handleIdentity(Stream.of(nonRecursiveResult)).forEach(resolved.mappings::add);
+            } else {
+                resolved.addTarget(nonRecursiveResult, resolve(rewrittenUsername, mappingLimit - 1));
+            }
+        }
+    }
+
+    private static class ResolvedAddress {
+        private final List<Mapping> mappings = new ArrayList<>();
+        private final List<ResolvedAddress> targets = new ArrayList<>();
+        // The lowest mapping limit this address can be resolved with
+        private int requiredLimit = 1;
+
+        private void addTarget(Mapping mapping, ResolvedAddress target) {
+            requiredLimit = Math.max(requiredLimit, target.requiredLimit + 1);
+            if (target.isEmpty()) {
+                mappings.add(mapping);
+            } else {
+                targets.add(target);
+            }
+        }
+
+        private ResolvedAddress withoutMappings() {
+            mappings.clear();
+            targets.clear();
+            return this;
+        }
+
+        private boolean isEmpty() {
+            return mappings.isEmpty() && targets.isEmpty();
+        }
+
+        private Mappings asMappings() {
+            Set<Mapping> results = new LinkedHashSet<>();
+            collect(results, new HashSet<>());
+            return MappingsImpl.fromMappings(results.stream());
+        }
+
+        // This class does not define equals: the addresses already collected are found by identity
+        private void collect(Set<Mapping> results, Set<ResolvedAddress> collected) {
+            if (collected.add(this)) {
+                results.addAll(mappings);
+                targets.forEach(target -> target.collect(results, collected));
+            }
+        }
+    }
+
+    private Optional<Username> rewriteUser(Username username, Mapping mapping) throws ErrorMappingException {
         try {
-            return MappingsImpl.fromMappings(
-                targetMappings
-                    .flatMap(Throwing.function((Mapping target) -> convertAndRecurseMapping(username, target, mappingLimit, mappingTypes)).sneakyThrow()));
-        } catch (SkipMappingProcessingException e) {
-            return MappingsImpl.empty();
-        }
-    }
-
-    private Stream<Mapping> convertAndRecurseMapping(Username originalUsername, Mapping associatedMapping, int remainingLoops, EnumSet<Type> mappingTypes) throws ErrorMappingException, SkipMappingProcessingException, AddressException {
-
-        Function<Username, Stream<Mapping>> convertAndRecurseMapping =
-            Throwing
-                .function((Username rewrittenUser) -> convertAndRecurseMapping(associatedMapping, originalUsername, rewrittenUser, remainingLoops, mappingTypes))
-                .sneakyThrow();
-
-        return associatedMapping.rewriteUser(originalUsername)
-            .map(rewrittenUser -> rewrittenUser.withDefaultDomainFromUser(originalUsername))
-            .map(convertAndRecurseMapping)
-            .orElse(Stream.empty());
-    }
-
-    private Stream<Mapping> convertAndRecurseMapping(Mapping mapping, Username originalUsername, Username rewrittenUsername, int remainingLoops, EnumSet<Type> mappingTypes) throws ErrorMappingException, RecipientRewriteTableException {
-        LOGGER.debug("Valid virtual user mapping {} to {}", originalUsername.asString(), rewrittenUsername.asString());
-
-        Stream<Mapping> nonRecursiveResult = Stream.of(toMapping(rewrittenUsername, mapping.getType()));
-        if (!configuration.isRecursive()) {
-            return nonRecursiveResult;
-        }
-
-        // Check if the returned mapping is the same as the input. If so we need to handle identity to avoid loops.
-        if (originalUsername.equals(rewrittenUsername)) {
-            return mapping.handleIdentity(nonRecursiveResult);
-        } else {
-            return recurseMapping(nonRecursiveResult, rewrittenUsername, remainingLoops, mappingTypes);
-        }
-    }
-
-    private Stream<Mapping> recurseMapping(Stream<Mapping> nonRecursiveResult, Username targetUsername, int remainingLoops, EnumSet<Type> mappingTypes) throws ErrorMappingException, RecipientRewriteTableException {
-        Mappings childMappings = getMappings(targetUsername, remainingLoops - 1, mappingTypes);
-
-        if (childMappings.isEmpty()) {
-            return nonRecursiveResult;
-        } else {
-            return childMappings.asStream();
+            return mapping.rewriteUser(username);
+        } catch (AddressException | IllegalArgumentException e) {
+            // A regex mapping can rewrite an address into an invalid one
+            LOGGER.warn("Mapping {} can not be applied to {}", mapping.asString(), username.asString(), e);
+            throw new ErrorMappingException("554 Invalid address upon mapping processing");
         }
     }
 
