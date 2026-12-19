@@ -32,6 +32,7 @@ import org.apache.james.lifecycle.api.LifecycleUtil;
 import org.apache.james.rrt.api.InvalidRegexException;
 import org.apache.james.rrt.api.LoopDetectedException;
 import org.apache.james.rrt.api.RecipientRewriteTable.ErrorMappingException;
+import org.apache.james.rrt.api.RecipientRewriteTable.TooManyMappingException;
 import org.apache.james.rrt.api.RecipientRewriteTableConfiguration;
 import org.apache.james.rrt.api.RecipientRewriteTableException;
 import org.apache.james.rrt.api.SourceDomainIsNotInDomainListException;
@@ -780,5 +781,45 @@ public interface RecipientRewriteTableContract {
             MappingSource.fromMailAddress(new MailAddress("alice@adomain.tld")),
             SOURCE.asString()))
             .isInstanceOf(LoopDetectedException.class);
+    }
+
+    @Test
+    default void getResolvedMappingsShouldGiveOnceAnAddressThatManyMappingsLeadTo() throws Exception {
+        int width = 5;
+        int levels = 9;
+        for (int target = 0; target < width; target++) {
+            virtualUserTable().addMapping(SOURCE, Mapping.alias("level1-" + target + "@localhost"));
+        }
+        for (int level = 1; level < levels; level++) {
+            for (int source = 0; source < width; source++) {
+                for (int target = 0; target < width; target++) {
+                    virtualUserTable().addMapping(MappingSource.parse("level" + level + "-" + source + "@localhost"),
+                        Mapping.alias("level" + (level + 1) + "-" + target + "@localhost"));
+                }
+            }
+        }
+
+        assertThat(virtualUserTable().getResolvedMappings(USER, SUPPORTED_DOMAIN))
+            .containsExactly(Mapping.alias("level9-0@localhost"),
+                Mapping.alias("level9-1@localhost"),
+                Mapping.alias("level9-2@localhost"),
+                Mapping.alias("level9-3@localhost"),
+                Mapping.alias("level9-4@localhost"));
+    }
+
+    @Test
+    default void getResolvedMappingsShouldThrowWhenTheLongestWayToAnAddressExceedsTheLimit() throws Exception {
+        virtualUserTable().addMapping(SOURCE, Mapping.alias("level1@localhost"));
+        for (int level = 1; level < 9; level++) {
+            virtualUserTable().addMapping(MappingSource.parse("level" + level + "@localhost"), Mapping.alias("level" + (level + 1) + "@localhost"));
+        }
+        assertThat(virtualUserTable().getResolvedMappings(USER, SUPPORTED_DOMAIN))
+            .containsExactly(Mapping.alias("level9@localhost"));
+
+        virtualUserTable().addMapping(SOURCE, Mapping.alias("other@localhost"));
+        virtualUserTable().addMapping(MappingSource.parse("other@localhost"), Mapping.alias("level1@localhost"));
+
+        assertThatThrownBy(() -> virtualUserTable().getResolvedMappings(USER, SUPPORTED_DOMAIN))
+            .isInstanceOf(TooManyMappingException.class);
     }
 }
