@@ -263,6 +263,21 @@ Ex in `jvm.properties`:
 james.mailbox.max.applicable.user.flags=64
 ----
 
+== Maximum number of entries users can give to the ACL of a mailbox
+
+Beyond this number of entries, users can not add new ones to the ACL of a mailbox: IMAP `SETACL` is answered `NO [LIMIT]`, and JMAP
+`Mailbox/set` gives an error for the mailbox. An ACL that already has more entries can still be read, and its entries can be changed or removed.
+
+This only limits the requests of the users: James itself, for instance when a mailbox gets the ACL of its parent, and the
+administrators are not limited. Concurrent requests may slightly exceed the limit.
+
+Defaults to 1000. -1 disables this limit.
+
+Ex in `jvm.properties`:
+----
+james.mailbox.max.acl.entries=1000
+----
+
 == JMAP MDC: configure value for original IP header
 
 Configure the header to get the original JMAP client's IP address. This is useful when James is behind a reverse proxy.
