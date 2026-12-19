@@ -34,7 +34,6 @@ import org.apache.james.util.StreamUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.github.fge.lambdas.Throwing;
 import com.github.fge.lambdas.functions.ThrowingFunction;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableMap;
@@ -88,8 +87,7 @@ public interface HeaderExtractor extends ThrowingFunction<FilteringHeaders, Stre
 
     static Stream<String> toAddressContents(String[] headers) {
         return StreamUtils.ofNullable(headers)
-                .map(Throwing.function(string -> AddressHelper.parseHeader(string)))
-                .flatMap(AddressHelper::asStringStream);
+                .flatMap(AddressHelper::readMailboxesAsStrings);
     }
 
     static Optional<HeaderExtractor> asHeaderExtractor(Rule.Condition.Field field) {

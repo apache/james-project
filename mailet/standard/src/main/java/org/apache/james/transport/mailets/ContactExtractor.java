@@ -19,19 +19,15 @@
 package org.apache.james.transport.mailets;
 
 import java.util.Optional;
-import java.util.function.Function;
 import java.util.stream.Stream;
 
-import jakarta.mail.Address;
 import jakarta.mail.Message;
 import jakarta.mail.Message.RecipientType;
 import jakarta.mail.MessagingException;
-import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 
 import org.apache.james.core.MailAddress;
 import org.apache.james.javax.AddressHelper;
-import org.apache.james.mime4j.util.MimeUtil;
 import org.apache.james.util.StreamUtils;
 import org.apache.mailet.Attribute;
 import org.apache.mailet.AttributeName;
@@ -133,15 +129,8 @@ public class ContactExtractor extends GenericMailet implements Mailet {
     }
 
     private Stream<String> getRecipients(MimeMessage mimeMessage, RecipientType recipientType) throws MessagingException {
-        Function<String, InternetAddress[]> parseRecipient =
-            Throwing.function(AddressHelper::parseHeader)
-                .sneakyThrow();
-
-        return StreamUtils.ofOptional(
-            Optional.ofNullable(mimeMessage.getHeader(recipientType.toString(), ","))
-                .map(parseRecipient))
-            .map(Address::toString)
-            .map(MimeUtil::unscrambleHeaderValue);
+        return StreamUtils.ofNullable(mimeMessage.getHeader(recipientType.toString()))
+            .flatMap(AddressHelper::readMailboxesAsStrings);
     }
 
     public record ExtractedContacts(String userEmail, ImmutableList<String> emails) {

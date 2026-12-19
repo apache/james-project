@@ -163,6 +163,34 @@ public class ContactExtractorTest {
     }
 
     @Test
+    public void serviceShouldReadEachRecipientHeaderOnItsOwn() throws Exception {
+        String rawMessage = """
+            From: sender@example.com
+            To: Bob (x <bob@example.com>
+            To: "a@example.com>, <b"@example.com
+
+            Please!
+            """;
+        FakeMail mail = FakeMail.builder()
+            .name("mail")
+            .mimeMessage(MimeMessageUtil.mimeMessageFromString(rawMessage))
+            .sender(SENDER)
+            .recipient(TO)
+            .build();
+        mailet.init(mailetConfig);
+
+        mailet.service(mail);
+
+        assertThat(mail.getAttribute(ATTRIBUTE_NAME)).hasValueSatisfying(json ->
+            assertThatJson(json.getValue().value().toString()).isEqualTo("""
+                {
+                    "userEmail" : "%s",
+                    "emails" : [ "Bob", "<\\"a@example.com>, <b\\"@example.com>" ]
+                }
+                """.formatted(SENDER)));
+    }
+
+    @Test
     public void serviceShouldUnscrambleRecipients() throws Exception {
         MimeMessageBuilder message = MimeMessageBuilder.mimeMessageBuilder()
             .setSender(SENDER)

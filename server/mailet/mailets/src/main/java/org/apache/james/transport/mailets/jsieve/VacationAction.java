@@ -32,7 +32,6 @@ import java.util.stream.Stream;
 import jakarta.mail.Header;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.AddressException;
-import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 
 import org.apache.james.core.MailAddress;
@@ -159,34 +158,12 @@ public class VacationAction implements MailAction {
     private Stream<MailAddress> headerRecipients(MimeMessage message) throws MessagingException {
         ImmutableList.Builder<String> headerValues = ImmutableList.builder();
         for (String headerName : RECIPIENT_HEADERS) {
-            Optional.ofNullable(message.getHeader(headerName, ","))
+            Optional.ofNullable(message.getHeader(headerName))
                 .ifPresent(headerValues::add);
         }
         return headerValues.build().stream()
-            .flatMap(this::parseAddresses)
-            .flatMap(this::expandGroup)
+            .flatMap(headerValue -> Arrays.stream(AddressHelper.readMailboxes(headerValue)))
             .flatMap(address -> retrieveAddressFromString(address.getAddress()));
-    }
-
-    private Stream<InternetAddress> parseAddresses(String headerValue) {
-        try {
-            return Arrays.stream(AddressHelper.parseHeader(headerValue));
-        } catch (AddressException e) {
-            LOGGER.debug("Cannot parse addresses of {}", headerValue, e);
-            return Stream.empty();
-        }
-    }
-
-    private Stream<InternetAddress> expandGroup(InternetAddress address) {
-        if (!address.isGroup()) {
-            return Stream.of(address);
-        }
-        try {
-            return Arrays.stream(AddressHelper.parseGroup(address));
-        } catch (AddressException e) {
-            LOGGER.debug("Cannot parse the group {}", address, e);
-            return Stream.empty();
-        }
     }
 
     // RFC 5230 section 4.5: never answer the user's own addresses
