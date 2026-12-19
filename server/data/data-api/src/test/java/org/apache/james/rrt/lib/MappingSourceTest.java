@@ -26,6 +26,8 @@ import org.apache.james.core.MailAddress;
 import org.apache.james.core.Username;
 import org.junit.jupiter.api.Test;
 
+import com.google.common.collect.ImmutableList;
+
 import nl.jqno.equalsverifier.EqualsVerifier;
 
 class MappingSourceTest {
@@ -38,6 +40,37 @@ class MappingSourceTest {
     void shouldRespectBeanContract() {
         EqualsVerifier.forClass(MappingSource.class)
             .verify();
+    }
+
+    @Test
+    void compareToShouldBeConsistentWithEquals() {
+        ImmutableList<MappingSource> sources = ImmutableList.of(
+            MappingSource.wildCard(),
+            MappingSource.fromDomain(Domain.of("example.com")),
+            MappingSource.fromDomain(Domain.of("EXAMPLE.com")),
+            MappingSource.fromDomain(Domain.of("[127.0.0.1]")),
+            MappingSource.fromDomain(Domain.of("127.0.0.1")),
+            MappingSource.fromDomain(DOMAIN),
+            MappingSource.fromUser(Username.of("example.com")),
+            MappingSource.fromUser(Username.of(USER)),
+            MappingSource.fromUser(USER, DOMAIN),
+            MappingSource.fromUser("bob", DOMAIN),
+            MappingSource.fromUser(USER, Domain.of("example.com")));
+
+        assertThat(sources).allSatisfy(a -> assertThat(sources).allSatisfy(b -> {
+            assertThat(a.compareTo(b) == 0).isEqualTo(a.equals(b));
+            assertThat(Integer.signum(a.compareTo(b))).isEqualTo(-Integer.signum(b.compareTo(a)));
+        }));
+        assertThat(sources.stream().sorted()).isSortedAccordingTo(MappingSource::compareTo);
+    }
+
+    @Test
+    void domainAndUserWithoutDomainOfTheSameNameShouldDiffer() {
+        MappingSource domain = MappingSource.fromDomain(Domain.of("example.com"));
+        MappingSource user = MappingSource.fromUser(Username.of("example.com"));
+
+        assertThat(domain.asString()).isEqualTo(user.asString());
+        assertThat(domain).isNotEqualByComparingTo(user);
     }
 
     @Test

@@ -20,6 +20,7 @@
 package org.apache.james.rrt.lib;
 
 import java.io.Serializable;
+import java.util.Comparator;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -31,7 +32,12 @@ import org.apache.james.core.Username;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-public class MappingSource implements Serializable {
+public class MappingSource implements Serializable, Comparable<MappingSource> {
+    // Not asString(): a domain and a user without domain can share it
+    private static final Comparator<MappingSource> COMPARATOR = Comparator
+        .<MappingSource, Boolean>comparing(source -> source.wildcard.isPresent())
+        .thenComparing(source -> source.domain.map(Domain::asString).orElse(""))
+        .thenComparing(source -> source.user.orElse(null), Comparator.nullsFirst(Comparator.naturalOrder()));
 
     private static final Logger LOGGER = LoggerFactory.getLogger(MappingSource.class);
     private static final String WILDCARD_SYMBOL = "*";
@@ -140,6 +146,11 @@ public class MappingSource implements Serializable {
     public Optional<Domain> availableDomain() {
         return user.flatMap(Username::getDomainPart)
             .or(() -> domain);
+    }
+
+    @Override
+    public final int compareTo(MappingSource other) {
+        return COMPARATOR.compare(this, other);
     }
 
     @Override

@@ -23,7 +23,9 @@ package org.apache.james.rrt.lib;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import org.apache.james.core.Domain;
 import org.junit.jupiter.api.Test;
@@ -375,5 +377,22 @@ public class MappingsImplTest {
                 .add(groupMapping)
                 .build();
         assertThat(mappingsImpl).containsExactly(domainMapping, groupMapping, forwardMapping, regexMapping);
+    }
+
+    @Test
+    void groupingBySourceShouldGatherTheSortedMappingsOfEachSource() {
+        MappingSource alice = MappingSource.fromUser("alice", "domain.tld");
+        MappingSource bob = MappingSource.fromUser("bob", "domain.tld");
+
+        Map<MappingSource, Mappings> mappings = Stream.of(
+                Map.entry(bob, Mapping.forward("c@domain.tld")),
+                Map.entry(alice, Mapping.forward("d@domain.tld")),
+                Map.entry(bob, Mapping.alias("b@domain.tld")),
+                Map.entry(bob, Mapping.forward("a@domain.tld")))
+            .collect(MappingsImpl.groupingBySource(Map.Entry::getKey, entry -> MappingsImpl.fromMappings(entry.getValue())));
+
+        assertThat(mappings).containsExactly(
+            Map.entry(bob, MappingsImpl.fromMappings(Mapping.forward("a@domain.tld"), Mapping.alias("b@domain.tld"), Mapping.forward("c@domain.tld"))),
+            Map.entry(alice, MappingsImpl.fromMappings(Mapping.forward("d@domain.tld"))));
     }
 }
