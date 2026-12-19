@@ -19,6 +19,8 @@
 
 package org.apache.james.modules.blobstore;
 
+import static org.apache.james.modules.blobstore.BlobCompactionModule.RAW;
+
 import java.security.NoSuchAlgorithmException;
 import java.security.spec.InvalidKeySpecException;
 import java.util.List;
@@ -26,11 +28,13 @@ import java.util.Optional;
 
 import org.apache.james.blob.aes.AESBlobStoreDAO;
 import org.apache.james.blob.aes.CryptoConfig;
+import org.apache.james.blob.api.BlobId;
 import org.apache.james.blob.api.BlobStore;
 import org.apache.james.blob.api.BlobStoreDAO;
 import org.apache.james.blob.api.ObjectStorageHealthCheck;
 import org.apache.james.blob.cassandra.CassandraBlobStoreDAO;
 import org.apache.james.blob.cassandra.cache.CachedBlobStore;
+import org.apache.james.blob.compaction.ChunkedBlobStoreDAO;
 import org.apache.james.blob.file.FileBlobStoreDAO;
 import org.apache.james.blob.objectstorage.aws.S3BlobStoreConfiguration;
 import org.apache.james.blob.objectstorage.aws.S3BlobStoreDAO;
@@ -57,6 +61,7 @@ import org.apache.james.server.core.MissingArgumentException;
 
 import com.google.common.collect.ImmutableList;
 import com.google.inject.AbstractModule;
+import com.google.inject.Key;
 import com.google.inject.Module;
 import com.google.inject.Provides;
 import com.google.inject.Scopes;
@@ -68,7 +73,7 @@ import com.google.inject.name.Names;
 import modules.BlobPostgresModule;
 
 public class BlobStoreModulesChooser {
-    private static final String RAW = "raw";
+    static final String CHUNKED = "chunked";
     private static final String ENCRYPTION = "encryption";
 
     static class CassandraBlobStoreDAODeclarationModule extends AbstractModule {
@@ -157,12 +162,28 @@ public class BlobStoreModulesChooser {
         }
     }
 
+    static class ChunkingModule extends AbstractModule {
+        @Provides
+        @Singleton
+        @Named(CHUNKED)
+        BlobStoreDAO chunked(@Named(RAW) BlobStoreDAO raw, BlobId.Factory blobIdFactory) {
+            return new ChunkedBlobStoreDAO(raw, blobIdFactory);
+        }
+    }
+
+    static class NoChunkingModule extends AbstractModule {
+        @Override
+        protected void configure() {
+            bind(BlobStoreDAO.class).annotatedWith(Names.named(CHUNKED)).to(Key.get(BlobStoreDAO.class, Names.named(RAW)));
+        }
+    }
+
     static class NoEncryptionModule extends AbstractModule {
         @Provides
         @Singleton
         @Named(ENCRYPTION)
-        BlobStoreDAO blobStoreDAO(@Named(RAW) BlobStoreDAO raw) {
-            return raw;
+        BlobStoreDAO blobStoreDAO(@Named(CHUNKED) BlobStoreDAO chunked) {
+            return chunked;
         }
     }
 
@@ -176,8 +197,8 @@ public class BlobStoreModulesChooser {
         @Provides
         @Singleton
         @Named(ENCRYPTION)
-        BlobStoreDAO blobStoreDAO(@Named(RAW) BlobStoreDAO raw) {
-            return new AESBlobStoreDAO(raw, cryptoConfig);
+        BlobStoreDAO blobStoreDAO(@Named(CHUNKED) BlobStoreDAO chunked) {
+            return new AESBlobStoreDAO(chunked, cryptoConfig);
         }
 
         @Provides
@@ -189,6 +210,8 @@ public class BlobStoreModulesChooser {
     public static List<Module> chooseModules(BlobStoreConfiguration choosingConfiguration) {
         return ImmutableList.<Module>builder()
             .add(chooseBlobStoreDAOModule(choosingConfiguration.getImplementation()))
+            .add(chooseChunkingModule(choosingConfiguration))
+            .addAll(choosingConfiguration.getCompactionConfiguration().stream().map(BlobCompactionModule::new).toList())
             .add(chooseEncryptionModule(choosingConfiguration.getCryptoConfig()))
             .add(chooseCompressionModule(choosingConfiguration.getCompressionConfiguration()))
             .addAll(chooseStoragePolicyModule(choosingConfiguration.storageStrategy()))
@@ -196,6 +219,13 @@ public class BlobStoreModulesChooser {
             .add(binder -> binder.bind(BlobStoreConfiguration.class).toInstance(choosingConfiguration))
             .add(binder -> binder.bind(StorageStrategySupplier.class).toInstance(choosingConfiguration::storageStrategy))
             .build();
+    }
+
+    public static Module chooseChunkingModule(BlobStoreConfiguration configuration) {
+        if (configuration.getCompactionConfiguration().isPresent()) {
+            return new ChunkingModule();
+        }
+        return new NoChunkingModule();
     }
 
     public static Module chooseBlobStoreDAOModule(BlobStoreConfiguration.BlobStoreImplName implementation) {

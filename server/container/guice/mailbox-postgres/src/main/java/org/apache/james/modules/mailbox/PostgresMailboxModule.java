@@ -30,6 +30,7 @@ import org.apache.james.adapter.mailbox.QuotaUsernameChangeTaskStep;
 import org.apache.james.adapter.mailbox.UserRepositoryAuthenticator;
 import org.apache.james.adapter.mailbox.UserRepositoryAuthorizator;
 import org.apache.james.backends.postgres.PostgresDataDefinition;
+import org.apache.james.blob.api.BlobIdUpdater;
 import org.apache.james.blob.api.BlobReferenceSource;
 import org.apache.james.events.EventListener;
 import org.apache.james.eventsourcing.Event;
@@ -65,6 +66,7 @@ import org.apache.james.mailbox.postgres.mail.PostgresAttachmentBlobReferenceSou
 import org.apache.james.mailbox.postgres.mail.PostgresMessageBlobReferenceSource;
 import org.apache.james.mailbox.postgres.mail.dao.PostgresMessageDAO;
 import org.apache.james.mailbox.postgres.mail.eventsourcing.acl.ACLModule;
+import org.apache.james.mailbox.postgres.object.compaction.PostgresBlobIdUpdater;
 import org.apache.james.mailbox.store.MailboxManagerConfiguration;
 import org.apache.james.mailbox.store.MailboxSessionMapperFactory;
 import org.apache.james.mailbox.store.NoMailboxPathLocker;
@@ -103,6 +105,7 @@ public class PostgresMailboxModule extends AbstractModule {
 
     @Override
     protected void configure() {
+        bind(BlobIdUpdater.Factory.class).to(PostgresBlobIdUpdater.Factory.class).in(Singleton.class);
         install(new PostgresCommonModule());
 
         Multibinder<PostgresDataDefinition> postgresDataDefinitions = Multibinder.newSetBinder(binder(), PostgresDataDefinition.class);

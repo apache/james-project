@@ -19,13 +19,52 @@
 
 package org.apache.james.modules.blobstore;
 
+import static org.apache.james.modules.blobstore.BlobCompactionModule.RAW;
+import static org.apache.james.modules.blobstore.BlobStoreModulesChooser.CHUNKED;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.apache.james.blob.aes.CryptoConfig;
+import org.apache.james.blob.api.BlobId;
+import org.apache.james.blob.api.BlobStoreDAO;
+import org.apache.james.blob.api.PlainBlobId;
+import org.apache.james.blob.compaction.ChunkedBlobStoreDAO;
+import org.apache.james.blob.compaction.CompactionConfiguration;
+import org.apache.james.blob.memory.MemoryBlobStoreDAO;
 import org.apache.james.blob.zstd.CompressionConfiguration;
 import org.junit.jupiter.api.Test;
 
+import com.google.inject.Guice;
+import com.google.inject.Key;
+import com.google.inject.name.Names;
+
 class BlobStoreModulesChooserTest {
+    private final BlobStoreDAO raw = new MemoryBlobStoreDAO();
+    private final BlobStoreConfiguration configuration = BlobStoreConfiguration.s3()
+        .disableCache()
+        .deduplication()
+        .noCryptoConfig();
+
+    @Test
+    void disabledCompactionShouldUseRawDao() {
+        assertThat(chunkedDao(configuration)).isSameAs(raw);
+    }
+
+    @Test
+    void enabledCompactionShouldWrapRawDao() {
+        assertThat(chunkedDao(configuration.compactionConfig(CompactionConfiguration.DEFAULT)))
+            .isInstanceOf(ChunkedBlobStoreDAO.class)
+            .extracting("underlying")
+            .isSameAs(raw);
+    }
+
+    private BlobStoreDAO chunkedDao(BlobStoreConfiguration config) {
+        return Guice.createInjector(binder -> {
+            binder.bind(BlobStoreDAO.class).annotatedWith(Names.named(RAW)).toInstance(raw);
+            binder.bind(BlobId.Factory.class).toInstance(new PlainBlobId.Factory());
+        }, BlobStoreModulesChooser.chooseChunkingModule(config))
+            .getInstance(Key.get(BlobStoreDAO.class, Names.named(CHUNKED)));
+    }
+
 
     @Test
     void provideBlobStoreShouldReturnObjectStoreBlobStoreWhenObjectStoreConfigured() {
