@@ -19,7 +19,7 @@
 
 package org.apache.james.protocols.api;
 
-import java.util.LinkedList;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -29,7 +29,7 @@ public abstract class AbstractResponse implements Response {
 
 
     private String retCode = null;
-    protected final List<CharSequence> lines = new LinkedList<>();
+    protected final List<CharSequence> lines = new ArrayList<>();
     private boolean endSession = false;
     
     protected AbstractResponse() {
