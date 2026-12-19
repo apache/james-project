@@ -48,7 +48,7 @@ public class IncrementalRuleChange implements Event {
         // Deleted elements appears in
         ImmutableSet<Rule.Id> deleted = Sets.difference(idsBefore, idsAfter).immutableCopy();
 
-        List<Rule.Id> commonElements = ImmutableList.copyOf(Sets.intersection(idsBefore, idsAfter).immutableCopy());
+        ImmutableSet<Rule.Id> commonElements = Sets.intersection(idsBefore, idsAfter).immutableCopy();
 
         ImmutableList<Rule.Id> idsAfterList = idsAfter.asList();
         ImmutableList.Builder<Rule> updatedRules = ImmutableList.builder();
@@ -91,7 +91,7 @@ public class IncrementalRuleChange implements Event {
                     // Safeguard
                     return Optional.empty();
                 }
-                if (!commonElements.get(positionInCommonElements).equals(id)) {
+                if (!commonElements.asList().get(positionInCommonElements).equals(id)) {
                     // Order of commons items changed
                     return Optional.empty();
                 }
