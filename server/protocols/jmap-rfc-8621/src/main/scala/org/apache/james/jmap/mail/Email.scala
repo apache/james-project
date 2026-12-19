@@ -42,7 +42,6 @@ import org.apache.james.jmap.mail.Disposition.ATTACHMENT
 import org.apache.james.jmap.mail.EmailFullViewFactory.extractBodyValues
 import org.apache.james.jmap.mail.EmailGetRequest.MaxBodyValueBytes
 import org.apache.james.jmap.mail.EmailHeaderName.{ADDRESSES_NAMES, DATE, MESSAGE_ID_NAMES}
-import org.apache.james.jmap.mail.FastViewWithAttachmentsMetadataReadLevel.supportedByFastViewWithAttachments
 import org.apache.james.jmap.mail.KeywordsFactory.LENIENT_KEYWORDS_FACTORY
 import org.apache.james.jmap.method.ZoneIdProvider
 import org.apache.james.jmap.mime4j.{AvoidBinaryBodyBufferingBodyFactory, JamesBodyDescriptorBuilder}
@@ -213,9 +212,7 @@ case object FastViewWithAttachmentsMetadataReadLevel extends ReadLevel {
 
   private def supportedByFastViewWithAttachments(properties: Properties): Boolean =
     properties.value
-      .map(s => s.value)
-      .map(availableFetchingBodyPropertiesForFastViewWithAttachments.contains)
-      .reduce(_&&_)
+      .forall(property => availableFetchingBodyPropertiesForFastViewWithAttachments.contains(property.value))
 }
 case object FullReadLevel extends ReadLevel
 
@@ -473,12 +470,7 @@ class EmailViewReaderFactory @Inject() (metadataReader: EmailMetadataViewReader,
       case MetadataReadLevel => metadataReader
       case HeaderReadLevel => headerReader
       case FastViewReadLevel => fastViewReader
-      case FastViewWithAttachmentsMetadataReadLevel =>
-        if (supportedByFastViewWithAttachments(request.bodyProperties)) {
-          fastViewWithAttachmentsMetadataReader
-        } else {
-          fullReader
-        }
+      case FastViewWithAttachmentsMetadataReadLevel => fastViewWithAttachmentsMetadataReader
       case FullReadLevel => fullReader
     }
 }

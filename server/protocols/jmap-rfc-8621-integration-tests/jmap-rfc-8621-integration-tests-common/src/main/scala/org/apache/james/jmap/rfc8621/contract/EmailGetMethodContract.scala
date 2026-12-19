@@ -3770,6 +3770,64 @@ trait EmailGetMethodContract {
   }
 
   @Test
+  def emptyBodyPropertiesShouldReturnEmptyAttachments(server: GuiceJamesServer): Unit = {
+    val path = MailboxPath.inbox(bobUsername)
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(path)
+    val messageId: MessageId = server.getProbe(classOf[MailboxProbeImpl])
+      .appendMessage(bobUsername.asString, path, AppendCommand.from(
+        ClassLoaderUtils.getSystemResourceAsSharedStream("eml/inlined-mixed.eml")))
+      .getMessageId
+
+    val request =
+      s"""{
+         |  "using": [
+         |    "urn:ietf:params:jmap:core",
+         |    "urn:ietf:params:jmap:mail"],
+         |  "methodCalls": [[
+         |    "Email/get",
+         |    {
+         |      "accountId": "$bobAccountId",
+         |      "ids": ["${messageId.serialize}"],
+         |      "properties":["attachments"],
+         |      "bodyProperties":[]
+         |    },
+         |    "c1"]]
+         |}""".stripMargin
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(request)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response)
+      .whenIgnoringPaths("methodResponses[0][1].state")
+      .isEqualTo(
+      s"""{
+         |    "sessionState": "${SESSION_STATE.value}",
+         |    "methodResponses": [[
+         |            "Email/get",
+         |            {
+         |                "accountId": "$bobAccountId",
+         |                "list": [
+         |                    {
+         |                        "id": "${messageId.serialize}",
+         |                        "attachments": [{}, {}]
+         |                    }
+         |                ],
+         |                "notFound": []
+         |            },
+         |            "c1"
+         |        ]]
+         |}""".stripMargin)
+  }
+
+  @Test
   def invalidBodyPropertiesShouldBeRejected(server: GuiceJamesServer): Unit = {
     val path = MailboxPath.inbox(bobUsername)
     server.getProbe(classOf[MailboxProbeImpl]).createMailbox(path)
@@ -8747,6 +8805,108 @@ trait EmailGetMethodContract {
            |    },
            |    "c1"]]
            |}""".stripMargin)
+  }
+
+  @Test
+  def shouldFailWhenAttachmentsRequireReadFullLevelAndIdsSizeTooLarge(server: GuiceJamesServer): Unit = {
+    val message: Message = Message.Builder
+      .of
+      .setSubject("test")
+      .setBody("testmail", StandardCharsets.UTF_8)
+      .build
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+
+    val messageIds: String = List.range(0, 6)
+      .map(_ => server.getProbe(classOf[MailboxProbeImpl])
+        .appendMessage(bobUsername.asString, MailboxPath.inbox(bobUsername), AppendCommand.from(message))
+        .getMessageId
+        .serialize())
+      .mkString("[\"", "\", \"", "\"]")
+
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(
+        s"""{
+           |  "using": [
+           |    "urn:ietf:params:jmap:core",
+           |    "urn:ietf:params:jmap:mail"],
+           |  "methodCalls": [[
+           |    "Email/get",
+           |    {
+           |      "accountId": "$bobAccountId",
+           |      "ids": $messageIds,
+           |      "properties": ["attachments"]
+           |    },
+           |    "c1"]]
+           |}""".stripMargin)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response)
+      .inPath("methodResponses[0]")
+      .isEqualTo(
+        """[
+          |  "error",
+          |  {
+          |    "type": "requestTooLarge",
+          |    "description": "Too many items in an email read at level FULL. Got 6 items instead of maximum 5."
+          |  },
+          |  "c1"
+          |]""".stripMargin)
+  }
+
+  @Test
+  def attachmentsShouldNotBeLimitedByFullMaxSizeWhenBodyPropertiesSupportedByFastView(server: GuiceJamesServer): Unit = {
+    val message: Message = Message.Builder
+      .of
+      .setSubject("test")
+      .setBody("testmail", StandardCharsets.UTF_8)
+      .build
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+
+    val messageIds: String = List.range(0, 6)
+      .map(_ => server.getProbe(classOf[MailboxProbeImpl])
+        .appendMessage(bobUsername.asString, MailboxPath.inbox(bobUsername), AppendCommand.from(message))
+        .getMessageId
+        .serialize())
+      .mkString("[\"", "\", \"", "\"]")
+
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(
+        s"""{
+           |  "using": [
+           |    "urn:ietf:params:jmap:core",
+           |    "urn:ietf:params:jmap:mail"],
+           |  "methodCalls": [[
+           |    "Email/get",
+           |    {
+           |      "accountId": "$bobAccountId",
+           |      "ids": $messageIds,
+           |      "properties": ["attachments"],
+           |      "bodyProperties": ["blobId", "size", "name", "type", "charset", "disposition", "cid"]
+           |    },
+           |    "c1"]]
+           |}""".stripMargin)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].list")
+      .isArray
+      .hasSize(6)
   }
 
   @Test
