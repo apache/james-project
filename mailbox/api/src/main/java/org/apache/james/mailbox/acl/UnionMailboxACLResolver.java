@@ -25,6 +25,7 @@ import static java.util.function.Predicate.not;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Objects;
 import java.util.stream.Stream;
 
 import org.apache.james.core.Username;
@@ -304,6 +305,44 @@ public class UnionMailboxACLResolver implements MailboxACLResolver {
         }
 
         return positiveNegativePair[POSITIVE_INDEX].except(positiveNegativePair[NEGATIVE_INDEX]);
+    }
+
+    @Override
+    public UserRightsResolver userRightsResolver(MailboxACL resourceACL, Username resourceOwner) {
+        List<Map<EntryKey, Rfc4314Rights>> acls = Stream.of(userGlobalACL, resourceACL)
+            .filter(Objects::nonNull)
+            .map(MailboxACL::getEntries)
+            .collect(ImmutableList.toImmutableList());
+        // At most a few entries. A user entry is left out, as it only applies to the user it names.
+        List<Entry<EntryKey, Rfc4314Rights>> sharedEntries = acls.stream()
+            .flatMap(entries -> entries.entrySet().stream())
+            .filter(entry -> entry.getKey().getNameType() == NameType.special || applies(entry.getKey(), null, resourceOwner))
+            .collect(ImmutableList.toImmutableList());
+
+        return requestUser -> {
+            if (requestUser == null) {
+                return resolveRights(null, resourceACL, resourceOwner);
+            }
+            EntryKey positiveKey = EntryKey.createUserEntryKey(requestUser);
+            EntryKey negativeKey = EntryKey.createUserEntryKey(requestUser, MailboxACL.NEGATIVE_KEY);
+            Rfc4314Rights positiveRights = MailboxACL.NO_RIGHTS;
+            Rfc4314Rights negativeRights = MailboxACL.NO_RIGHTS;
+
+            for (Entry<EntryKey, Rfc4314Rights> entry : sharedEntries) {
+                if (applies(entry.getKey(), positiveKey, resourceOwner)) {
+                    if (entry.getKey().isNegative()) {
+                        negativeRights = negativeRights.union(entry.getValue());
+                    } else {
+                        positiveRights = positiveRights.union(entry.getValue());
+                    }
+                }
+            }
+            for (Map<EntryKey, Rfc4314Rights> entries : acls) {
+                positiveRights = positiveRights.union(entries.getOrDefault(positiveKey, MailboxACL.NO_RIGHTS));
+                negativeRights = negativeRights.union(entries.getOrDefault(negativeKey, MailboxACL.NO_RIGHTS));
+            }
+            return positiveRights.except(negativeRights);
+        };
     }
 
     /**

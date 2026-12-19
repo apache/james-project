@@ -87,4 +87,29 @@ public interface MailboxACLResolver {
      */
     MailboxACL.Rfc4314Rights resolveRights(Username requestUser, MailboxACL resourceACL, Username resourceOwner) throws UnsupportedRightException;
 
+    /**
+     * Resolves the rights of several users on the same resource.
+     *
+     * Returns the same rights as {@link #resolveRights(Username, MailboxACL, Username)}. Implementations should avoid
+     * reading the whole ACL again for each user.
+     *
+     * @param resourceACL
+     *            the ACL defining the access right for the resource in
+     *            question.
+     * @param resourceOwner
+     *            this user name is used as a replacement for the "owner" place
+     *            holder in the resourceACL.
+     */
+    default UserRightsResolver userRightsResolver(MailboxACL resourceACL, Username resourceOwner) {
+        return user -> resolveRights(user, resourceACL, resourceOwner);
+    }
+
+    /**
+     * Resolves the rights of users on a given resource.
+     */
+    @FunctionalInterface
+    interface UserRightsResolver {
+        MailboxACL.Rfc4314Rights resolveRights(Username requestUser) throws UnsupportedRightException;
+    }
+
 }
