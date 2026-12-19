@@ -58,6 +58,7 @@ import org.apache.james.mime4j.util.MimeUtil
 import org.apache.james.util.html.HtmlTextExtractor
 import org.apache.james.util.{AuditTrail, ReactorUtils}
 import org.slf4j.{Logger, LoggerFactory}
+import play.api.libs.json.{JsArray, JsObject}
 import reactor.core.scala.publisher.{SFlux, SMono}
 import reactor.core.scheduler.Schedulers
 
@@ -88,6 +89,13 @@ object Email {
     "from", "sender", "replyTo", "subject", "sentAt", "mailboxIds", "blobId", "threadId", "receivedAt",
     "preview", "hasAttachment", "keywords")
   val idProperty: Properties = Properties("id")
+
+  /** Counts the requested properties before they are read: each `header:*` one is extracted from each email, or from each of its parts. */
+  def validatePropertyCounts(arguments: JsObject, maximum: Long): Either[IllegalArgumentException, Unit] =
+    Seq("properties", "bodyProperties")
+      .flatMap(name => (arguments \ name).asOpt[JsArray].map(array => (name, array.value.size)))
+      .collectFirst { case (name, count) if count > maximum => new IllegalArgumentException(s"Too many items in `$name`. Got $count items instead of maximum $maximum.") }
+      .toLeft(())
 
   def validateProperties(properties: Option[Properties]): Either[IllegalArgumentException, Properties] =
     properties match {
