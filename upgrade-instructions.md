@@ -55,6 +55,7 @@ Change list:
  - [ManageSieve and POP3 PLAIN and OAuth authentication require TLS by default](#managesieve-and-pop3-plain-and-oauth-authentication-require-tls-by-default)
  - [IMAP literals are limited to 100 MiB by default](#imap-literals-are-limited-to-100-mib-by-default)
  - [IMAP announces at most 64 user flags per mailbox](#imap-announces-at-most-64-user-flags-per-mailbox)
+ - [IMAP FETCH requests at most 256 sections of body parts by default](#imap-fetch-requests-at-most-256-sections-of-body-parts-by-default)
  - [The james.protocols.mdc.hostname option is removed](#the-jamesprotocolsmdchostname-option-is-removed)
  - [Shipped SMTP and LMTP configurations limit the message size to 50M](#shipped-smtp-and-lmtp-configurations-limit-the-message-size-to-50m)
  - [JAMES-4230 Upgrade all nodes together when the deleted message vault is enabled](#james-4230-upgrade-all-nodes-together-when-the-deleted-message-vault-is-enabled)
@@ -312,6 +313,17 @@ other user flags can still be fetched, stored and searched: `PERMANENTFLAGS` sti
 Some clients may only offer the user flags that are announced.
 
 Set the `james.mailbox.max.applicable.user.flags` system property in `jvm.properties` to change this limit, `0` meaning unlimited.
+
+### IMAP FETCH requests at most 256 sections of body parts by default
+
+Date: 19/12/2026
+
+Concerned products: all products exposing IMAP
+
+A `FETCH` or `UID FETCH` command requesting more than 256 distinct sections of body parts, as `BODY[1]` and `BODY[1.MIME]`, is now
+answered `NO [LIMIT]`. Sections without part number are not counted.
+
+Set `maxFetchedPartSections` on each concerned `imapserver.xml` entry to change this limit, `0` meaning unlimited.
 
 ### The james.protocols.mdc.hostname option is removed
 

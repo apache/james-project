@@ -20,6 +20,7 @@
 package org.apache.james.imapserver.netty;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.util.Properties;
@@ -74,6 +75,24 @@ class IMAPServerConfigurationTest {
 
         assertThat(IMAPServer.getImapConfiguration(configurationBuilder).getSelectedMailboxCacheTtl())
             .isEqualTo(Duration.ofSeconds(30));
+    }
+
+    @Test
+    void getImapConfigurationShouldReadMaxFetchedPartSections() {
+        HierarchicalConfiguration<ImmutableNode> configurationBuilder = new BaseHierarchicalConfiguration();
+        configurationBuilder.addProperty("maxFetchedPartSections", "12");
+
+        assertThat(IMAPServer.getImapConfiguration(configurationBuilder).getMaxFetchedPartSections())
+            .isEqualTo(12);
+    }
+
+    @Test
+    void getImapConfigurationShouldRejectNegativeMaxFetchedPartSections() {
+        HierarchicalConfiguration<ImmutableNode> configurationBuilder = new BaseHierarchicalConfiguration();
+        configurationBuilder.addProperty("maxFetchedPartSections", "-1");
+
+        assertThatThrownBy(() -> IMAPServer.getImapConfiguration(configurationBuilder))
+            .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

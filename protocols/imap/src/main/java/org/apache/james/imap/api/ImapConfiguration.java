@@ -44,6 +44,7 @@ public class ImapConfiguration {
     public static final int DEFAULT_QUEUE_SIZE = 4096;
     public static final boolean DEFAULT_PROVISION_DEFAULT_MAILBOXES = true;
     public static final Duration DEFAULT_SELECTED_MAILBOX_CACHE_TTL = Duration.ofSeconds(60);
+    public static final int DEFAULT_MAX_FETCHED_PART_SECTIONS = 256;
 
     public static Builder builder() {
         return new Builder();
@@ -71,6 +72,7 @@ public class ImapConfiguration {
         private ImmutableList<String> adminUsers;
         private ImmutableMap<String, String> idFieldsResponse;
         private Optional<Duration> selectedMailboxCacheTtl;
+        private Optional<Integer> maxFetchedPartSections;
 
         private Builder() {
             this.appendLimit = Optional.empty();
@@ -87,6 +89,13 @@ public class ImapConfiguration {
             this.idFieldsResponse = ImmutableMap.of();
             this.adminUsers = ImmutableList.of();
             this.selectedMailboxCacheTtl = Optional.empty();
+            this.maxFetchedPartSections = Optional.empty();
+        }
+
+        public Builder maxFetchedPartSections(int maxFetchedPartSections) {
+            Preconditions.checkArgument(maxFetchedPartSections >= 0, "'maxFetchedPartSections' should not be negative");
+            this.maxFetchedPartSections = Optional.of(maxFetchedPartSections);
+            return this;
         }
 
         public Builder selectedMailboxCacheTtl(Duration selectedMailboxCacheTtl) {
@@ -208,7 +217,8 @@ public class ImapConfiguration {
                 additionalConnectionChecks,
                 adminUsers,
                 idFieldsResponse,
-                selectedMailboxCacheTtl.orElse(DEFAULT_SELECTED_MAILBOX_CACHE_TTL));
+                selectedMailboxCacheTtl.orElse(DEFAULT_SELECTED_MAILBOX_CACHE_TTL),
+                maxFetchedPartSections.orElse(DEFAULT_MAX_FETCHED_PART_SECTIONS));
         }
     }
 
@@ -226,6 +236,7 @@ public class ImapConfiguration {
     private final List<String> adminUsers;
     private final ImmutableMap<String, String> idFieldsResponse;
     private final Duration selectedMailboxCacheTtl;
+    private final int maxFetchedPartSections;
 
     private ImapConfiguration(Optional<Long> appendLimit,
                               boolean enableIdle,
@@ -240,7 +251,8 @@ public class ImapConfiguration {
                               ImmutableSet<String> additionalConnectionChecks,
                               List<String> adminUsers,
                               ImmutableMap<String, String> idFieldsResponse,
-                              Duration selectedMailboxCacheTtl) {
+                              Duration selectedMailboxCacheTtl,
+                              int maxFetchedPartSections) {
         this.appendLimit = appendLimit;
         this.enableIdle = enableIdle;
         this.idleTimeInterval = idleTimeInterval;
@@ -255,6 +267,7 @@ public class ImapConfiguration {
         this.adminUsers = adminUsers;
         this.idFieldsResponse = idFieldsResponse;
         this.selectedMailboxCacheTtl = selectedMailboxCacheTtl;
+        this.maxFetchedPartSections = maxFetchedPartSections;
     }
 
     public Optional<Long> getAppendLimit() {
@@ -320,6 +333,13 @@ public class ImapConfiguration {
         return selectedMailboxCacheTtl;
     }
 
+    /**
+     * How many distinct sections of body parts a FETCH command may request. 0 means no limit.
+     */
+    public int getMaxFetchedPartSections() {
+        return maxFetchedPartSections;
+    }
+
     @Override
     public final boolean equals(Object obj) {
         if (obj instanceof ImapConfiguration that) {
@@ -336,7 +356,8 @@ public class ImapConfiguration {
                 && Objects.equal(that.getAdditionalConnectionChecks(), additionalConnectionChecks)
                 && Objects.equal(that.getIdFieldsResponse(), idFieldsResponse)
                 && Objects.equal(that.getAdminUsers(), adminUsers)
-                && Objects.equal(that.getSelectedMailboxCacheTtl(), selectedMailboxCacheTtl);
+                && Objects.equal(that.getSelectedMailboxCacheTtl(), selectedMailboxCacheTtl)
+                && Objects.equal(that.getMaxFetchedPartSections(), maxFetchedPartSections);
         }
         return false;
     }
@@ -345,7 +366,7 @@ public class ImapConfiguration {
     public final int hashCode() {
         return Objects.hashCode(enableIdle, idleTimeInterval, idleTimeIntervalUnit, disabledCaps, isCondstoreEnable,
             concurrentRequests, maxQueueSize, appendLimit, provisionDefaultMailboxes, customProperties, additionalConnectionChecks,
-            idFieldsResponse, adminUsers, selectedMailboxCacheTtl);
+            idFieldsResponse, adminUsers, selectedMailboxCacheTtl, maxFetchedPartSections);
     }
 
     @Override
@@ -365,6 +386,7 @@ public class ImapConfiguration {
                 .add("idFieldsResponse", idFieldsResponse)
                 .add("adminUsers", adminUsers)
                 .add("selectedMailboxCacheTtl", selectedMailboxCacheTtl)
+                .add("maxFetchedPartSections", maxFetchedPartSections)
                 .toString();
     }
 }
