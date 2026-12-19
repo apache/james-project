@@ -213,6 +213,7 @@ public class PostgresJamesServerMain implements JamesServerMain {
     private static List<Module> chooseBlobStoreModules(PostgresJamesConfiguration configuration) {
         ImmutableList.Builder<Module> builder = ImmutableList.<Module>builder()
             .addAll(BlobStoreModulesChooser.chooseModules(configuration.blobStoreConfiguration()))
+            .addAll(BlobStoreModulesChooser.chooseCompactionTaskModules(configuration.blobStoreConfiguration()))
             .add(new BlobStoreCacheModulesChooser.CacheDisabledModule());
 
         return builder.build();

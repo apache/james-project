@@ -26,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.apache.commons.configuration2.PropertiesConfiguration;
 import org.apache.james.FakePropertiesProvider;
 import org.apache.james.blob.aes.CryptoConfig;
+import org.apache.james.blob.compaction.CompactionConfiguration;
 import org.apache.james.blob.zstd.CompressionConfiguration;
 import org.apache.james.modules.mailbox.ConfigurationComponent;
 import org.apache.james.server.blob.deduplication.StorageStrategy;
@@ -39,8 +40,78 @@ class BlobStoreConfigurationTest {
     private static final String CASSANDRA = "cassandra";
 
     @Test
+    void compactionShouldBeDisabledByDefault() {
+        assertThat(BlobStoreConfiguration.from(s3Properties()).getCompactionConfiguration()).isEmpty();
+    }
+
+    @Test
+    void enabledCompactionShouldUseCoreDefaults() {
+        PropertiesConfiguration configuration = s3Properties();
+        configuration.setProperty("compaction.enable", true);
+        assertThat(BlobStoreConfiguration.from(configuration).getCompactionConfiguration()).contains(CompactionConfiguration.DEFAULT);
+    }
+
+    @Test
+    void shouldParseCompactionSettings() {
+        PropertiesConfiguration configuration = s3Properties();
+        configuration.setProperty("compaction.enable", true);
+        configuration.setProperty("compaction.chunk-target-size", "8 M");
+        configuration.setProperty("compaction.max-packable-size", "64K");
+        configuration.setProperty("compaction.recompaction-dead-ratio", 0.75);
+        configuration.setProperty("compaction.small-chunk-size", "2M");
+        configuration.setProperty("compaction.expected-references", 50_000);
+        configuration.setProperty("compaction.reference-false-positive-rate", 0.00001);
+        configuration.setProperty("compaction.concurrency", 3);
+
+        assertThat(BlobStoreConfiguration.from(configuration).getCompactionConfiguration())
+            .contains(new CompactionConfiguration(8 * 1024 * 1024, 64 * 1024, 0.75, 2 * 1024 * 1024, 50_000, 0.00001, 3));
+    }
+
+    @Test
+    void compactionShouldRequireS3() {
+        PropertiesConfiguration configuration = s3Properties();
+        configuration.setProperty("compaction.enable", true);
+        configuration.setProperty("implementation", "cassandra");
+
+        assertThatThrownBy(() -> BlobStoreConfiguration.from(configuration))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("implementation=s3");
+    }
+
+    @Test
+    void compactionShouldRequireDeduplication() {
+        PropertiesConfiguration configuration = s3Properties();
+        configuration.setProperty("compaction.enable", true);
+        configuration.setProperty("deduplication.enable", false);
+
+        assertThatThrownBy(() -> BlobStoreConfiguration.from(configuration))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("deduplication.enable=true");
+    }
+
+    @Test
+    void compactionShouldRejectInvalidValues() {
+        PropertiesConfiguration configuration = s3Properties();
+        configuration.setProperty("compaction.enable", true);
+        configuration.setProperty("compaction.concurrency", 0);
+
+        assertThatThrownBy(() -> BlobStoreConfiguration.from(configuration))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("'concurrency' must be strictly positive");
+    }
+
+    private PropertiesConfiguration s3Properties() {
+        PropertiesConfiguration configuration = new PropertiesConfiguration();
+        configuration.setProperty("implementation", S3);
+        configuration.setProperty("deduplication.enable", true);
+        return configuration;
+    }
+
+    @Test
     void shouldMatchBeanContract() {
         EqualsVerifier.forClass(BlobStoreConfiguration.class)
+            .withPrefabValues(CompactionConfiguration.class, CompactionConfiguration.DEFAULT,
+                new CompactionConfiguration(8192, 512, 0.75, 2048, 1000, 1e-6, 1))
             .verify();
     }
 
