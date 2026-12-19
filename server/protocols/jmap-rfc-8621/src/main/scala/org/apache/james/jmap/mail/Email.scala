@@ -356,10 +356,9 @@ object EmailHeaders {
   }
 
   def extractSpecificHeaders(properties: Option[Properties])(zoneId: ZoneId, header: org.apache.james.mime4j.dom.Header) =
-    properties.getOrElse(Properties.empty()).value
+    properties.toSeq
       // Distinct properties give distinct entries: no need to gather them in a set first
-      .toSeq
-      .flatMap(property => SpecificHeaderRequest.from(property).toOption)
+      .flatMap(_.specificHeaders)
       .map(_.retrieveHeader(zoneId, header))
       .toMap
 
