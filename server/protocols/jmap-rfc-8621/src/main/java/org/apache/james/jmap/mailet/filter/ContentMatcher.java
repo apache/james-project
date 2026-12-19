@@ -25,6 +25,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import jakarta.mail.internet.AddressException;
@@ -32,6 +33,7 @@ import jakarta.mail.internet.InternetAddress;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
+import org.apache.james.javax.AddressHelper;
 import org.apache.james.jmap.api.filtering.Rule;
 import org.apache.james.jmap.mail.Keyword;
 import org.apache.james.mime4j.codec.DecodeMonitor;
@@ -106,6 +108,12 @@ public interface ContentMatcher {
             return !value.contains("@") && mailbox.getDomain() == null;
         }
 
+        boolean matchesTextIgnoreCase(String text) {
+            return fullAddress.equalsIgnoreCase(text)
+                || address.filter(text::equalsIgnoreCase).isPresent()
+                || personal.filter(text::equalsIgnoreCase).isPresent();
+        }
+
         boolean matchesIgnoreCase(AddressHeader other) {
             boolean sameAddress = OptionalUtils.matches(address, other.address, String::equalsIgnoreCase);
             boolean samePersonal = OptionalUtils.matches(personal, other.personal, String::equalsIgnoreCase);
@@ -124,13 +132,23 @@ public interface ContentMatcher {
     class ExactAddressContentMatcher implements ContentMatcher {
         @Override
         public boolean match(Stream<String> contents, String valueToMatch) {
-            AddressHeader addressHeaderToMatch =  HeaderExtractor.toAddressContents(new String[] {valueToMatch})
-                .map(AddressHeader::new)
-                .findAny()
-                .orElseGet(() -> new AddressHeader(valueToMatch));
-
             return contents.map(ContentMatcher::asAddressHeader)
-                .anyMatch(addressHeaderToMatch::matchesIgnoreCase);
+                .anyMatch(asPredicate(valueToMatch));
+        }
+
+        private Predicate<AddressHeader> asPredicate(String valueToMatch) {
+            // Matching one of the addresses of a group or of a list would not be exact: they are compared as a whole, as names are
+            return AddressHelper.readSingleAddressAsString(valueToMatch)
+                .<Predicate<AddressHeader>>map(address -> new AddressHeader(address)::matchesIgnoreCase)
+                .orElseGet(() -> textPredicate(valueToMatch));
+        }
+
+        private Predicate<AddressHeader> textPredicate(String valueToMatch) {
+            String text = valueToMatch.trim();
+            // As mime4j does for the names that are not quoted
+            String collapsedText = StringUtils.normalizeSpace(text);
+
+            return addressHeader -> addressHeader.matchesTextIgnoreCase(text) || addressHeader.matchesTextIgnoreCase(collapsedText);
         }
     }
 

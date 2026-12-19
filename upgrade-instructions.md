@@ -62,6 +62,7 @@ Change list:
  - [Shipped SMTP and LMTP configurations limit mails to 1000 recipients](#shipped-smtp-and-lmtp-configurations-limit-mails-to-1000-recipients)
  - [Shipped JMAP configurations limit mails to 1000 recipients](#shipped-jmap-configurations-limit-mails-to-1000-recipients)
  - [JMAP identities have at most 256 reply-to and 256 bcc addresses by default](#jmap-identities-have-at-most-256-reply-to-and-256-bcc-addresses-by-default)
+ - [Filters, Sieve vacation replies and contact collection read addresses with mime4j](#filters-sieve-vacation-replies-and-contact-collection-read-addresses-with-mime4j)
  - [POP3 extensions read the deleted messages of a session as a Set](#pop3-extensions-read-the-deleted-messages-of-a-session-as-a-set)
 
 ### JAMES-4230 Upgrade all nodes together when the deleted message vault is enabled
@@ -399,6 +400,55 @@ Concerned products: all the products with a JMAP server
 still be read and destroyed, and their other properties updated.
 
 Set `identity.max.addresses` in `jmap.properties` to change this limit, `0` meaning unlimited.
+
+### Filters, Sieve vacation replies and contact collection read addresses with mime4j
+
+Date: 19/12/2026
+
+Concerned products: products using JMAP filters, the Sieve `vacation` action or the `ContactExtractor` mailet
+
+Only isolated parts of the code still relied on jakarta.mail to read the address headers, whereas showing them (JMAP
+`Email/get`, IMAP envelope) already relies on the lenient parser of mime4j. The filters, the Sieve `vacation` action and
+`ContactExtractor` now use this parser too, hence read the addresses as they are shown.
+
+Headers holding non ASCII characters that are not encoded are still an exception when a mail is delivered: unless the
+`mail.mime.allowutf8` system property is `true`, these characters are not decoded as UTF-8, as before.
+
+The following headers are read differently:
+
+| Header | Before | Now |
+|---|---|---|
+| Name holding an `@` without double quotes: `bob@d.tld <bob@d.tld>`, `'bob@d.tld' <bob@d.tld>` | `bob@d.tld` | a single invalid address, `bob@d.tld<bob@d.tld>` |
+| `;` as a separator: `bob@d.tld; jane@d.tld` | two addresses | a single invalid address, `bob@d.tld;jane@d.tld` |
+| Name as a comment: `bob@d.tld (Bob)` | `Bob <bob@d.tld>` | `bob@d.tld`, without name |
+| Unclosed `<`: `Bob <bob@d.tld` | the header as is, invalid | `Bob <bob@d.tld>` |
+| Unclosed `(`: `Bob (x <bob@d.tld>` | `"Bob (x" <bob@d.tld>` | `Bob`, without address |
+| Name with a comment: `Jane Doe (Sales) <jane@d.tld>` | `"Jane Doe (Sales)" <jane@d.tld>` | `Jane Doe <jane@d.tld>` |
+| `;` after an address in angle brackets: `Bob <bob@d.tld>; Jane <jane@d.tld>` | the two addresses | the name of the second one starts with the `;`. A trailing `;` gives an invalid `;` address |
+| Unclosed `"`: `"Bob <bob@d.tld>, jane@d.tld` | the two addresses | a single invalid address |
+| Group: `Team: bob@d.tld, jane@d.tld;` | the group as is | its members, without the name of the group: nothing for `undisclosed-recipients:;` |
+| Encoded name holding special characters, for instance a comma: `=?UTF-8?Q?Dupr=C3=A9=2C_Ren=C3=A9?= <bob@d.tld>` | `Dupré, René <bob@d.tld>` | `"Dupré, René" <bob@d.tld>`, as for the names that are not encoded |
+
+The addresses following an unclosed `(`, `<` or `"` in the same header are not read either.
+
+When the address is not read:
+ - the filters looking for exactly this address no longer match. The ones looking for a value contained in the address still
+do, unless the value holds spaces that are no longer there, as in `invalid@ d.tld`, or the local part now needs double quotes, as
+in `a..b@d.tld`, written `"a..b"@d.tld`.
+ - the Sieve `vacation` action no longer replies when it is the address of the user, for instance to
+`To: bob@d.tld <bob@d.tld>`. The JMAP vacation is not concerned: it relies on the recipients of the envelope.
+ - `ContactExtractor` gives the invalid address, between double quotes, instead of the contact.
+
+The quotes of the encoded names also matter to the filters: looking for exactly `bob@d.tld` now matches the last example,
+looking for a value containing `Dupré, René <` or starting with `Dupré` no longer does. Looking for exactly `Dupré, René` or
+for a value containing `Dupré, René` still matches.
+
+The values of the filters looking for an exact address are read the same way: a value such as `bob@d.tld <bob@d.tld>` must be
+written again, as `bob@d.tld` or `"bob@d.tld" <bob@d.tld>`. So must `Jane Doe (Sales) <jane@d.tld>`, as
+`"Jane Doe (Sales)" <jane@d.tld>`, to match the headers whose name is between double quotes. A value holding several addresses, or a group, no longer matches
+its first address: it is compared as a whole.
+
+The checks of the `From` and `Sender` headers are unchanged.
 
 ### POP3 extensions read the deleted messages of a session as a Set
 

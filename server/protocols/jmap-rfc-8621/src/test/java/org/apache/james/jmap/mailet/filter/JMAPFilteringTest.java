@@ -245,7 +245,15 @@ class JMAPFilteringTest {
         new FieldAndHeader(RECIPIENT, RFC2822Headers.TO),
         new FieldAndHeader(RECIPIENT, RFC2822Headers.CC));
 
+    private static final String WHITE_SPACE_ADDRESS = "invalid@ white.space.in.domain.tld";
+    // The same address, as read by mime4j
+    private static final String WHITE_SPACE_ADDRESS_READ = "invalid@white.space.in.domain.tld";
+
     static Stream<Arguments> exactlyEqualsTestSuite() {
+        return exactMatches(WHITE_SPACE_ADDRESS);
+    }
+
+    private static Stream<Arguments> exactMatches(String whiteSpaceAddress) {
         return StreamUtils.flatten(
             ADDRESS_TESTING_COMBINATION
                 .stream()
@@ -268,7 +276,7 @@ class JMAPFilteringTest {
                     argumentBuilder(fieldAndHeader.field)
                         .description("Address exact match in a failing " + fieldAndHeader.headerName + " header")
                         .header(fieldAndHeader.headerName, "invalid@ white.space.in.domain.tld")
-                        .valueToMatch("invalid@ white.space.in.domain.tld"),
+                        .valueToMatch(whiteSpaceAddress),
 
                     argumentBuilder(fieldAndHeader.field)
                         .description("Address exact match in a coma quoted " + fieldAndHeader.headerName + " header")
@@ -400,8 +408,18 @@ class JMAPFilteringTest {
 
     static Stream<Arguments> containsTestSuite() {
         return Stream.concat(
-            exactlyEqualsTestSuite(),
+            exactMatches(WHITE_SPACE_ADDRESS_READ),
             containsArguments());
+    }
+
+    // "contains" looks for the value in the addresses as mime4j reads them, not as the header writes them
+    static Stream<Arguments> whiteSpaceAddressTestSuite() {
+        return ADDRESS_TESTING_COMBINATION.stream()
+            .map(fieldAndHeader -> argumentBuilder(fieldAndHeader.field)
+                .description("Address with a white space in a " + fieldAndHeader.headerName + " header")
+                .header(fieldAndHeader.headerName, WHITE_SPACE_ADDRESS)
+                .valueToMatch(WHITE_SPACE_ADDRESS))
+            .flatMap(JMAPFilteringTest::forBothCase);
     }
 
     private static Stream<Arguments> containsArguments() {
@@ -615,7 +633,7 @@ class JMAPFilteringTest {
     }
 
     @ParameterizedTest(name = "CONTAINS should not match for field {1}: {0}")
-    @MethodSource("notContainsTestSuite")
+    @MethodSource({"notContainsTestSuite", "whiteSpaceAddressTestSuite"})
     void notMatchingContainsTest(String testDescription,
                                  Rule.Condition.Field fieldToMatch,
                                  MimeMessageBuilder mimeMessageBuilder,
@@ -631,7 +649,7 @@ class JMAPFilteringTest {
     }
 
     @ParameterizedTest(name = "NOT-CONTAINS should match for field {1}: {0}")
-    @MethodSource("notContainsTestSuite")
+    @MethodSource({"notContainsTestSuite", "whiteSpaceAddressTestSuite"})
     void matchingNotContainsTest(String testDescription,
                                  Rule.Condition.Field fieldToMatch,
                                  MimeMessageBuilder mimeMessageBuilder,

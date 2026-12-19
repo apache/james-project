@@ -1409,6 +1409,49 @@ class SieveIntegrationTest {
         assertThat(fakeMailContext.getSentMails()).hasSize(1);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "\"" + RECEIVER_DOMAIN_COM + "\" <" + RECEIVER_DOMAIN_COM + ">",
+        "\"'" + RECEIVER_DOMAIN_COM + "'\" <" + RECEIVER_DOMAIN_COM + ">",
+        "<" + RECEIVER_DOMAIN_COM})
+    void vacationShouldReplyWhenMime4jReadsTheAddressOfTheUser(String headerValue) throws Exception {
+        prepareTestUsingScript("org/apache/james/transport/mailets/delivery/vacationReason.script");
+
+        testee.service(createMailWithRecipientHeader("To", headerValue));
+
+        assertThat(fakeMailContext.getSentMails()).hasSize(1);
+    }
+
+    @Test
+    void vacationShouldReplyWhenAnotherHeaderIsNotReadable() throws Exception {
+        prepareTestUsingScript("org/apache/james/transport/mailets/delivery/vacationReason.script");
+
+        FakeMail mail = createMailWithRecipientHeader("To", "Bob (x <bob@any.com>");
+        mail.getMessage().addHeader("To", RECEIVER_DOMAIN_COM);
+        testee.service(mail);
+
+        assertThat(fakeMailContext.getSentMails()).hasSize(1);
+    }
+
+    // mime4j reads a single address in each of these headers, which is invalid or is not the one of the user
+    @ParameterizedTest
+    @ValueSource(strings = {
+        RECEIVER_DOMAIN_COM + " <" + RECEIVER_DOMAIN_COM + ">",
+        "'" + RECEIVER_DOMAIN_COM + "' <" + RECEIVER_DOMAIN_COM + ">",
+        RECEIVER_DOMAIN_COM + "; other@any.com",
+        "\"" + RECEIVER_DOMAIN_COM + ">, <x\"@any.com",
+        "=?UTF-8?Q?receiver=40domain.com=3E,_=3Cx?= <x@any.com>",
+        "\"" + RECEIVER_DOMAIN_COM + "\"",
+        "Bob <\"" + RECEIVER_DOMAIN_COM + "\">",
+        "\"@any.com:receiver\"@domain.com"})
+    void vacationShouldNotReplyWhenMime4jDoesNotReadTheAddressOfTheUser(String headerValue) throws Exception {
+        prepareTestUsingScript("org/apache/james/transport/mailets/delivery/vacationReason.script");
+
+        testee.service(createMailWithRecipientHeader("To", headerValue));
+
+        assertThat(fakeMailContext.getSentMails()).isEmpty();
+    }
+
     @Test
     void vacationShouldReplyWhenTheUserIsInAGroupOfTheMessageHeaders() throws Exception {
         prepareTestUsingScript("org/apache/james/transport/mailets/delivery/vacationReason.script");
