@@ -19,64 +19,78 @@
 
 package org.apache.james.event.json.dtos;
 
-import static org.apache.james.event.json.SerializerFixture.DTO_JSON_SERIALIZE;
+import static org.apache.james.event.json.EventFieldFixture.MAILBOX_ADDED;
+import static org.apache.james.event.json.EventFieldFixture.MAILBOX_ID;
+import static org.apache.james.event.json.EventFieldFixture.MAILBOX_PATH;
+import static org.apache.james.event.json.EventFieldFixture.SESSION_ID;
+import static org.apache.james.event.json.EventFieldFixture.deserializeWithField;
+import static org.apache.james.event.json.EventFieldFixture.serializeField;
+import static org.apache.james.event.json.SerializerFixture.EVENT_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.apache.james.core.Username;
+import org.apache.james.events.DeserializationResult;
+import org.apache.james.mailbox.events.MailboxEvents.MailboxAdded;
 import org.junit.jupiter.api.Test;
 
-import play.api.libs.json.JsError;
-import play.api.libs.json.JsNull$;
-import play.api.libs.json.JsNumber;
-import play.api.libs.json.JsString;
-import scala.math.BigDecimal;
-
 class UserTest {
+    private static String write(Username value) {
+        return serializeField(new MailboxAdded(SESSION_ID, value, MAILBOX_PATH, MAILBOX_ID, EVENT_ID), "/MailboxAdded/user");
+    }
+
+    private static DeserializationResult deserialize(String json) {
+        return deserializeWithField(MAILBOX_ADDED, "/MailboxAdded/user", json);
+    }
+
+    private static Username read(String json) {
+        return deserialize(json).event().getUsername();
+    }
+
     @Test
     void userShouldBeWellSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.userWriters().writes(Username.of("bob")))
-            .isEqualTo(new JsString("bob"));
+        assertThat(write(Username.of("bob")))
+            .isEqualTo("\"bob\"");
     }
 
     @Test
     void userShouldBeWellDeSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.userReads().reads(new JsString("bob")).get())
+        assertThat(read("\"bob\""))
             .isEqualTo(Username.of("bob"));
     }
 
     @Test
     void userShouldBeWellSerializedWhenVirtualHosting() {
-        assertThat(DTO_JSON_SERIALIZE.userWriters().writes(Username.of("bob@domain")))
-            .isEqualTo(new JsString("bob@domain"));
+        assertThat(write(Username.of("bob@domain")))
+            .isEqualTo("\"bob@domain\"");
     }
 
     @Test
     void userShouldBeWellDeSerializedWhenVirtualHosting() {
-        assertThat(DTO_JSON_SERIALIZE.userReads().reads(new JsString("bob@domain")).get())
+        assertThat(read("\"bob@domain\""))
             .isEqualTo(Username.of("bob@domain"));
     }
 
     @Test
     void userDeserializationShouldReturnErrorWhenNumber() {
-        assertThat(DTO_JSON_SERIALIZE.userReads().reads(new JsNumber(BigDecimal.valueOf(18))))
-            .isInstanceOf(JsError.class);
+        assertThat(deserialize("18").isSuccess())
+            .isFalse();
     }
 
     @Test
     void userDeserializationShouldReturnErrorWhenNull() {
-        assertThat(DTO_JSON_SERIALIZE.userReads().reads(JsNull$.MODULE$))
-            .isInstanceOf(JsError.class);
+        assertThat(deserialize("null").isSuccess())
+            .isFalse();
     }
 
     @Test
     void userDeserializationShouldFailWhenBadUsername() {
-        assertThat(DTO_JSON_SERIALIZE.userReads().reads(new JsString("bob@bad@bad")).isError())
-            .isTrue();
+        assertThat(deserialize("\"bob@bad@bad\"").isSuccess())
+            .isFalse();
     }
 
     @Test
     void userDeserializationShouldFailWhenEmpty() {
-        assertThat(DTO_JSON_SERIALIZE.userReads().reads(new JsString("")).isError())
-            .isTrue();
+        assertThat(deserialize("\"\"").isSuccess())
+            .isFalse();
     }
 }

@@ -20,71 +20,115 @@
 package org.apache.james.event.json.dtos;
 
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
-import static org.apache.james.event.json.SerializerFixture.DTO_JSON_SERIALIZE;
+import static org.apache.james.event.json.EventFieldFixture.COUNT_QUOTA;
+import static org.apache.james.event.json.EventFieldFixture.QUOTA_ROOT;
+import static org.apache.james.event.json.EventFieldFixture.SIZE_QUOTA;
+import static org.apache.james.event.json.EventFieldFixture.deserializeWithField;
+import static org.apache.james.event.json.EventFieldFixture.quotaUsageUpdated;
+import static org.apache.james.event.json.EventFieldFixture.serializeField;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.apache.james.core.quota.QuotaSizeLimit;
 import org.apache.james.core.quota.QuotaSizeUsage;
-import org.apache.james.event.json.DTOs;
+import org.apache.james.events.DeserializationResult;
+import org.apache.james.mailbox.events.MailboxEvents.QuotaUsageUpdatedEvent;
 import org.apache.james.mailbox.model.Quota;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-import play.api.libs.json.JsError;
-import play.api.libs.json.JsNull$;
-import play.api.libs.json.JsNumber;
-import play.api.libs.json.JsString;
-import play.api.libs.json.Json;
-import scala.math.BigDecimal;
-
 class QuotaSizeTest {
+    private static final String POINTER = "/QuotaUsageUpdatedEvent/sizeQuota";
+
+    private static String write(Quota<QuotaSizeLimit, QuotaSizeUsage> value) {
+        return serializeField(quotaUsageUpdated(QUOTA_ROOT, COUNT_QUOTA, value), POINTER);
+    }
+
+    private static DeserializationResult deserialize(String json) {
+        return deserializeWithField(quotaUsageUpdated(QUOTA_ROOT, COUNT_QUOTA, SIZE_QUOTA), POINTER, json);
+    }
+
+    private static Quota<QuotaSizeLimit, QuotaSizeUsage> read(String json) {
+        return ((QuotaUsageUpdatedEvent) deserialize(json).event()).getSizeQuota();
+    }
+
+    private static String writeLimit(QuotaSizeLimit limit) {
+        return serializeField(quotaUsageUpdated(QUOTA_ROOT, COUNT_QUOTA, quota(QuotaSizeUsage.size(12), limit)), POINTER + "/limit");
+    }
+
+    private static DeserializationResult deserializeLimit(String json) {
+        return deserializeWithField(quotaUsageUpdated(QUOTA_ROOT, COUNT_QUOTA, SIZE_QUOTA), POINTER + "/limit", json);
+    }
+
+    private static QuotaSizeLimit readLimit(String json) {
+        return ((QuotaUsageUpdatedEvent) deserializeLimit(json).event()).getSizeQuota().getLimit();
+    }
+
+    private static String writeUsage(QuotaSizeUsage usage) {
+        return serializeField(quotaUsageUpdated(QUOTA_ROOT, COUNT_QUOTA, quota(usage, QuotaSizeLimit.size(100))), POINTER + "/used");
+    }
+
+    private static DeserializationResult deserializeUsage(String json) {
+        return deserializeWithField(quotaUsageUpdated(QUOTA_ROOT, COUNT_QUOTA, SIZE_QUOTA), POINTER + "/used", json);
+    }
+
+    private static QuotaSizeUsage readUsage(String json) {
+        return ((QuotaUsageUpdatedEvent) deserializeUsage(json).event()).getSizeQuota().getUsed();
+    }
+
+    private static Quota<QuotaSizeLimit, QuotaSizeUsage> quota(QuotaSizeUsage usage, QuotaSizeLimit limit) {
+        return Quota.<QuotaSizeLimit, QuotaSizeUsage>builder()
+            .used(usage)
+            .computedLimit(limit)
+            .build();
+    }
+
 
     @Test
     void quotaSizeLimitShouldBeWellSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.quotaSizeLimitWrites().writes(QuotaSizeLimit.size(18)))
-            .isEqualTo(new JsNumber(BigDecimal.valueOf(18)));
+        assertThat(writeLimit(QuotaSizeLimit.size(18)))
+            .isEqualTo("18");
     }
 
     @Test
     void quotaSizeLimitShouldBeWellDeSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.quotaSizeLimitReads().reads(new JsNumber(BigDecimal.valueOf(18))).get())
+        assertThat(readLimit("18"))
             .isEqualTo(QuotaSizeLimit.size(18));
     }
 
     @Test
     void quotaSizeLimitShouldBeWellSerializedWhenUnlimited() {
-        assertThat(DTO_JSON_SERIALIZE.quotaSizeLimitWrites().writes(QuotaSizeLimit.unlimited()))
-            .isEqualTo(JsNull$.MODULE$);
+        assertThat(writeLimit(QuotaSizeLimit.unlimited()))
+            .isEqualTo("null");
     }
 
     @Test
     void quotaSizeLimitShouldBeWellDeSerializedWhenUnlimited() {
-        assertThat(DTO_JSON_SERIALIZE.quotaSizeLimitReads().reads(JsNull$.MODULE$).get())
+        assertThat(readLimit("null"))
             .isEqualTo(QuotaSizeLimit.unlimited());
     }
 
     @Test
     void quotaSizeLimitShouldReturnErrorWhenString() {
-        assertThat(DTO_JSON_SERIALIZE.quotaSizeLimitReads().reads(new JsString("18")))
-            .isInstanceOf(JsError.class);
+        assertThat(deserializeLimit("\"18\"").isSuccess())
+            .isFalse();
     }
 
     @Test
     void quotaSizeUsageShouldBeWellSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.quotaSizeUsageWrites().writes(QuotaSizeUsage.size(18)))
-            .isEqualTo(new JsNumber(BigDecimal.valueOf(18)));
+        assertThat(writeUsage(QuotaSizeUsage.size(18)))
+            .isEqualTo("18");
     }
 
     @Test
     void quotaSizeUsageShouldBeWellDeSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.quotaSizeUsageReads().reads(new JsNumber(BigDecimal.valueOf(18))).get())
+        assertThat(readUsage("18"))
             .isEqualTo(QuotaSizeUsage.size(18));
     }
 
     @Test
     void quotaSizeUsageShouldReturnErrorWhenString() {
-        assertThat(DTO_JSON_SERIALIZE.quotaSizeUsageReads().reads(new JsString("18")))
-            .isInstanceOf(JsError.class);
+        assertThat(deserializeUsage("\"18\"").isSuccess())
+            .isFalse();
     }
 
     @Nested
@@ -104,14 +148,16 @@ class QuotaSizeTest {
 
             @Test
             void toJsonShouldSerializeQuotaSize() {
-                assertThatJson(DTO_JSON_SERIALIZE.quotaSizeWrites().writes(DTOs.Quota$.MODULE$.toScala(quota)).toString())
+                assertThatJson(write(quota))
                     .isEqualTo(json);
             }
 
             @Test
             void fromJsonShouldDeserializeQuotaSize() {
-                assertThat(DTO_JSON_SERIALIZE.quotaSReads().reads(Json.parse(json)).get().toJava())
+                assertThat(read(json))
                     .isEqualTo(quota);
+                assertThat(read(json).getLimitByScope())
+                    .isEqualTo(quota.getLimitByScope());
             }
         }
 
@@ -122,14 +168,16 @@ class QuotaSizeTest {
 
             @Test
             void toJsonShouldSerializeQuotaSize() {
-                assertThatJson(DTO_JSON_SERIALIZE.quotaSizeWrites().writes(DTOs.Quota$.MODULE$.toScala(quota)).toString())
+                assertThatJson(write(quota))
                     .isEqualTo(json);
             }
 
             @Test
             void fromJsonShouldDeserializeQuotaSize() {
-                assertThat(DTO_JSON_SERIALIZE.quotaSReads().reads(Json.parse(json)).get().toJava())
+                assertThat(read(json))
                     .isEqualTo(quota);
+                assertThat(read(json).getLimitByScope())
+                    .isEqualTo(quota.getLimitByScope());
             }
         }
 
@@ -140,14 +188,16 @@ class QuotaSizeTest {
 
             @Test
             void toJsonShouldSerializeQuotaSize() {
-                assertThatJson(DTO_JSON_SERIALIZE.quotaSizeWrites().writes(DTOs.Quota$.MODULE$.toScala(quota)).toString())
+                assertThatJson(write(quota))
                     .isEqualTo(json);
             }
 
             @Test
             void fromJsonShouldDeserializeQuotaSize() {
-                assertThat(DTO_JSON_SERIALIZE.quotaSReads().reads(Json.parse(json)).get().toJava())
+                assertThat(read(json))
                     .isEqualTo(quota);
+                assertThat(read(json).getLimitByScope())
+                    .isEqualTo(quota.getLimitByScope());
             }
         }
     }
@@ -169,14 +219,16 @@ class QuotaSizeTest {
 
             @Test
             void toJsonShouldSerializeQuotaSize() {
-                assertThatJson(DTO_JSON_SERIALIZE.quotaSizeWrites().writes(DTOs.Quota$.MODULE$.toScala(quota)).toString())
+                assertThatJson(write(quota))
                     .isEqualTo(json);
             }
 
             @Test
             void fromJsonShouldDeserializeQuotaSize() {
-                assertThat(DTO_JSON_SERIALIZE.quotaSReads().reads(Json.parse(json)).get().toJava())
+                assertThat(read(json))
                     .isEqualTo(quota);
+                assertThat(read(json).getLimitByScope())
+                    .isEqualTo(quota.getLimitByScope());
             }
         }
 
@@ -187,14 +239,16 @@ class QuotaSizeTest {
 
             @Test
             void toJsonShouldSerializeQuotaSize() {
-                assertThatJson(DTO_JSON_SERIALIZE.quotaSizeWrites().writes(DTOs.Quota$.MODULE$.toScala(quota)).toString())
+                assertThatJson(write(quota))
                     .isEqualTo(json);
             }
 
             @Test
             void fromJsonShouldDeserializeQuotaSize() {
-                assertThat(DTO_JSON_SERIALIZE.quotaSReads().reads(Json.parse(json)).get().toJava())
+                assertThat(read(json))
                     .isEqualTo(quota);
+                assertThat(read(json).getLimitByScope())
+                    .isEqualTo(quota.getLimitByScope());
             }
         }
 
@@ -205,14 +259,16 @@ class QuotaSizeTest {
 
             @Test
             void toJsonShouldSerializeQuotaSize() {
-                assertThatJson(DTO_JSON_SERIALIZE.quotaSizeWrites().writes(DTOs.Quota$.MODULE$.toScala(quota)).toString())
+                assertThatJson(write(quota))
                     .isEqualTo(json);
             }
 
             @Test
             void fromJsonShouldDeserializeQuotaSize() {
-                assertThat(DTO_JSON_SERIALIZE.quotaSReads().reads(Json.parse(json)).get().toJava())
+                assertThat(read(json))
                     .isEqualTo(quota);
+                assertThat(read(json).getLimitByScope())
+                    .isEqualTo(quota.getLimitByScope());
             }
         }
     }

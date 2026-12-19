@@ -19,46 +19,66 @@
 
 package org.apache.james.event.json.dtos;
 
-import static org.apache.james.event.json.SerializerFixture.DTO_JSON_SERIALIZE;
+import static org.apache.james.event.json.EventFieldFixture.META_DATA;
+import static org.apache.james.event.json.EventFieldFixture.META_DATA_POINTER;
+import static org.apache.james.event.json.EventFieldFixture.added;
+import static org.apache.james.event.json.EventFieldFixture.deserializeWithField;
+import static org.apache.james.event.json.EventFieldFixture.metaData;
+import static org.apache.james.event.json.EventFieldFixture.readMetaData;
+import static org.apache.james.event.json.EventFieldFixture.serializeField;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import jakarta.mail.Flags;
+
+import org.apache.james.events.DeserializationResult;
+import org.apache.james.mailbox.MessageUid;
+import org.apache.james.mailbox.ModSeq;
+import org.apache.james.mailbox.model.MessageId;
 import org.apache.james.mailbox.model.TestMessageId;
 import org.junit.jupiter.api.Test;
 
-import play.api.libs.json.JsError;
-import play.api.libs.json.JsNull$;
-import play.api.libs.json.JsNumber;
-import play.api.libs.json.JsString;
-import scala.math.BigDecimal;
-
 class MessageIdTest {
+    private static final String POINTER = META_DATA_POINTER + "/messageId";
+
+    private static String write(TestMessageId value) {
+        return serializeField(added(metaData(MessageUid.of(123456), ModSeq.of(35), new Flags(), value)), POINTER);
+    }
+
+    private static DeserializationResult deserialize(String json) {
+        return deserializeWithField(added(META_DATA), POINTER, json);
+    }
+
+    private static MessageId read(String json) {
+        return readMetaData(POINTER, json).getMessageId();
+    }
+
     @Test
     void messageIdShouldBeWellSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.messageIdWrites().writes(TestMessageId.of(18)))
-            .isEqualTo(new JsString("18"));
+        assertThat(write(TestMessageId.of(18)))
+            .isEqualTo("\"18\"");
     }
 
     @Test
     void messageIdShouldBeWellDeSerialized() {
-        assertThat(DTO_JSON_SERIALIZE.messageIdReads().reads(new JsString("18")).get())
+        assertThat(read("\"18\""))
             .isEqualTo(TestMessageId.of(18));
     }
 
     @Test
     void messageIdDeserializationShouldReturnErrorWhenNumber() {
-        assertThat(DTO_JSON_SERIALIZE.messageIdReads().reads(new JsNumber(BigDecimal.valueOf(18))))
-            .isInstanceOf(JsError.class);
+        assertThat(deserialize("18").isSuccess())
+            .isFalse();
     }
 
     @Test
     void messageIdDeserializationShouldReturnErrorWhenNull() {
-        assertThat(DTO_JSON_SERIALIZE.messageIdReads().reads(JsNull$.MODULE$))
-            .isInstanceOf(JsError.class);
+        assertThat(deserialize("null").isSuccess())
+            .isFalse();
     }
 
     @Test
     void messageIdDeserializationShouldFailWhenInvalid() {
-        assertThat(DTO_JSON_SERIALIZE.messageIdReads().reads(new JsString("invalid")).isError())
-            .isTrue();
+        assertThat(deserialize("\"invalid\"").isSuccess())
+            .isFalse();
     }
 }
