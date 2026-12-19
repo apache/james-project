@@ -657,7 +657,6 @@
         <es-reporter.version>6.0.0-RC3</es-reporter.version>
         <guava.version>33.7.2-jre</guava.version>
 
-        <jutf7.version>1.0.0</jutf7.version>
         <apache.httpcomponents.version>4.5.14</apache.httpcomponents.version>
         <!-- maven-mailetdocs-plugin artifacts -->
         <maven-artifact.version>3.0-alpha-1</maven-artifact.version>
@@ -2136,6 +2135,11 @@
             </dependency>
             <dependency>
                 <groupId>${james.protocols.groupId}</groupId>
+                <artifactId>protocols-jutf7</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${james.protocols.groupId}</groupId>
                 <artifactId>protocols-lmtp</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -2175,11 +2179,6 @@
                 <groupId>ch.qos.logback</groupId>
                 <artifactId>logback-classic</artifactId>
                 <version>${logback.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.beetstra.jutf7</groupId>
-                <artifactId>jutf7</artifactId>
-                <version>${jutf7.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.chuusai</groupId>

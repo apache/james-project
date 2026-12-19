@@ -22,4 +22,6 @@
         "http://www.puppycrawl.com/dtds/suppressions_1_1.dtd">
 <suppressions>
     <suppress files="[/\\]target[/\\]" checks=".*"/>
+    <!-- Third party sources, kept as is -->
+    <suppress files="[/\\]com[/\\]beetstra[/\\]" checks=".*"/>
 </suppressions>
