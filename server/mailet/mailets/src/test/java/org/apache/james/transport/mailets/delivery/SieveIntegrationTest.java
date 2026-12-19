@@ -413,6 +413,37 @@ class SieveIntegrationTest {
 
 
     @Test
+    void addressLocalPartShouldMatchInAFoldedHeader() throws Exception {
+        prepareTestUsingScript("org/apache/james/transport/mailets/delivery/addressLocalPart.script");
+
+        FakeMail mail = createMailWithSubjectAndHeaders("Default", new Header("Cc", "other@any.com,\r\n source@any.com"));
+        testee.service(mail);
+
+        assertThatAttribute(mail.getAttribute(ATTRIBUTE_NAME)).isEqualTo(ATTRIBUTE_SELECTED_MAILBOX);
+    }
+
+    @Test
+    void addressLocalPartShouldMatchWhenAnotherHeaderIsInvalid() throws Exception {
+        prepareTestUsingScript("org/apache/james/transport/mailets/delivery/addressLocalPart.script");
+
+        FakeMail mail = createMailWithSubjectAndHeaders("Default", new Header("Cc", "invalid@@any.com"), new Header("Cc", "source@any.com"));
+        testee.service(mail);
+
+        assertThatAttribute(mail.getAttribute(ATTRIBUTE_NAME)).isEqualTo(ATTRIBUTE_SELECTED_MAILBOX);
+    }
+
+    @Test
+    void addressLocalPartShouldIgnoreOversizedHeader() throws Exception {
+        prepareTestUsingScript("org/apache/james/transport/mailets/delivery/addressLocalPart.script");
+
+        String oversizedComment = "(" + "comment\r\n ".repeat(20_000) + ")";
+        FakeMail mail = createMailWithSubjectAndHeaders("Default", new Header("Cc", "source@any.com " + oversizedComment));
+        testee.service(mail);
+
+        assertThatAttribute(mail.getAttribute(ATTRIBUTE_NAME)).isEqualTo(ATTRIBUTE_NOT_SELECTED_MAILBOX);
+    }
+
+    @Test
     void addressLocalPartShouldOnlyMatchLocalPart() throws Exception {
         prepareTestUsingScript("org/apache/james/transport/mailets/delivery/addressLocalPart.script");
 
