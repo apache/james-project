@@ -31,6 +31,7 @@ import org.apache.james.imap.api.ImapConfiguration;
 import org.junit.jupiter.api.Test;
 
 import com.google.common.collect.ImmutableSet;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class IMAPServerConfigurationTest {
     @Test
@@ -96,5 +97,22 @@ class IMAPServerConfigurationTest {
                 .build();
 
         assertThat(imapConfiguration).isEqualTo(expectImapConfiguration);
+    }
+    @Test
+    void getImapConfigurationShouldReadMaxFetchedPartSections() {
+        HierarchicalConfiguration<ImmutableNode> configurationBuilder = new BaseHierarchicalConfiguration();
+        configurationBuilder.addProperty("maxFetchedPartSections", "12");
+
+        assertThat(IMAPServer.getImapConfiguration(configurationBuilder).getMaxFetchedPartSections())
+            .isEqualTo(12);
+    }
+
+    @Test
+    void getImapConfigurationShouldRejectNegativeMaxFetchedPartSections() {
+        HierarchicalConfiguration<ImmutableNode> configurationBuilder = new BaseHierarchicalConfiguration();
+        configurationBuilder.addProperty("maxFetchedPartSections", "-1");
+
+        assertThatThrownBy(() -> IMAPServer.getImapConfiguration(configurationBuilder))
+            .isInstanceOf(IllegalArgumentException.class);
     }
 }

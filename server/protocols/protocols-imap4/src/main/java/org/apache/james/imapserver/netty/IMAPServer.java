@@ -275,6 +275,7 @@ public class IMAPServer extends AbstractConfigurableAsyncServer implements ImapC
                 .isProvisionDefaultMailboxes(configuration.getBoolean("provisionDefaultMailboxes", ImapConfiguration.DEFAULT_PROVISION_DEFAULT_MAILBOXES))
                 .withCustomProperties(configuration.getProperties("customProperties"))
                 .idFieldsResponse(getIdCommandResponseFields(configuration))
+                .maxFetchedPartSections(configuration.getInt("maxFetchedPartSections", ImapConfiguration.DEFAULT_MAX_FETCHED_PART_SECTIONS))
                 .build();
     }
 

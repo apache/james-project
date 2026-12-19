@@ -41,6 +41,7 @@ public class ImapConfiguration {
     public static final int DEFAULT_CONCURRENT_REQUESTS = 128;
     public static final int DEFAULT_QUEUE_SIZE = 4096;
     public static final boolean DEFAULT_PROVISION_DEFAULT_MAILBOXES = true;
+    public static final int DEFAULT_MAX_FETCHED_PART_SECTIONS = 256;
 
     public static Builder builder() {
         return new Builder();
@@ -66,6 +67,7 @@ public class ImapConfiguration {
         private Optional<Properties> customProperties;
         private ImmutableSet<String> additionalConnectionChecks;
         private ImmutableMap<String, String> idFieldsResponse;
+        private Optional<Integer> maxFetchedPartSections;
 
         private Builder() {
             this.appendLimit = Optional.empty();
@@ -80,6 +82,13 @@ public class ImapConfiguration {
             this.customProperties = Optional.empty();
             this.additionalConnectionChecks = ImmutableSet.of();
             this.idFieldsResponse = ImmutableMap.of();
+            this.maxFetchedPartSections = Optional.empty();
+        }
+
+        public Builder maxFetchedPartSections(int maxFetchedPartSections) {
+            Preconditions.checkArgument(maxFetchedPartSections >= 0, "'maxFetchedPartSections' should not be negative");
+            this.maxFetchedPartSections = Optional.of(maxFetchedPartSections);
+            return this;
         }
 
         public Builder idleTimeInterval(long idleTimeInterval) {
@@ -182,7 +191,8 @@ public class ImapConfiguration {
                     provisionDefaultMailboxes.orElse(DEFAULT_PROVISION_DEFAULT_MAILBOXES),
                     customProperties.orElseGet(Properties::new),
                     additionalConnectionChecks,
-                    idFieldsResponse);
+                    idFieldsResponse,
+                    maxFetchedPartSections.orElse(DEFAULT_MAX_FETCHED_PART_SECTIONS));
         }
     }
 
@@ -198,6 +208,7 @@ public class ImapConfiguration {
     private final Properties customProperties;
     private final ImmutableSet<String> additionalConnectionChecks;
     private final ImmutableMap<String, String> idFieldsResponse;
+    private final int maxFetchedPartSections;
 
     private ImapConfiguration(Optional<Long> appendLimit,
                               boolean enableIdle,
@@ -210,7 +221,8 @@ public class ImapConfiguration {
                               boolean provisionDefaultMailboxes,
                               Properties customProperties,
                               ImmutableSet<String> additionalConnectionChecks,
-                              ImmutableMap<String, String> idFieldsResponse) {
+                              ImmutableMap<String, String> idFieldsResponse,
+                              int maxFetchedPartSections) {
         this.appendLimit = appendLimit;
         this.enableIdle = enableIdle;
         this.idleTimeInterval = idleTimeInterval;
@@ -223,6 +235,7 @@ public class ImapConfiguration {
         this.customProperties = customProperties;
         this.additionalConnectionChecks = additionalConnectionChecks;
         this.idFieldsResponse = idFieldsResponse;
+        this.maxFetchedPartSections = maxFetchedPartSections;
     }
 
     public Optional<Long> getAppendLimit() {
@@ -277,6 +290,13 @@ public class ImapConfiguration {
         return idFieldsResponse;
     }
 
+    /**
+     * How many distinct sections of body parts a FETCH command may request. 0 means no limit.
+     */
+    public int getMaxFetchedPartSections() {
+        return maxFetchedPartSections;
+    }
+
     @Override
     public final boolean equals(Object obj) {
         if (obj instanceof ImapConfiguration that) {
@@ -291,7 +311,8 @@ public class ImapConfiguration {
                 && Objects.equal(that.getCustomProperties(), customProperties)
                 && Objects.equal(that.isCondstoreEnable(), isCondstoreEnable)
                 && Objects.equal(that.getAdditionalConnectionChecks(), additionalConnectionChecks)
-                && Objects.equal(that.getIdFieldsResponse(), idFieldsResponse);
+                && Objects.equal(that.getIdFieldsResponse(), idFieldsResponse)
+                && Objects.equal(that.getMaxFetchedPartSections(), maxFetchedPartSections);
         }
         return false;
     }
@@ -300,7 +321,7 @@ public class ImapConfiguration {
     public final int hashCode() {
         return Objects.hashCode(enableIdle, idleTimeInterval, idleTimeIntervalUnit, disabledCaps, isCondstoreEnable,
             concurrentRequests, maxQueueSize, appendLimit, provisionDefaultMailboxes, customProperties, additionalConnectionChecks,
-            idFieldsResponse);
+            idFieldsResponse, maxFetchedPartSections);
     }
 
     @Override
@@ -318,6 +339,7 @@ public class ImapConfiguration {
                 .add("customProperties", customProperties)
                 .add("additionalConnectionChecks", additionalConnectionChecks)
                 .add("idFieldsResponse", idFieldsResponse)
+                .add("maxFetchedPartSections", maxFetchedPartSections)
                 .toString();
     }
 }

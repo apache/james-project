@@ -83,6 +83,9 @@
         <dt><strong>concurrentRequests</strong></dt>
         <dd>Maximum number of IMAP requests executed simultaneously. Past that limit requests are queued. Defaults to 128.
             Negative values deactivate this feature, leading to unbounded concurrency.</dd>
+        <dt><strong>maxFetchedPartSections</strong></dt>
+        <dd>Maximum number of distinct sections of body parts, like BODY[1] or BODY[1.MIME], requested by a FETCH command. Commands past that limit are answered NO [LIMIT].
+            Integer, defaults to 256, must be positive, 0 means no limit.</dd>
         <dt><strong>maxQueueSize</strong></dt>
         <dd>Upper bound to the IMAP throttler queue. Upon burst, requests that cannot be queued are rejected and not executed.
             Integer, defaults to 4096, must be positive, 0 means no queue.</dd>

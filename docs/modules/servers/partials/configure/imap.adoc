@@ -138,6 +138,14 @@ Negative values deactivate this feature, leading to unbounded concurrency.
 | Upper bound to the IMAP throttler queue. Upon burst, requests that cannot be queued are rejected and not executed.
 Integer, defaults to 4096, must be positive, 0 means no queue.
 
+| maxFetchedPartSections
+| Sets the maximum number of distinct sections of body parts that a `FETCH` or `UID FETCH` command may request, as the message is
+read again for each of them. `BODY[1]`, `BODY[1.MIME]`, `BODY[1.HEADER]` and `BODY[1.TEXT]` are four sections. `BODY.PEEK[1]` and
+`BODY[1]<0.100>` are the same section as `BODY[1]`, and `BODY[1.HEADER.FIELDS (Subject)]` as `BODY[1.HEADER]`. Sections without part
+number, like `BODY[]` or `BODY[HEADER]`, are not counted.
+Commands past that limit are answered `NO [LIMIT]` and not executed.
+It is an optional integer that defaults to 256. `0` disables this limit. Negative values are refused at startup.
+
 | proxyRequired
 | Enables proxy support for this service for incoming connections. HAProxy's protocol
 (https://www.haproxy.org/download/2.7/doc/proxy-protocol.txt) is used and might be compatible
