@@ -157,7 +157,7 @@ public class HasHeader extends GenericMatcher {
                 matchingRecipients.addAll(headerCondition.isMatching(mail));
             } else {
                 // Ensure intersection (all must be true)
-                Collection<MailAddress> currentMatching = headerCondition.isMatching(mail);
+                Set<MailAddress> currentMatching = new HashSet<>(headerCondition.isMatching(mail));
                 matchingRecipients.removeIf(it -> !currentMatching.contains(it));
             }
         }
