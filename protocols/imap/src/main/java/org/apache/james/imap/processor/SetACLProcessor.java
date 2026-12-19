@@ -28,6 +28,7 @@ import jakarta.inject.Inject;
 import org.apache.james.imap.api.ImapConstants;
 import org.apache.james.imap.api.display.HumanReadableText;
 import org.apache.james.imap.api.message.Capability;
+import org.apache.james.imap.api.message.response.StatusResponse.ResponseCode;
 import org.apache.james.imap.api.message.response.StatusResponseFactory;
 import org.apache.james.imap.api.process.ImapSession;
 import org.apache.james.imap.main.PathConverter;
@@ -35,6 +36,7 @@ import org.apache.james.imap.message.MailboxName;
 import org.apache.james.imap.message.request.SetACLRequest;
 import org.apache.james.mailbox.MailboxManager;
 import org.apache.james.mailbox.MailboxSession;
+import org.apache.james.mailbox.acl.ACLEntriesLimit;
 import org.apache.james.mailbox.exception.DifferentDomainException;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.exception.MailboxNotFoundException;
@@ -47,6 +49,7 @@ import org.apache.james.util.MDCBuilder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
 
 import reactor.core.publisher.Mono;
@@ -87,6 +90,7 @@ public class SetACLProcessor extends AbstractMailboxProcessor<SetACLRequest> imp
             .filter(FunctionalUtils.identityPredicate())
             .flatMap(hasLookupRight -> checkAdminRight(request, responder, mailboxManager, mailboxSession, mailboxName, mailboxPath))
             .filter(FunctionalUtils.identityPredicate())
+            .filterWhen(hasAdminRight -> checkACLEntriesLimit(request, responder, mailboxManager, mailboxSession, mailboxPath))
             .flatMap(hasAdminRight -> applyRight(mailboxManager, mailboxSession, request, mailboxPath)
                 .then(Mono.fromRunnable(() -> okComplete(request, responder)))
                 .then())
@@ -120,6 +124,19 @@ public class SetACLProcessor extends AbstractMailboxProcessor<SetACLRequest> imp
                 mailboxPath,
                 request.getAclCommand(),
                 mailboxSession));
+    }
+
+    private Mono<Boolean> checkACLEntriesLimit(SetACLRequest request, Responder responder, MailboxManager mailboxManager, MailboxSession mailboxSession, MailboxPath mailboxPath) {
+        if (ACLEntriesLimit.CONFIGURED.isUnlimited() || request.getAclCommand().getEditMode() == MailboxACL.EditMode.REMOVE) {
+            return Mono.just(true);
+        }
+        return Mono.from(mailboxManager.listRightsReactive(mailboxPath, mailboxSession))
+            .map(Throwing.<MailboxACL, Boolean>function(acl -> !ACLEntriesLimit.CONFIGURED.isExceeded(acl, request.getAclCommand())).sneakyThrow())
+            .doOnNext(accepted -> {
+                if (!accepted) {
+                    no(request, responder, HumanReadableText.TOO_MANY_ACL_ENTRIES, ResponseCode.limit());
+                }
+            });
     }
 
     private Mono<Boolean> checkAdminRight(SetACLRequest request, Responder responder, MailboxManager mailboxManager, MailboxSession mailboxSession, MailboxName mailboxName, MailboxPath mailboxPath) {

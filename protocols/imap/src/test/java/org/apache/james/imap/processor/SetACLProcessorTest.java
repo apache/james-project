@@ -31,10 +31,12 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 import org.apache.james.core.Username;
 import org.apache.james.imap.api.ImapConstants;
 import org.apache.james.imap.api.message.response.ImapResponseMessage;
+import org.apache.james.imap.api.message.response.StatusResponse;
 import org.apache.james.imap.api.process.ImapProcessor.Responder;
 import org.apache.james.imap.encode.FakeImapSession;
 import org.apache.james.imap.main.PathConverter;
@@ -57,10 +59,13 @@ import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.metrics.tests.RecordingMetricFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.stubbing.Answer;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 
 import reactor.core.publisher.Mono;
 
@@ -109,6 +114,9 @@ class SetACLProcessorTest {
             .thenReturn(metaData);
         when(mailboxManager.getMailbox(any(MailboxPath.class), any(MailboxSession.class)))
             .thenReturn(messageManager);
+
+        when(mailboxManager.listRightsReactive(any(MailboxPath.class), any(MailboxSession.class)))
+            .thenReturn(Mono.just(MailboxACL.EMPTY));
 
         user1Key = EntryKey.createUserEntryKey(USER_1);
         setRights = Rfc4314Rights.fromSerializedRfc4314Rights(SET_RIGHTS);
@@ -233,4 +241,38 @@ class SetACLProcessorTest {
             .matches(StatusResponseTypeMatcher.OK_RESPONSE_MATCHER::matches);
     }
 
+    @ParameterizedTest
+    @EnumSource(value = EditMode.class, names = {"ADD", "REPLACE"})
+    void shouldRefuseANewEntryWhenTheACLReachedTheLimit(EditMode editMode) {
+        when(mailboxManager.hasRightReactive(any(MailboxPath.class), any(), any(MailboxSession.class)))
+            .thenReturn(Mono.just(true));
+        when(mailboxManager.listRightsReactive(path, mailboxSession))
+            .thenReturn(Mono.just(aclOf(1000)));
+        MailboxACL.ACLCommand command = MailboxACL.command().key(user1Key).mode(editMode).rights(setRights).build();
+
+        subject.doProcess(new SetACLRequest(TAG, new MailboxName(MAILBOX_NAME), command), responder, imapSession).block();
+
+        verify(responder, times(1)).respond(argumentCaptor.capture());
+        verifyNoMoreInteractions(responder);
+        assertThat(argumentCaptor.getValue())
+            .matches(StatusResponseTypeMatcher.NO_RESPONSE_MATCHER::matches);
+        assertThat(((StatusResponse) argumentCaptor.getValue()).getResponseCode())
+            .isEqualTo(StatusResponse.ResponseCode.limit());
+        verify(mailboxManager, never()).applyRightsCommandReactive(any(MailboxPath.class), any(MailboxACL.ACLCommand.class), any(MailboxSession.class));
+    }
+
+    @ParameterizedTest
+    @EnumSource(EditMode.class)
+    void shouldAcceptToChangeAnExistingEntryWhenTheACLIsAboveTheLimit(EditMode editMode) throws Exception {
+        when(mailboxManager.listRightsReactive(path, mailboxSession))
+            .thenReturn(Mono.just(aclOf(1500).union(user1Key, setRights)));
+
+        testOp(editMode);
+    }
+
+    private static MailboxACL aclOf(int size) {
+        return new MailboxACL(IntStream.range(0, size)
+            .boxed()
+            .collect(ImmutableMap.toImmutableMap(i -> EntryKey.createUserEntryKey("other" + i), i -> MailboxACL.FULL_RIGHTS)));
+    }
 }

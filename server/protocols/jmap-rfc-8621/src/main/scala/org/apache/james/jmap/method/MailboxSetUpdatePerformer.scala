@@ -19,6 +19,8 @@
 
 package org.apache.james.jmap.method
 
+import java.util
+
 import com.google.common.collect.ImmutableMap
 import eu.timepit.refined.auto._
 import jakarta.inject.Inject
@@ -31,6 +33,7 @@ import org.apache.james.jmap.method.MailboxSetUpdatePerformer.{MailboxUpdateFail
 import org.apache.james.jmap.routes.ProcessingContext
 import org.apache.james.mailbox.MailboxManager.{MailboxSearchFetchType, RenameOption}
 import org.apache.james.mailbox.MailboxSession.isPrimaryAccount
+import org.apache.james.mailbox.acl.ACLEntriesLimit
 import org.apache.james.mailbox.exception.{DifferentDomainException, InsufficientRightsException, MailboxExistsException, MailboxNameException, MailboxNotFoundException, OverQuotaException}
 import org.apache.james.mailbox.model.search.{MailboxQuery, PrefixedWildcard}
 import org.apache.james.mailbox.model.{MailboxACL, MailboxId, MailboxPath}
@@ -334,6 +337,7 @@ class MailboxSetUpdatePerformer @Inject()(serializer: MailboxSerializer,
 
     SMono.fromCallable(() => {
       val previousAcl: MailboxACL = mailboxManager.listRights(mailboxId, mailboxSession)
+      assertACLEntriesLimit(mailboxId, previousAcl, validatedPatch, mailboxSession)
       var applied: Seq[MailboxACL.ACLCommand] = Seq()
       try {
         validatedPatch.rightsReset.foreach(sharedWithResetUpdate => {
@@ -366,6 +370,29 @@ class MailboxSetUpdatePerformer @Inject()(serializer: MailboxSerializer,
         .`then`()
         .`then`(SMono.just(rightsRevert)))
       .subscribeOn(ReactorUtils.BLOCKING_CALL_WRAPPER)
+  }
+
+  private def assertACLEntriesLimit(mailboxId: MailboxId,
+                                    previousAcl: MailboxACL,
+                                    validatedPatch: ValidatedMailboxPatchObject,
+                                    mailboxSession: MailboxSession): Unit = {
+    val entryKeys: util.Set[MailboxACL.EntryKey] = new util.HashSet(previousAcl.getEntries.keySet)
+    validatedPatch.rightsReset.foreach(resetUpdate => {
+      entryKeys.clear()
+      resetUpdate.rights.rights.keys.foreach(entryKey => entryKeys.add(entryKey))
+    })
+    validatedPatch.rightsPartialUpdates.foreach(partialUpdate =>
+      if (partialUpdate.rights.asJava.isEmpty) {
+        entryKeys.remove(partialUpdate.entryKey)
+      } else {
+        entryKeys.add(partialUpdate.entryKey)
+      })
+
+    // The users that can not change the ACL get the error of the RightManager
+    if (ACLEntriesLimit.CONFIGURED.isExceeded(previousAcl.getEntries.size(), entryKeys.size())
+      && SMono(mailboxManager.myRights(mailboxId, mailboxSession)).block().contains(MailboxACL.Right.Administer)) {
+      throw InvalidUpdateException("sharedWith", s"A mailbox can not have more than ${ACLEntriesLimit.CONFIGURED.maxEntries} ACL entries")
+    }
   }
 
   private def createInboxIfNeeded(existingPath: MailboxPath, session: MailboxSession): SMono[Unit] = {

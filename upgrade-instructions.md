@@ -56,6 +56,7 @@ Change list:
  - [IMAP literals are limited to 100 MiB by default](#imap-literals-are-limited-to-100-mib-by-default)
  - [IMAP announces at most 64 user flags per mailbox](#imap-announces-at-most-64-user-flags-per-mailbox)
  - [IMAP FETCH requests at most 256 sections of body parts by default](#imap-fetch-requests-at-most-256-sections-of-body-parts-by-default)
+ - [Users can give at most 1000 entries to the ACL of a mailbox by default](#users-can-give-at-most-1000-entries-to-the-acl-of-a-mailbox-by-default)
  - [The james.protocols.mdc.hostname option is removed](#the-jamesprotocolsmdchostname-option-is-removed)
  - [Shipped SMTP and LMTP configurations limit the message size to 50M](#shipped-smtp-and-lmtp-configurations-limit-the-message-size-to-50m)
  - [JAMES-4230 Upgrade all nodes together when the deleted message vault is enabled](#james-4230-upgrade-all-nodes-together-when-the-deleted-message-vault-is-enabled)
@@ -314,6 +315,18 @@ other user flags can still be fetched, stored and searched: `PERMANENTFLAGS` sti
 Some clients may only offer the user flags that are announced.
 
 Set the `james.mailbox.max.applicable.user.flags` system property in `jvm.properties` to change this limit, `0` meaning unlimited.
+
+### Users can give at most 1000 entries to the ACL of a mailbox by default
+
+Date: 19/12/2026
+
+Concerned products: all products exposing IMAP or JMAP
+
+IMAP `SETACL` and JMAP `Mailbox/set` no longer add entries to the ACL of a mailbox beyond 1000 entries. The ACLs that already have more
+entries are kept: they can still be read, and their entries can be changed or removed. James itself and the administrators are not
+limited.
+
+Set the `james.mailbox.max.acl.entries` system property in `jvm.properties` to change this limit, `-1` meaning unlimited.
 
 ### IMAP FETCH requests at most 256 sections of body parts by default
 
