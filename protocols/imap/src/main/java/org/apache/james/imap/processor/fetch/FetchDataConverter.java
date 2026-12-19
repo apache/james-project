@@ -20,6 +20,7 @@
 package org.apache.james.imap.processor.fetch;
 
 import java.util.Collection;
+import java.util.EnumSet;
 
 import org.apache.james.imap.api.message.BodyFetchElement;
 import org.apache.james.imap.api.message.FetchData;
@@ -27,6 +28,9 @@ import org.apache.james.imap.api.message.FetchData.Item;
 import org.apache.james.imap.api.message.SectionType;
 import org.apache.james.mailbox.model.FetchGroup;
 import org.apache.james.mailbox.model.MimePath;
+import org.apache.james.mailbox.model.PartContentDescriptor;
+
+import com.google.common.collect.ImmutableList;
 
 class FetchDataConverter {
 
@@ -42,6 +46,7 @@ class FetchDataConverter {
 
         Collection<BodyFetchElement> bodyElements = fetch.getBodyElements();
         if (bodyElements != null) {
+            ImmutableList.Builder<PartContentDescriptor> parts = ImmutableList.builder();
             for (BodyFetchElement element : bodyElements) {
                 final SectionType sectionType = element.getSectionType();
                 final int[] path = element.getPath();
@@ -49,37 +54,42 @@ class FetchDataConverter {
                 switch (sectionType) {
                     case CONTENT:
                         if (isBase) {
-                            result = addContent(result, path, isBase, FetchGroup.Profile.FULL_CONTENT);
+                            result = result.with(FetchGroup.Profile.FULL_CONTENT);
                         } else {
-                            result = addContent(result, path, isBase, FetchGroup.Profile.MIME_CONTENT);
+                            parts.add(partContent(path, FetchGroup.Profile.MIME_CONTENT));
                         }
                         break;
                     case HEADER:
                     case HEADER_NOT_FIELDS:
                     case HEADER_FIELDS:
-                        result = addContent(result, path, isBase, FetchGroup.Profile.HEADERS);
+                        result = addContent(result, path, isBase, parts, FetchGroup.Profile.HEADERS);
                         break;
                     case MIME:
-                        result = addContent(result, path, isBase, FetchGroup.Profile.MIME_HEADERS);
+                        result = addContent(result, path, isBase, parts, FetchGroup.Profile.MIME_HEADERS);
                         break;
                     case TEXT:
-                        result = addContent(result, path, isBase, FetchGroup.Profile.BODY_CONTENT);
+                        result = addContent(result, path, isBase, parts, FetchGroup.Profile.BODY_CONTENT);
                         break;
                     default:
                         break;
                 }
 
             }
+            return result.addPartContents(parts.build());
         }
         return result;
     }
 
-    private static FetchGroup addContent(FetchGroup result, int[] path, boolean isBase, FetchGroup.Profile profile) {
+    private static FetchGroup addContent(FetchGroup result, int[] path, boolean isBase,
+                                         ImmutableList.Builder<PartContentDescriptor> parts, FetchGroup.Profile profile) {
         if (isBase) {
             return result.with(profile);
-        } else {
-            MimePath mimePath = new MimePath(path);
-            return result.addPartContent(mimePath, profile);
         }
+        parts.add(partContent(path, profile));
+        return result;
+    }
+
+    private static PartContentDescriptor partContent(int[] path, FetchGroup.Profile profile) {
+        return new PartContentDescriptor(EnumSet.of(profile), new MimePath(path));
     }
 }

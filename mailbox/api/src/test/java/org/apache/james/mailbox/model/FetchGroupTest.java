@@ -97,4 +97,16 @@ class FetchGroupTest {
             .isEqualTo(new FetchGroup(EnumSet.noneOf(Profile.class),
                 ImmutableSet.of(new PartContentDescriptor(EnumSet.of(Profile.HEADERS), new MimePath(path)))));
     }
+
+    @Test
+    void addPartContentShouldMergeTheProfilesOfAPart() {
+        MimePath path = new MimePath(new int[]{12});
+
+        assertThat(FetchGroup.MINIMAL
+            .addPartContent(path, Profile.MIME_CONTENT)
+            .addPartContent(path, Profile.MIME_HEADERS)
+            .getPartContentDescriptors())
+            .singleElement()
+            .satisfies(descriptor -> assertThat(descriptor.profiles()).containsOnly(Profile.MIME_CONTENT, Profile.MIME_HEADERS));
+    }
 }

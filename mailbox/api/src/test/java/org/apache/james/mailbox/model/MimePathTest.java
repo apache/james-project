@@ -21,6 +21,8 @@ package org.apache.james.mailbox.model;
 
 import static org.assertj.core.api.Java6Assertions.assertThat;
 
+import java.util.stream.Stream;
+
 import org.junit.jupiter.api.Test;
 
 import nl.jqno.equalsverifier.EqualsVerifier;
@@ -51,5 +53,24 @@ class MimePathTest {
         int[] many = {1, 2, 3};
         assertThat(new MimePath(many).toString())
             .isEqualTo("MIMEPath:1.2.3");
+    }
+
+    @Test
+    void compareToShouldOrderByPositions() {
+        MimePath path1 = new MimePath(new int[]{1});
+        MimePath path1dot2 = new MimePath(new int[]{1, 2});
+        MimePath path2 = new MimePath(new int[]{2});
+
+        assertThat(Stream.of(path2, path1dot2, path1).sorted().toList()).containsExactly(path1, path1dot2, path2);
+    }
+
+    @Test
+    void compareToShouldBeConsistentWithEqualsWhenSameHashCode() {
+        MimePath path = new MimePath(new int[]{1, 32});
+        MimePath sameHashCode = new MimePath(new int[]{2, 1});
+
+        assertThat(path).hasSameHashCodeAs(sameHashCode);
+        assertThat(path.compareTo(sameHashCode)).isNotZero();
+        assertThat(path.compareTo(new MimePath(new int[]{1, 32}))).isZero();
     }
 }
