@@ -23,6 +23,7 @@ import static jakarta.mail.Flags.Flag.ANSWERED;
 import static jakarta.mail.Flags.Flag.FLAGGED;
 import static jakarta.mail.Flags.Flag.RECENT;
 import static jakarta.mail.Flags.Flag.SEEN;
+import static org.apache.james.mailbox.ApplicableFlagBuilder.MAX_APPLICABLE_USER_FLAGS;
 import static org.apache.james.mailbox.events.MailboxEvents.Added.IS_APPENDED;
 import static org.apache.james.mailbox.events.MailboxEvents.Added.IS_DELIVERY;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,6 +41,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import jakarta.mail.Flags;
 
@@ -327,6 +330,37 @@ class SelectedMailboxImplTest {
                 assertThat(ap.updated()).isTrue();
                 assertThat(ap.flags()).isEqualTo(flagsBuilder().add(SEEN).add(ANSWERED).add("Foo").build());
             });
+        }
+
+        @Test
+        void updateApplicableFlagsShouldAddUserFlagsUpToTheLimit() {
+            ApplicableFlags applicableFlags = ApplicableFlags.from(flagsBuilder().add("zzz").build());
+
+            ApplicableFlags actual = applicableFlags.updateWithNewFlags(
+                Stream.of(userFlags("b", 10), userFlags("a", MAX_APPLICABLE_USER_FLAGS - 2)));
+
+            assertThat(actual.updated()).isTrue();
+            assertThat(actual.flags()).isEqualTo(flagsBuilder()
+                .add(userFlags("a", MAX_APPLICABLE_USER_FLAGS - 2))
+                .add("zzz", "b00000")
+                .build());
+        }
+
+        @Test
+        void updateApplicableFlagsShouldNotUpdateWhenTheLimitIsReached() {
+            Flags atLimit = userFlags("b", MAX_APPLICABLE_USER_FLAGS);
+            ApplicableFlags applicableFlags = ApplicableFlags.from(atLimit);
+
+            ApplicableFlags actual = applicableFlags.updateWithNewFlags(flagsBuilder().add("a").add(SEEN).build());
+
+            assertThat(actual.updated()).isFalse();
+            assertThat(actual.flags()).isEqualTo(flagsBuilder().add(atLimit).add(SEEN).build());
+        }
+
+        private Flags userFlags(String prefix, int count) {
+            return flagsBuilder()
+                .add(IntStream.range(0, count).mapToObj(i -> prefix + String.format("%05d", i)).toArray(String[]::new))
+                .build();
         }
     }
 

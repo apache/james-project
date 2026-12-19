@@ -20,6 +20,8 @@ package org.apache.james.mailbox;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.stream.IntStream;
+
 import jakarta.mail.Flags;
 
 import org.assertj.core.api.SoftAssertions;
@@ -125,5 +127,48 @@ class ApplicableFlagBuilderTest {
             softly.assertThat(result.contains("cartman")).isTrue();
             softly.assertThat(result.contains("chef")).isTrue();
         });
+    }
+
+    @Test
+    void shouldKeepTheFirstUserFlagsInAlphabeticalOrderWhenAboveTheLimit() {
+        ImmutableList<String> userFlags = userFlags(ApplicableFlagBuilder.MAX_APPLICABLE_USER_FLAGS + 10);
+
+        Flags result = ApplicableFlagBuilder.builder()
+            .add(userFlags.reverse().toArray(String[]::new))
+            .build();
+
+        assertThat(result.contains(ApplicableFlagBuilder.DEFAULT_APPLICABLE_FLAGS)).isTrue();
+        assertThat(result.getUserFlags())
+            .containsExactlyInAnyOrderElementsOf(userFlags.subList(0, ApplicableFlagBuilder.MAX_APPLICABLE_USER_FLAGS));
+    }
+
+    @Test
+    void shouldKeepAllUserFlagsWhenTheLimitIsReached() {
+        ImmutableList<String> userFlags = userFlags(ApplicableFlagBuilder.MAX_APPLICABLE_USER_FLAGS);
+
+        assertThat(ApplicableFlagBuilder.limitUserFlags(userFlags).getUserFlags())
+            .containsExactlyInAnyOrderElementsOf(userFlags);
+    }
+
+    @Test
+    void shouldNotCountTheUserFlagsThatAreNotKeywords() {
+        Flags result = ApplicableFlagBuilder.builder()
+            .add(userFlags(ApplicableFlagBuilder.MAX_APPLICABLE_USER_FLAGS).stream().map(" "::concat).toArray(String[]::new))
+            .add("(", "a b", "work")
+            .build();
+
+        assertThat(result.getUserFlags()).containsExactly("work");
+    }
+
+    @Test
+    void shouldCountOnceTheUserFlagsThatOnlyDifferByTheirCase() {
+        assertThat(ApplicableFlagBuilder.from("yolo", "YOLO").build().getUserFlags())
+            .hasSize(1);
+    }
+
+    private static ImmutableList<String> userFlags(int count) {
+        return IntStream.range(0, count)
+            .mapToObj(i -> String.format("flag%05d", i))
+            .collect(ImmutableList.toImmutableList());
     }
 }

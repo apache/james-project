@@ -25,6 +25,7 @@ import java.util.Set;
 
 import jakarta.mail.Flags;
 
+import org.apache.james.mailbox.ApplicableFlagBuilder;
 import org.apache.james.mailbox.cassandra.table.Flag;
 
 import com.datastax.oss.driver.api.core.CqlIdentifier;
@@ -54,9 +55,6 @@ public class FlagsExtractor {
     }
 
     public static Flags getApplicableFlags(Row row) {
-        Flags flags = new Flags();
-        row.get(Flag.USER_FLAGS, SET_OF_STRINGS_CODEC)
-            .forEach(flags::add);
-        return flags;
+        return ApplicableFlagBuilder.limitUserFlags(row.get(Flag.USER_FLAGS, SET_OF_STRINGS_CODEC));
     }
 }

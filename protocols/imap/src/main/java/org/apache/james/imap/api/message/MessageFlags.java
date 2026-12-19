@@ -25,6 +25,8 @@ import java.util.Collection;
 
 import jakarta.mail.Flags;
 
+import org.apache.james.mailbox.ApplicableFlagBuilder;
+
 /**
  * The set of flags associated with a message.
  * jakarta.mail.Flags instead of having our own.
@@ -74,15 +76,11 @@ public class MessageFlags {
     
 
     /**
-     * RFC 9051: a keyword is an atom. A stored user flag that is not one, set by an older version or a mailet,
-     * would break the responses it is written into.
+     * @see ApplicableFlagBuilder#isKeyword(String)
      */
     public static boolean isKeyword(String userFlag) {
-        return !userFlag.isEmpty() && userFlag.chars()
-            .allMatch(c -> c > 0x20 && c < 0x7F && NON_ATOM_CHARS.indexOf(c) < 0);
+        return ApplicableFlagBuilder.isKeyword(userFlag);
     }
-
-    private static final String NON_ATOM_CHARS = "(){%*\"\\]";
 
     /**
      * Returns IMAP formatted String naming flags.
