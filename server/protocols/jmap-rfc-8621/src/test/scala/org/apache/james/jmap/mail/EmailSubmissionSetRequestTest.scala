@@ -53,6 +53,17 @@ class EmailSubmissionSetRequestTest extends AnyWordSpec with Matchers {
         .distinct should equal(Seq(Left("#unknown cannot be referenced in current method call")))
     }
 
+    "reject more onSuccessDestroyEmail references than the limit" in {
+      request(1, destroyReferences = Seq.fill(maxObjectsInSet)("#k0")).validate(LOCALHOST_CONFIGURATION).isRight should equal(true)
+      request(1, destroyReferences = Seq.fill(maxObjectsInSet + 1)("#k0")).validate(LOCALHOST_CONFIGURATION)
+        .left.map(_.getClass) should equal(Left(classOf[RequestTooLargeException]))
+    }
+
+    "reject more onSuccessUpdateEmail references than the limit, before looking for the creations" in {
+      request(maxObjectsInSet, updateReferences = (0 to maxObjectsInSet).map(i => s"#k$i")).validate(LOCALHOST_CONFIGURATION)
+        .left.map(_.getClass) should equal(Left(classOf[RequestTooLargeException]))
+    }
+
     "check the number of creations before the references" in {
       request(maxObjectsInSet + 1, Seq("#unknown")).validate(LOCALHOST_CONFIGURATION).left.map(_.getClass) should equal(
         Left(classOf[RequestTooLargeException]))

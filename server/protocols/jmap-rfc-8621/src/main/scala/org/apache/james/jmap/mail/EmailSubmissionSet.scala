@@ -87,6 +87,8 @@ case class EmailSubmissionSetRequest(accountId: AccountId,
 
     for {
       _ <- validateIdCount(configuration)
+      _ <- validateReferenceCount("onSuccessUpdateEmail", onSuccessUpdateEmail.map(_.size), configuration)
+      _ <- validateReferenceCount("onSuccessDestroyEmail", onSuccessDestroyEmail.map(_.size), configuration)
       _ <- validateOnSuccessUpdateEmail(supportedCreationIds)
       _ <- validateOnSuccessDestroyEmail(supportedCreationIds)
     } yield {
@@ -103,6 +105,15 @@ case class EmailSubmissionSetRequest(accountId: AccountId,
       scala.Right(this)
     }
   }
+
+  // Counted apart from the creations: each creation can be referenced by both properties
+  private def validateReferenceCount(property: String, count: Option[Int], configuration: JmapRfc8621Configuration): Either[Exception, EmailSubmissionSetRequest] =
+    if (count.exists(_ > configuration.maxObjectsInSet.value.value)) {
+      Left(RequestTooLargeException(s"Too many items in $property of a set request ${this.getClass}. " +
+        s"Got ${count.get} items instead of maximum ${configuration.maxObjectsInSet.value}."))
+    } else {
+      scala.Right(this)
+    }
 
   private def validateOnSuccessDestroyEmail(supportedCreationIds: Set[EmailSubmissionCreationId]) : Either[IllegalArgumentException, EmailSubmissionSetRequest] =
     onSuccessDestroyEmail.getOrElse(List())
