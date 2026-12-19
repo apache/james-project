@@ -23,6 +23,7 @@ import eu.timepit.refined.api.Refined
 import eu.timepit.refined.collection.NonEmpty
 import eu.timepit.refined.refineV
 import eu.timepit.refined.types.string.NonEmptyString
+import org.apache.james.jmap.mail.SpecificHeaderRequest
 import play.api.libs.json.JsObject
 
 object Properties {
@@ -38,6 +39,9 @@ object Properties {
 }
 
 case class Properties(value: Set[NonEmptyString]) {
+  // Read once, whatever the number of emails and body parts these headers are extracted from
+  lazy val specificHeaders: Seq[SpecificHeaderRequest] = value.toSeq.flatMap(property => SpecificHeaderRequest.from(property).toOption)
+
   def union(other: Properties): Properties = Properties(value.union(other.value))
 
   def removedAll(other: Properties): Properties = Properties(value.removedAll(other.value))
