@@ -21,6 +21,8 @@ package org.apache.james.jmap.json
 
 import java.util.UUID
 
+import org.apache.james.jmap.api.change.TypeStateFactory
+import org.apache.james.jmap.api.model.TypeName
 import org.apache.james.jmap.core.CapabilityIdentifier.{CapabilityIdentifier, JMAP_CORE}
 import org.apache.james.jmap.core.JmapRfc8621Configuration.LOCALHOST_CONFIGURATION
 import org.apache.james.jmap.json.SharedHashCodes.MAX_KEYS_PER_HASH_CODE
@@ -31,7 +33,9 @@ import org.apache.james.mailbox.model.{TestId, TestMessageId}
 import org.mockito.Mockito.mock
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
-import play.api.libs.json.{JsArray, JsObject, JsResult, JsString, JsTrue, JsValue, Json}
+import play.api.libs.json.{JsArray, JsNull, JsObject, JsResult, JsString, JsTrue, JsValue, Json}
+
+import scala.jdk.CollectionConverters._
 
 object SharedHashCodesTest {
   private val TOO_MANY: Int = MAX_KEYS_PER_HASH_CODE + 1
@@ -60,6 +64,8 @@ class SharedHashCodesTest extends AnyWordSpec with Matchers {
   private val emailSetSerializer: EmailSetSerializer = new EmailSetSerializer(new TestMessageId.Factory, new TestId.Factory)
   private val emailQuerySerializer: EmailQuerySerializer = new EmailQuerySerializer(new TestId.Factory)
   private val mailboxSerializer: MailboxSerializer = new MailboxSerializer(new TestId.Factory)
+
+  private val pushSubscriptionSerializer: PushSubscriptionSerializer = new PushSubscriptionSerializer(new TypeStateFactory(Set.empty[TypeName].asJava))
 
   "Method call arguments" should {
     "be rejected when many keys share a hash code, without failing the other calls" in {
@@ -137,6 +143,23 @@ class SharedHashCodesTest extends AnyWordSpec with Matchers {
 
       EmailGetSerializer.deserializeEmailGetRequest(Json.obj("accountId" -> "aHR0", "properties" -> properties)).isError should be(true)
       EmailGetSerializer.deserializeEmailGetRequest(Json.obj("accountId" -> "aHR0", "bodyProperties" -> properties)).isError should be(true)
+    }
+  }
+
+  "Deserialization of the other get requests" should {
+    "reject many properties sharing a hash code" in {
+      val request = Json.obj("accountId" -> "aHR0", "ids" -> JsNull, "properties" -> values(sharingHashCode(TOO_MANY)))
+
+      Seq[JsValue => JsResult[_]](
+          mailboxSerializer.deserializeMailboxGetRequest(_),
+          IdentitySerializer.deserialize(_),
+          VacationSerializer.deserializeVacationResponseGetRequest(_),
+          QuotaSerializer.deserializeQuotaGetRequest(_),
+          DelegationSerializer.deserializeDelegateGetRequest(_),
+          DelegationSerializer.deserializeDelegatedAccountGetRequest(_),
+          pushSubscriptionSerializer.deserializePushSubscriptionGetRequest(_))
+        .map(deserialize => (deserialize(request).isError, deserialize(request + ("properties" -> values(Seq("id")))).isSuccess))
+        .distinct should equal(Seq((true, true)))
     }
   }
 

@@ -194,6 +194,8 @@ depth: for instance the number of people in the `sharedWith` property of a mailb
 `requestTooLarge`, as it is when more than 32 of the keys of an object share the same hash code.
 The objects and arrays of the arguments can not be nested over more than 64 levels either: the method call is then rejected
 with `invalidArguments`.
+The value used is also the max number of `properties` and of `bodyProperties` of `Email/get` and `Email/parse`, which are rejected with
+`invalidArguments` when they ask for more.
 
 | request.max.tokens
 | Optional, default value is 250000, or 500 times the highest of `get.max.size` and `set.max.size` when it is more. The max number of JSON tokens of a request: field names, strings, numbers, booleans,

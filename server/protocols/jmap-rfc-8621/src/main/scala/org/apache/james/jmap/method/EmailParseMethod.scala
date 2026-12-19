@@ -58,7 +58,8 @@ class EmailParseMethod @Inject()(val blobResolvers: BlobResolvers,
       .map(InvocationWithContext(_, invocation.processingContext))
 
   override def getRequest(mailboxSession: MailboxSession, invocation: Invocation): Either[Exception, EmailParseRequest] =
-    EmailGetSerializer.deserializeEmailParseRequest(invocation.arguments.value).asEitherRequest
+    Email.validatePropertyCounts(invocation.arguments.value, configuration.maxKeysInObject)
+      .flatMap(_ => EmailGetSerializer.deserializeEmailParseRequest(invocation.arguments.value).asEitherRequest)
       .flatMap(request => request.validate(configuration).map(_ => request))
 
   def computeResponseInvocation(request: EmailParseRequest,

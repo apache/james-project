@@ -73,6 +73,10 @@ class JmapRfc8621ConfigurationTest {
   }
 
   @Test
+  def maxKeysInObjectShouldNotBeLowerThanTheNumberOfObjectsOfACall(): Unit =
+    assertThat(configurationWith("request.object.max.keys" -> "20").maxKeysInObject).isEqualTo(500)
+
+  @Test
   def requestLimitsShouldBeReadWhenConfigured(): Unit = {
     val configuration = configurationWith("request.object.max.keys" -> "2048", "request.max.tokens" -> "1000000")
 

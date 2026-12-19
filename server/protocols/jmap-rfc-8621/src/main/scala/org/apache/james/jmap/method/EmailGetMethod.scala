@@ -93,7 +93,8 @@ class EmailGetMethod @Inject() (readerFactory: EmailViewReaderFactory,
   }
 
   override def getRequest(mailboxSession: MailboxSession, invocation: Invocation): Either[IllegalArgumentException, EmailGetRequest] =
-    EmailGetSerializer.deserializeEmailGetRequest(invocation.arguments.value).asEitherRequest
+    Email.validatePropertyCounts(invocation.arguments.value, configuration.maxKeysInObject)
+      .flatMap(_ => EmailGetSerializer.deserializeEmailGetRequest(invocation.arguments.value).asEitherRequest)
 
   private def computeResponseInvocation(capabilities: Set[CapabilityIdentifier], request: EmailGetRequest, invocation: Invocation, mailboxSession: MailboxSession): SMono[Invocation] = {
     val either: Either[Exception, SMono[Invocation]] = for {
