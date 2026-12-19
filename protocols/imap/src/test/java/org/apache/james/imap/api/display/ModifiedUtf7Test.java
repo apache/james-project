@@ -25,6 +25,7 @@ import java.nio.charset.MalformedInputException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class ModifiedUtf7Test {
@@ -77,6 +78,38 @@ class ModifiedUtf7Test {
     @ParameterizedTest
     @ValueSource(strings = {"&AGE-", "z&AGE-", "&AGE--", "&AC8-", "&ACM-private", "&ACY-", "&AOE-&AOE-"})
     void decodeShouldRejectNonCanonicalEncoding(String input) {
+        assertThatThrownBy(() -> ModifiedUtf7.decodeModifiedUTF7(input))
+            .isInstanceOf(MalformedUtf7Exception.class);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "é&,&AOk-&-",
+        "é&&,&AOk-&-&-",
+        "é&é,&AOk-&-&AOk-",
+        "é & à,&AOk- &- &AOA-",
+        "R&é,R&-&AOk-",
+        "😀&,&2D3eAA-&-",
+        "a&b,a&-b"})
+    void encodeShouldLeaveAmpersandsOutOfShiftSequences(String value, String encoded) {
+        assertThat(ModifiedUtf7.encodeModifiedUTF7(value)).isEqualTo(encoded);
+        assertThat(ModifiedUtf7.decodeModifiedUTF7(encoded)).isEqualTo(value);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "&AOkAJg-,é&",
+        "&AOkAJgAm-,é&&",
+        "&AOkAJgDp-,é&é",
+        "R&-D &AOkAJg-a.&AOk-&-,R&D é&a.é&",
+        "&2D3eAAAm-,😀&"})
+    void decodeShouldAcceptAmpersandsFormerlyEncodedWithinShiftSequences(String encoded, String value) {
+        assertThat(ModifiedUtf7.decodeModifiedUTF7(encoded)).isEqualTo(value);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"&ACYA6Q-", "&AOkAYQAm-", "&AOkAYQ-", "&AOkAJg-&AOk-", "&AOkAJg-&-", "&AOkAJg", "&AOkAJh-"})
+    void decodeShouldRejectOtherEncodingsOfAmpersands(String input) {
         assertThatThrownBy(() -> ModifiedUtf7.decodeModifiedUTF7(input))
             .isInstanceOf(MalformedUtf7Exception.class);
     }

@@ -27,6 +27,7 @@ import static org.apache.james.jmap.JMAPTestingConstants.LOCALHOST_IP;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.apache.james.mailbox.model.MailboxConstants;
+import org.apache.james.modules.MailboxProbeImpl;
 import org.apache.james.modules.TestJMAPServerModule;
 import org.apache.james.modules.protocols.ImapGuiceProbe;
 import org.apache.james.utils.DataProbeImpl;
@@ -87,4 +88,18 @@ class IMAPIntegrationTest {
             .contains("OK LIST completed.");
     }
 
+    @Test
+    void mailboxNamesShouldBeStoredDecoded(GuiceJamesServer guiceJamesServer) throws Exception {
+        TestIMAPClient testIMAPClient = new TestIMAPClient();
+        testIMAPClient.connect(LOCALHOST_IP, guiceJamesServer.getProbe(ImapGuiceProbe.class).getImapPort())
+            .login(BOB.asString(), BOB_PASSWORD)
+            .create("&AOk-&-");
+
+        assertThat(guiceJamesServer.getProbe(MailboxProbeImpl.class).listUserMailboxes(BOB.asString()))
+            .contains("é&");
+        assertThat(testIMAPClient.sendCommand("LIST \"\" *"))
+            .contains("\"&AOk-&-\"");
+        assertThat(testIMAPClient.sendCommand("SELECT &AOkAJg-"))
+            .contains("SELECT completed.");
+    }
 }
