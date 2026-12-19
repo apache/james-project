@@ -119,4 +119,18 @@ class RegexRewriterTest {
         assertThat(new UserRewritter.RegexRewriter(RegexEngine.UNSAFE).regexMap(mailAddress, "prefix_(.*)_(.*)@test:admin@${1}.${1}"))
             .contains("admin@abc.abc");
     }
+
+    @Test
+    void regexMapShouldAcceptGroupNotParticipatingInTheMatch() throws Exception {
+        assertThat(new UserRewritter.RegexRewriter(RegexEngine.SAFE)
+                .regexMap(new MailAddress("alice@a.tld"), "(.*?)(\\+.*)?@a\\.tld:bob@a.tld"))
+            .contains("bob@a.tld");
+    }
+
+    @Test
+    void unsafeRegexMapShouldReplaceGroupNotParticipatingInTheMatchByEmptyString() throws Exception {
+        assertThat(new UserRewritter.RegexRewriter(RegexEngine.UNSAFE)
+                .regexMap(new MailAddress("alice@a.tld"), "(.*?)(\\+.*)?@a\\.tld:${1}${2}@b.tld"))
+            .contains("alice@b.tld");
+    }
 }
