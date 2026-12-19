@@ -25,6 +25,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
+import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableList;
 
 class UnsafeRegexEngine implements RegexEngine {
@@ -43,7 +44,7 @@ class UnsafeRegexEngine implements RegexEngine {
         Matcher matcher = Pattern.compile(regex).matcher(input);
         if (matcher.matches()) {
             return Optional.of(IntStream.rangeClosed(1, matcher.groupCount())
-                .mapToObj(matcher::group)
+                .mapToObj(i -> Strings.nullToEmpty(matcher.group(i)))
                 .collect(ImmutableList.toImmutableList()));
         }
         return Optional.empty();
