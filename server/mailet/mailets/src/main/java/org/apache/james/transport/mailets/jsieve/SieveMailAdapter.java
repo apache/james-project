@@ -28,7 +28,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Stream;
 
 import jakarta.mail.Header;
 import jakarta.mail.MessagingException;
@@ -36,11 +35,7 @@ import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 
 import org.apache.james.core.MailAddress;
-import org.apache.james.mime4j.dom.address.AddressList;
-import org.apache.james.mime4j.dom.address.Mailbox;
-import org.apache.james.mime4j.dom.field.ParseException;
-import org.apache.james.mime4j.field.address.DefaultAddressParser;
-import org.apache.james.mime4j.util.MimeUtil;
+import org.apache.james.mime4j.field.address.LenientAddressParser;
 import org.apache.james.mime4j.utils.search.MessageMatcher;
 import org.apache.jsieve.SieveContext;
 import org.apache.jsieve.exception.SieveException;
@@ -66,11 +61,6 @@ import com.google.common.collect.Lists;
  */
 public class SieveMailAdapter implements MailAdapter, EnvelopeAccessors, ActionContext {
     private static final Logger LOGGER = LoggerFactory.getLogger(SieveMailAdapter.class);
-    /**
-     * The time mime4j takes to parse a single token (comment, quoted string...) is quadratic with its length: do not
-     * parse headers above this size.
-     */
-    private static final int MAX_ADDRESS_HEADER_LENGTH = 128 * 1024;
 
     /**
      * The Mail being adapted.
@@ -348,24 +338,11 @@ public class SieveMailAdapter implements MailAdapter, EnvelopeAccessors, ActionC
     public Address[] parseAddresses(String arg) throws SieveMailException {
         return getHeader(arg)
             .stream()
-            .flatMap(this::parseMailboxes)
+            .flatMap(headerValue -> LenientAddressParser.DEFAULT.parseAddressList(headerValue).flatten().stream())
+            // The lenient parser returns words that are not an address as mailboxes without domain
+            .filter(mailbox -> mailbox.getDomain() != null)
             .map(mailbox -> new AddressImpl(mailbox.getLocalPart(), mailbox.getDomain()))
             .toArray(Address[]::new);
-    }
-
-    private Stream<Mailbox> parseMailboxes(String headerValue) {
-        if (headerValue.length() > MAX_ADDRESS_HEADER_LENGTH) {
-            LOGGER.warn("Ignoring an address header of {} characters, the maximum is {}", headerValue.length(), MAX_ADDRESS_HEADER_LENGTH);
-            return Stream.empty();
-        }
-        try {
-            return new AddressList(DefaultAddressParser.DEFAULT.parseAddressList(MimeUtil.unfold(headerValue)), true)
-                .flatten()
-                .stream();
-        } catch (ParseException e) {
-            LOGGER.debug("Ignoring a header that is not a valid address list", e);
-            return Stream.empty();
-        }
     }
 
     @Override
