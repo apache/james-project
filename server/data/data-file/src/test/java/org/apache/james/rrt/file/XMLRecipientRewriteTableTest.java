@@ -309,4 +309,16 @@ class XMLRecipientRewriteTableTest implements RecipientRewriteTableContract {
     @Disabled("XMLRecipientRewriteTable is read only")
     public void getMappingsForTypeShouldReturnSortedStream() {
     }
+
+    @Test
+    @Disabled("XMLRecipientRewriteTable is read only")
+    public void getResolvedMappingsShouldGiveOnceAnAddressThatManyMappingsLeadTo() {
+
+    }
+
+    @Test
+    @Disabled("XMLRecipientRewriteTable is read only")
+    public void getResolvedMappingsShouldThrowWhenTheLongestWayToAnAddressExceedsTheLimit() {
+
+    }
 }
