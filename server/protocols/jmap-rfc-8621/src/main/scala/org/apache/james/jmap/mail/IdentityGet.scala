@@ -50,7 +50,7 @@ case class IdentityIds(ids: List[UnparsedIdentityId]) {
   def nonEmpty: Boolean = ids.nonEmpty
   def validIds: List[IdentityId] = ids.flatMap(_.validate.toOption)
   def distinct(other: List[IdentityId]): IdentityIds = {
-    val found = other.map(id => UnparsedIdentityId(Id.validate(id.id.toString).toOption.get))
+    val found = other.map(id => UnparsedIdentityId(Id.validate(id.id.toString).toOption.get)).toSet
     IdentityIds(ids.filter(id => !found.contains(id)))
   }
 }
@@ -59,7 +59,8 @@ case class IdentityGetRequest(accountId: AccountId,
                               ids: Option[IdentityIds],
                               properties: Option[Properties]) extends WithAccountId with GetRequest {
   def computeResponse(identities: List[Identity]): IdentityGetResponse = {
-    val list: List[Identity] = identities.filter(identity => isRequested(identity.id))
+    val requestedIds: Option[Set[IdentityId]] = ids.map(_.validIds.toSet)
+    val list: List[Identity] = identities.filter(identity => requestedIds.forall(_.contains(identity.id)))
     val notFound: Option[IdentityIds] = ids
       .map(ids => ids.distinct(list.map(_.id)))
       .filter(_.nonEmpty)
@@ -70,8 +71,6 @@ case class IdentityGetRequest(accountId: AccountId,
       list = list,
       notFound = notFound)
   }
-
-  private def isRequested(id: IdentityId): Boolean = ids.forall(_.validIds.contains(id))
 
   override def idCount: Option[Int] = ids.map(_.ids).map(_.size)
 }
