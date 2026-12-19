@@ -26,7 +26,7 @@ import org.apache.james.core.Username;
 import com.google.common.base.Preconditions;
 import com.google.common.base.Strings;
 
-public class AccountId {
+public class AccountId implements Comparable<AccountId> {
 
     public static AccountId fromString(String identifier) {
         Preconditions.checkArgument(!Strings.isNullOrEmpty(identifier), "AccountId identifier should not be null or empty");
@@ -60,5 +60,10 @@ public class AccountId {
     @Override
     public int hashCode() {
         return Objects.hash(identifier);
+    }
+
+    @Override
+    public int compareTo(AccountId other) {
+        return identifier.compareTo(other.identifier);
     }
 }

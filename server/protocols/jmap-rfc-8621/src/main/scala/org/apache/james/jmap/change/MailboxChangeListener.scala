@@ -22,6 +22,7 @@ package org.apache.james.jmap.change
 import java.time.{Clock, ZonedDateTime}
 import java.util
 
+import com.google.common.collect.ImmutableSet
 import jakarta.inject.{Inject, Named}
 import org.apache.james.core.Username
 import org.apache.james.events.Event.EventId
@@ -49,30 +50,33 @@ import scala.jdk.CollectionConverters._
 case class MailboxChangeListenerGroup() extends Group {}
 
 private[change] object Sharees {
-  val EMPTY: Sharees = Sharees(List.empty, List.empty, Set.empty)
+  val EMPTY: Sharees = Sharees(List.empty, List.empty, ImmutableSet.of())
 
   private val ACL_RESOLVER: MailboxACLResolver = new UnionMailboxACLResolver()
 
   def from(mailboxACL: MailboxACL, owner: Username): Sharees = {
-    val users: List[Username] = mailboxACL.getEntries.keySet.asScala
+    // Java collections: Scala ones do not rely on the order of the keys sharing a hash code
+    val users: List[Username] = mailboxACL.getEntries.keySet.stream()
       .filter(!_.isNegative)
       .filter(_.getNameType == MailboxACL.NameType.user)
-      .map(key => Username.of(key.getName))
+      .map[Username](key => Username.of(key.getName))
+      .distinct()
+      .toList
+      .asScala
       .toList
     // Rights are resolved like on the read path: every applicable negative entry
     // (the user's own, "anyone", global ones...) is subtracted.
-    val rights: Map[Username, MailboxACL.Rfc4314Rights] = users
-      .map(user => user -> ACL_RESOLVER.resolveRights(user, mailboxACL, owner))
-      .toMap
+    val rightsResolver: MailboxACLResolver.UserRightsResolver = ACL_RESOLVER.userRightsResolver(mailboxACL, owner)
+    val usersWithRights: List[(AccountId, MailboxACL.Rfc4314Rights)] = users
+      .map(user => AccountId.fromUsername(user) -> rightsResolver.resolveRights(user))
 
-    def holding(right: MailboxACL.Right): List[AccountId] = users
-      .filter(user => rights(user).contains(right))
-      .map(AccountId.fromUsername)
+    def holding(right: MailboxACL.Right): List[AccountId] = usersWithRights
+      .collect { case (accountId, rights) if rights.contains(right) => accountId }
 
     Sharees(
-      aclSharees = users.map(AccountId.fromUsername),
+      aclSharees = usersWithRights.map(_._1),
       mailboxSharees = holding(MailboxACL.Right.Lookup),
-      emailSharees = holding(MailboxACL.Right.Read).toSet)
+      emailSharees = ImmutableSet.copyOf(holding(MailboxACL.Right.Read).asJava))
   }
 }
 
@@ -82,7 +86,7 @@ private[change] object Sharees {
  * @param mailboxSharees users allowed to see the mailbox (Lookup right): they receive mailbox changes
  * @param emailSharees users allowed to read the messages of the mailbox (Read right): they also receive email changes
  */
-private[change] case class Sharees(aclSharees: List[AccountId], mailboxSharees: List[AccountId], emailSharees: Set[AccountId])
+private[change] case class Sharees(aclSharees: List[AccountId], mailboxSharees: List[AccountId], emailSharees: util.Set[AccountId])
 
 object MailboxChangeListener {
   val LOGGER: Logger = LoggerFactory.getLogger(classOf[MailboxChangeListener])
@@ -143,16 +147,18 @@ case class MailboxChangeListener @Inject() (@Named(InjectionKeys.JMAP) eventBus:
         SFlux.fromIterable(mailboxChangeFactory.fromMailboxDeletion(mailboxDeletion, now).asScala)
       case added: Added =>
         getSharees(mailboxId, username)
-          .flatMapIterable(sharees => emailChangeFactory.fromAdded(added, now, sharees.mailboxSharees.asJava, sharees.emailSharees.asJava).asScala)
+          .flatMapIterable(sharees => emailChangeFactory.fromAdded(added, now, sharees.mailboxSharees.asJava, sharees.emailSharees).asScala)
       case flagsUpdated: FlagsUpdated =>
         getSharees(mailboxId, username)
-          .flatMapIterable(sharees => emailChangeFactory.fromFlagsUpdated(flagsUpdated, now, sharees.mailboxSharees.asJava, sharees.emailSharees.asJava).asScala)
+          .flatMapIterable(sharees => emailChangeFactory.fromFlagsUpdated(flagsUpdated, now, sharees.mailboxSharees.asJava, sharees.emailSharees).asScala)
       case expunged: Expunged =>
         getSharees(mailboxId, username)
           .flatMapMany(sharees =>
             SFlux(emailChangeFactory.fromExpunged(expunged, now,
               sharees.mailboxSharees.map(_.getIdentifier).map(Username.of).asJava,
-              sharees.emailSharees.map(_.getIdentifier).map(Username.of).asJava)))
+              sharees.emailSharees.stream()
+                .map[Username](accountId => Username.of(accountId.getIdentifier))
+                .collect(ImmutableSet.toImmutableSet[Username]))))
       case subscribed: MailboxEvents.MailboxSubscribedEvent =>
         SFlux.just(mailboxChangeFactory.fromMailboxSubscribed(subscribed, now))
       case unSubscribed: MailboxEvents.MailboxUnsubscribedEvent =>
