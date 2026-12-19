@@ -250,6 +250,19 @@ Ex in `jvm.properties`:
 james.mailbox.max.user.flags.total.size=4096
 ----
 
+== Maximum number of user flags announced for a mailbox
+
+IMAP announces the user flags used in the selected mailbox in its `FLAGS` and `PERMANENTFLAGS` responses. Only this number of
+them is announced, the first ones in alphabetical order. The other ones can still be read, stored and searched, and messages are left unchanged.
+With Cassandra, the user flags that are no longer set on any message of the mailbox count too.
+Defaults to 64. 0 disables this limit. Without limit, or with a limit of several thousands, mailboxes using that many user flags
+may take long to open, or fail to open.
+
+Ex in `jvm.properties`:
+----
+james.mailbox.max.applicable.user.flags=64
+----
+
 == JMAP MDC: configure value for original IP header
 
 Configure the header to get the original JMAP client's IP address. This is useful when James is behind a reverse proxy.

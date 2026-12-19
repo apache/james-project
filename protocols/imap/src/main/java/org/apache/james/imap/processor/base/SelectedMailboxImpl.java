@@ -33,10 +33,13 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.StampedLock;
+import java.util.stream.Stream;
 
 import jakarta.mail.Flags;
 import jakarta.mail.Flags.Flag;
@@ -47,7 +50,7 @@ import org.apache.james.events.EventBus;
 import org.apache.james.events.EventListener;
 import org.apache.james.events.Registration;
 import org.apache.james.imap.api.process.SelectedMailbox;
-import org.apache.james.mailbox.FlagsBuilder;
+import org.apache.james.mailbox.ApplicableFlagBuilder;
 import org.apache.james.mailbox.MailboxManager;
 import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.MessageManager;
@@ -119,16 +122,41 @@ public class SelectedMailboxImpl implements SelectedMailbox, EventListener.React
         }
 
         public ApplicableFlags updateWithNewFlags(Flags newFlags) {
-            Flags updatedFlags = flags();
-            int size = updatedFlags.getUserFlags().length;
+            return updateWithNewFlags(Stream.of(newFlags));
+        }
 
-            updatedFlags.add(newFlags);
+        /**
+         * The user flags already announced are kept. The new ones are added in alphabetical order up to the limit, and the others
+         * are ignored: they are not reported as an update.
+         */
+        public ApplicableFlags updateWithNewFlags(Stream<Flags> newFlags) {
+            Flags updatedFlags = flags();
+            int missingUserFlags = ApplicableFlagBuilder.MAX_APPLICABLE_USER_FLAGS - updatedFlags.getUserFlags().length;
+            SortedMap<String, String> candidates = new TreeMap<>();
+
+            newFlags.forEach(someFlags -> {
+                for (Flag systemFlag : someFlags.getSystemFlags()) {
+                    updatedFlags.add(systemFlag);
+                }
+                if (missingUserFlags > 0) {
+                    for (String userFlag : someFlags.getUserFlags()) {
+                        if (ApplicableFlagBuilder.isKeyword(userFlag)) {
+                            candidates.put(ApplicableFlagBuilder.caseInsensitive(userFlag), userFlag);
+                        }
+                    }
+                }
+            });
             // \RECENT is not a applicable flag in imap so remove it
             // from the list
             updatedFlags.remove(Flag.RECENT);
 
-            boolean applicableFlagsChanged = size < updatedFlags.getUserFlags().length;
-            return new ApplicableFlags(updatedFlags, updated || applicableFlagsChanged);
+            List<String> newUserFlags = candidates.values().stream()
+                .filter(userFlag -> !flags.contains(userFlag))
+                .limit(Math.max(0, missingUserFlags))
+                .collect(ImmutableList.toImmutableList());
+            newUserFlags.forEach(updatedFlags::add);
+
+            return new ApplicableFlags(updatedFlags, updated || !newUserFlags.isEmpty());
         }
     }
 
@@ -605,29 +633,14 @@ public class SelectedMailboxImpl implements SelectedMailbox, EventListener.React
 
     @VisibleForTesting
     static ApplicableFlags updateApplicableFlags(ApplicableFlags applicableFlags, FlagsUpdated flagsUpdated) {
-        Flags updatedFlags = mergeAllNewFlags(flagsUpdated);
-        return applicableFlags.updateWithNewFlags(updatedFlags);
+        return applicableFlags.updateWithNewFlags(flagsUpdated.getUpdatedFlags().stream()
+            .map(UpdatedFlags::getNewFlags));
     }
 
     @VisibleForTesting
     static ApplicableFlags updateApplicableFlags(ApplicableFlags applicableFlags, Added added) {
-        Flags addedFlags = mergeAllNewFlags(added);
-        return applicableFlags.updateWithNewFlags(addedFlags);
-    }
-
-    private static Flags mergeAllNewFlags(FlagsUpdated flagsUpdated) {
-        List<UpdatedFlags> flags = flagsUpdated.getUpdatedFlags();
-        FlagsBuilder builder = FlagsBuilder.builder();
-        flags.stream().map(UpdatedFlags::getNewFlags).forEach(builder::add);
-        return builder.build();
-    }
-
-    private static Flags mergeAllNewFlags(Added added) {
-        FlagsBuilder builder = FlagsBuilder.builder();
-        added.getAdded().values().stream()
-            .map(MessageMetaData::getFlags)
-            .forEach(builder::add);
-        return builder.build();
+        return applicableFlags.updateWithNewFlags(added.getAdded().values().stream()
+            .map(MessageMetaData::getFlags));
     }
 
     @Override
