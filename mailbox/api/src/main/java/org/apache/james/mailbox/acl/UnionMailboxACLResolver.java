@@ -130,7 +130,7 @@ public class UnionMailboxACLResolver implements MailboxACLResolver {
     protected static boolean applies(EntryKey aclKey, EntryKey queryKey, Username resourceOwner) {
         final String aclKeyName = aclKey.getName();
         final NameType aclKeyNameType = aclKey.getNameType();
-        if (SpecialName.anyone.name().equals(aclKeyName)) {
+        if (aclKeyNameType == NameType.special && SpecialName.anyone.name().equals(aclKeyName)) {
             /* this works also for unauthenticated users */
             return true;
         } else if (queryKey != null) {
@@ -313,10 +313,10 @@ public class UnionMailboxACLResolver implements MailboxACLResolver {
             .filter(Objects::nonNull)
             .map(MailboxACL::getEntries)
             .collect(ImmutableList.toImmutableList());
-        // At most a few entries. A user entry is left out, as it only applies to the user it names.
+        // At most a few entries. The others are left out: a user entry only applies to the user it names, a group entry to no user.
         List<Entry<EntryKey, Rfc4314Rights>> sharedEntries = acls.stream()
             .flatMap(entries -> entries.entrySet().stream())
-            .filter(entry -> entry.getKey().getNameType() == NameType.special || applies(entry.getKey(), null, resourceOwner))
+            .filter(entry -> entry.getKey().getNameType() == NameType.special)
             .collect(ImmutableList.toImmutableList());
 
         return requestUser -> {

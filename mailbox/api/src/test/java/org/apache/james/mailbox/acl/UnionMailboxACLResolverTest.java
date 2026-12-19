@@ -38,6 +38,8 @@ import org.apache.james.mailbox.model.MailboxACL.Rfc4314Rights;
 import org.apache.james.mailbox.model.MailboxACL.Right;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.google.common.collect.ImmutableList;
 
@@ -618,6 +620,27 @@ class UnionMailboxACLResolverTest {
 
         assertThat(noGlobals.resolveRights(USER_1, mixedAcl, USER_2))
             .isEqualTo(Rfc4314Rights.fromSerializedRfc4314Rights("r"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"$anyone", "-$anyone"})
+    void resolveRightsShouldIgnoreAGroupNamedAnyone(String entryKey) throws Exception {
+        Rfc4314Rights authenticatedRights = Rfc4314Rights.fromSerializedRfc4314Rights("r");
+        MailboxACL acl = new MailboxACL(
+            new Entry(EntryKey.deserialize(entryKey), Rfc4314Rights.fromSerializedRfc4314Rights("lr")),
+            new Entry(MailboxACL.AUTHENTICATED_KEY, authenticatedRights));
+
+        assertThat(noGlobals.resolveRights(USER_1, acl, USER_2)).isEqualTo(authenticatedRights);
+        assertThat(noGlobals.resolveRights(null, acl, USER_2)).isEqualTo(MailboxACL.NO_RIGHTS);
+    }
+
+    @Test
+    void resolveRightsShouldApplyTheAnyoneEntryToEverybody() throws Exception {
+        Rfc4314Rights anyoneRights = Rfc4314Rights.fromSerializedRfc4314Rights("lr");
+        MailboxACL acl = new MailboxACL(new Entry(EntryKey.deserialize("anyone"), anyoneRights));
+
+        assertThat(noGlobals.resolveRights(USER_1, acl, USER_2)).isEqualTo(anyoneRights);
+        assertThat(noGlobals.resolveRights(null, acl, USER_2)).isEqualTo(anyoneRights);
     }
 
     @Test
