@@ -20,8 +20,8 @@
 package org.apache.james.pop3server.core;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -334,7 +334,7 @@ public class AuthCmdHandler extends AbstractPOP3CommandHandler implements CapaCa
         try {
             List<MessageMetaData> messages = mailbox.getMessages();
             session.setAttachment(POP3Session.UID_LIST, messages, State.Transaction);
-            session.setAttachment(POP3Session.DELETED_UID_LIST, new ArrayList<>(), State.Transaction);
+            session.setAttachment(POP3Session.DELETED_UID_LIST, new LinkedHashSet<>(), State.Transaction);
         } catch (IOException e) {
             LOGGER.error("Unable to initialize POP3 mailbox state", e);
         }

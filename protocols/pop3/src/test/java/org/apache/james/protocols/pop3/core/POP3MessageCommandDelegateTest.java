@@ -27,6 +27,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.Set;
 
 import org.apache.james.protocols.api.ProtocolSession;
 import org.apache.james.protocols.api.Request;
@@ -109,7 +110,7 @@ public class POP3MessageCommandDelegateTest {
         MessageMetaData data = MESSAGE_META_DATA;
         when(session.getAttachment(POP3Session.UID_LIST, ProtocolSession.State.Transaction)).thenReturn(Optional.of(List.of(data)));
 
-        when(session.getAttachment(POP3Session.DELETED_UID_LIST, ProtocolSession.State.Transaction)).thenReturn(Optional.of(List.of(data.getUid())));
+        when(session.getAttachment(POP3Session.DELETED_UID_LIST, ProtocolSession.State.Transaction)).thenReturn(Optional.of(Set.of(data.getUid())));
 
         Response response = commandDelegate.handleMessageRequest(session, request);
         assertThat(response.getRetCode()).isEqualTo(POP3Response.ERR_RESPONSE);
