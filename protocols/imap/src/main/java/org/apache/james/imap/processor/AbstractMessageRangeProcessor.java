@@ -139,6 +139,9 @@ public abstract class AbstractMessageRangeProcessor<R extends AbstractMessageRan
                                 .orElseThrow(() -> new MessageRangeException(range.getFormattedString() + " is an invalid range")))
                             .sneakyThrow())
                         .filter(Objects::nonNull)
+                        // Overlapping ranges would process a message twice
+                        .collectList()
+                        .flatMapIterable(MessageRange::mergeRanges)
                         .concatMap(range -> process(target.getId(), session.getSelected(), mailboxSession, range)
                             .doOnNext(result -> AuditTrail.entry()
                                 .username(() -> mailboxSession.getUser().asString())

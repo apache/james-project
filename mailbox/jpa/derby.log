@@ -1,0 +1,13 @@
+----------------------------------------------------------------
+Thu Dec 10 09:23:27 CET 2026:
+Booting Derby version The Apache Software Foundation - Apache Derby - 10.17.1.0 - (1913217): instance a816c00e-01a2-5f0c-d81e-00001c55df00 
+on database directory memory:/home/linagora/Documents/backports/james-project/mailbox/jpa/mailboxintegrationtesting with class loader jdk.internal.loader.ClassLoaders$AppClassLoader@14dad5dc 
+Loaded from file:/home/linagora/.m2/repository/org/apache/derby/derby/10.17.1.0/derby-10.17.1.0.jar
+java.vendor=Ubuntu
+java.runtime.version=25.0.5.1+2-1-24.04.1-Ubuntu
+user.dir=/home/linagora/Documents/backports/james-project/mailbox/jpa
+os.name=Linux
+os.arch=amd64
+os.version=6.17.0-1033-oem
+derby.system.home=null
+Database Class Loader started - derby.database.classpath=''
