@@ -61,7 +61,7 @@ import org.awaitility.Awaitility
 import org.junit.experimental.categories.Category
 import org.junit.jupiter.api.{BeforeEach, Test}
 import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.{CsvSource, ValueSource}
 import play.api.libs.json.Json
 
 object EmailGetMethodContract {
@@ -2960,6 +2960,51 @@ trait EmailGetMethodContract {
          |            {
          |                "type": "invalidArguments",
          |                "description": "The following properties [invalid] do not exist."
+         |            },
+         |            "c1"
+         |        ]]
+         |}""".stripMargin)
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = Array("properties", "bodyProperties"))
+  def tooManyPropertiesShouldFail(name: String): Unit = {
+    val properties: String = (1 to 1025).map(i => s""""header:X-$i"""").mkString(", ")
+    val request: String =
+      s"""{
+         |  "using": [
+         |    "urn:ietf:params:jmap:core",
+         |    "urn:ietf:params:jmap:mail"],
+         |  "methodCalls": [[
+         |    "Email/get",
+         |    {
+         |      "accountId": "$bobAccountId",
+         |      "ids": [],
+         |      "$name": [$properties]
+         |    },
+         |    "c1"]]
+         |}""".stripMargin
+
+    val response: String = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(request)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response).isEqualTo(
+      s"""{
+         |    "sessionState": "${SESSION_STATE.value}",
+         |    "methodResponses": [[
+         |            "error",
+         |            {
+         |                "type": "invalidArguments",
+         |                "description": "Too many items in `$name`. Got 1025 items instead of maximum 1024."
          |            },
          |            "c1"
          |        ]]
