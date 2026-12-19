@@ -22,8 +22,10 @@ package org.apache.james.mailetcontainer.impl;
 import java.io.Closeable;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import jakarta.mail.MessagingException;
 
@@ -41,6 +43,7 @@ import org.apache.mailet.Matcher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableList;
 
 /**
@@ -65,6 +68,26 @@ public class MatcherSplitter {
         this.onMatchException = pair.onMatchException()
             .map(s -> s.trim().toLowerCase(Locale.US))
             .orElse(Mail.ERROR);
+    }
+
+    /**
+     * Removes one occurrence of the recipient, the first one, for each matched recipient.
+     */
+    @VisibleForTesting
+    static List<MailAddress> withoutMatched(Collection<MailAddress> recipients, Collection<MailAddress> matchedRecipients) {
+        Map<MailAddress, Integer> toRemove = new HashMap<>();
+        matchedRecipients.forEach(matchedRecipient -> toRemove.merge(matchedRecipient, 1, Integer::sum));
+
+        List<MailAddress> result = new ArrayList<>();
+        for (MailAddress recipient : recipients) {
+            int remaining = toRemove.getOrDefault(recipient, 0);
+            if (remaining > 0) {
+                toRemove.put(recipient, remaining - 1);
+            } else {
+                result.add(recipient);
+            }
+        }
+        return result;
     }
 
     /**
@@ -131,13 +154,7 @@ public class MatcherSplitter {
 
             // check if the matcher matched
             if (matchedRcpts != null && !matchedRcpts.isEmpty()) {
-                List<MailAddress> rcpts = new ArrayList<>(mail.getRecipients());
-
-                for (MailAddress matchedRcpt : matchedRcpts) {
-                    // loop through the recipients and remove the recipients
-                    // that matched
-                    rcpts.remove(matchedRcpt);
-                }
+                List<MailAddress> rcpts = withoutMatched(mail.getRecipients(), matchedRcpts);
 
                 if (rcpts.isEmpty()) {
                     // all recipients matched
