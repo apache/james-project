@@ -84,12 +84,12 @@ case class EmailSubmissionSetRequest(accountId: AccountId,
       .sequence
 
   def validate(configuration: JmapRfc8621Configuration): Either[Exception, EmailSubmissionSetRequest] = {
-    val supportedCreationIds: List[EmailSubmissionCreationId] = create.getOrElse(Map()).keys.toList
+    val supportedCreationIds: Set[EmailSubmissionCreationId] = create.getOrElse(Map()).keySet
 
     for {
+      _ <- validateIdCount(configuration)
       _ <- validateOnSuccessUpdateEmail(supportedCreationIds)
       _ <- validateOnSuccessDestroyEmail(supportedCreationIds)
-      _ <- validateIdCount(configuration)
     } yield {
       this
     }
@@ -105,14 +105,14 @@ case class EmailSubmissionSetRequest(accountId: AccountId,
     }
   }
 
-  private def validateOnSuccessDestroyEmail(supportedCreationIds: List[EmailSubmissionCreationId]) : Either[IllegalArgumentException, EmailSubmissionSetRequest] =
+  private def validateOnSuccessDestroyEmail(supportedCreationIds: Set[EmailSubmissionCreationId]) : Either[IllegalArgumentException, EmailSubmissionSetRequest] =
     onSuccessDestroyEmail.getOrElse(List())
       .map(id => validate(id, supportedCreationIds))
       .sequence
       .map(_ => this)
 
 
-  private def validateOnSuccessUpdateEmail(supportedCreationIds: List[EmailSubmissionCreationId]) : Either[IllegalArgumentException, EmailSubmissionSetRequest] =
+  private def validateOnSuccessUpdateEmail(supportedCreationIds: Set[EmailSubmissionCreationId]) : Either[IllegalArgumentException, EmailSubmissionSetRequest] =
     onSuccessUpdateEmail.getOrElse(Map())
       .keys
       .toList
@@ -120,7 +120,7 @@ case class EmailSubmissionSetRequest(accountId: AccountId,
       .sequence
       .map(_ => this)
 
-  private def validate(creationId: IdOrCreationReference, supportedCreationIds: List[EmailSubmissionCreationId]): Either[IllegalArgumentException, EmailSubmissionCreationId] = {
+  private def validate(creationId: IdOrCreationReference, supportedCreationIds: Set[EmailSubmissionCreationId]): Either[IllegalArgumentException, EmailSubmissionCreationId] = {
     if (creationId.value.startsWith("#")) {
       Id.validate(creationId.value.substring(1))
         .flatMap(id => if (supportedCreationIds.contains(EmailSubmissionCreationId(id))) {
