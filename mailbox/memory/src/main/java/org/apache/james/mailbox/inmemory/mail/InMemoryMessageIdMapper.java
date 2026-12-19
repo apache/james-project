@@ -24,6 +24,7 @@ import static org.apache.james.util.ReactorUtils.DEFAULT_CONCURRENCY;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 
 import jakarta.mail.Flags;
@@ -49,6 +50,7 @@ import org.reactivestreams.Publisher;
 import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableListMultimap;
+import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Multimap;
 
 import reactor.core.publisher.Flux;
@@ -85,9 +87,10 @@ public class InMemoryMessageIdMapper implements MessageIdMapper {
 
     @Override
     public Flux<MailboxMessage> findReactive(Collection<MessageId> messageIds, MessageMapper.FetchType fetchType) {
+        Set<MessageId> searchedIds = ImmutableSet.copyOf(messageIds);
         return mailboxMapper.list()
             .flatMap(mailbox -> messageMapper.findInMailboxReactive(mailbox, MessageRange.all(), fetchType, UNLIMITED), DEFAULT_CONCURRENCY)
-            .filter(message -> messageIds.contains(message.getMessageId()));
+            .filter(message -> searchedIds.contains(message.getMessageId()));
     }
 
     @Override
