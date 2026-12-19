@@ -54,6 +54,7 @@ Change list:
  - [Rspamd and SpamAssassin listeners learn added INBOX messages as ham on demand](#rspamd-and-spamassassin-listeners-learn-added-inbox-messages-as-ham-on-demand)
  - [ManageSieve and POP3 PLAIN and OAuth authentication require TLS by default](#managesieve-and-pop3-plain-and-oauth-authentication-require-tls-by-default)
  - [IMAP literals are limited to 100 MiB by default](#imap-literals-are-limited-to-100-mib-by-default)
+ - [IMAP encodes the ampersand following accented characters as RFC 3501 asks for](#imap-encodes-the-ampersand-following-accented-characters-as-rfc-3501-asks-for)
  - [IMAP announces at most 64 user flags per mailbox](#imap-announces-at-most-64-user-flags-per-mailbox)
  - [IMAP FETCH requests at most 256 sections of body parts by default](#imap-fetch-requests-at-most-256-sections-of-body-parts-by-default)
  - [Users can give at most 1000 entries to the ACL of a mailbox by default](#users-can-give-at-most-1000-entries-to-the-acl-of-a-mailbox-by-default)
@@ -304,6 +305,18 @@ Concerned products: IMAP servers whose entries do not set `literalSizeLimit`
 `literalSizeLimit` used to default to unlimited, it now defaults to `100M`. An `APPEND` of a larger message is refused,
 and `APPENDLIMIT` announces this limit. Set `literalSizeLimit` on each concerned `imapserver.xml` entry to change it,
 `0` meaning unlimited.
+
+### IMAP encodes the ampersand following accented characters as RFC 3501 asks for
+
+Date: 19/12/2026
+
+Concerned products: all James products enabling IMAP.
+
+The name of a mailbox with an ampersand directly following non ASCII characters, such as `é&`, is now written `&AOk-&-` in
+modified UTF-7 (RFC 3501 section 5.1.3), and no longer `&AOkAJg-`.
+
+IMAP clients can use both forms in their commands: there is nothing to do on the server, and the stored names do not change. A
+client that keeps names in their encoded form might list such a mailbox again until its next synchronisation.
 
 ### IMAP announces at most 64 user flags per mailbox
 
