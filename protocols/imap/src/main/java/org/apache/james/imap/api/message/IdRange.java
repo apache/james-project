@@ -68,42 +68,51 @@ public final class IdRange implements Iterable<Long>, Comparable<IdRange> {
     }
 
     /**
-     * Utility method which will copy the given {@link List} and try to merge
-     * the {@link IdRange} in the copy before return it.
+     * Sorts the given ranges then merges those that overlap or touch each other, in a single pass. The given ranges are left as is.
      *
-     * @return mergedRanges
+     * @return the merged ranges, sorted
      */
     public static List<IdRange> mergeRanges(List<IdRange> ranges) {
-        List<IdRange> copy = new ArrayList<>(ranges);
-        Collections.sort(copy);
+        List<IdRange> sorted = new ArrayList<>(ranges);
+        Collections.sort(sorted);
 
+        List<IdRange> merged = new ArrayList<>();
+        IdRange current = null;
         boolean lastUid = false;
 
-        for (int i = 0; i < copy.size() - 1; i++) {
-            IdRange current = copy.get(i);
-            IdRange next = copy.get(i + 1);
-            if (next.getLowVal() == Long.MAX_VALUE && next.getHighVal() == Long.MAX_VALUE) {
-                if (lastUid) {
-                    copy.remove(next);
-                    i--;
-                } else {
+        for (IdRange next : sorted) {
+            if (current == null) {
+                current = next;
+            } else if (next.isLastId()) {
+                if (!lastUid) {
                     lastUid = true;
+                    merged.add(current);
+                    current = next;
+                }
+            } else if (current.touches(next)) {
+                if (next.highVal > current.highVal) {
+                    current = new IdRange(current.lowVal, next.highVal);
                 }
             } else {
-                // Make sure we handle the "*" and "*:*" correctly and don't
-                // remove ranges by error. See IMAP-289
-                if ((current.getLowVal() != Long.MAX_VALUE && current.getHighVal() != Long.MAX_VALUE) && (current.getHighVal() >= next.getLowVal() - 1)) {
-                    if (next.getHighVal() > current.getHighVal()) {
-                        current.setHighVal(next.getHighVal());
-                    }
-                    // remove the merged id range and decrease the count
-                    copy.remove(next);
-                    i--;
-                }
+                merged.add(current);
+                current = next;
             }
-
         }
-        return copy;
+        if (current != null) {
+            merged.add(current);
+        }
+        return merged;
+    }
+
+    /**
+     * Make sure we handle the "*" and "*:*" correctly and don't remove ranges by error. See IMAP-289
+     */
+    private boolean touches(IdRange next) {
+        return lowVal != Long.MAX_VALUE && highVal != Long.MAX_VALUE && highVal >= next.lowVal - 1;
+    }
+
+    private boolean isLastId() {
+        return lowVal == Long.MAX_VALUE && highVal == Long.MAX_VALUE;
     }
 
     public static String toString(IdRange[] ranges) {
@@ -126,7 +135,7 @@ public final class IdRange implements Iterable<Long>, Comparable<IdRange> {
     }
 
     private final long lowVal;
-    private long highVal;
+    private final long highVal;
 
     public IdRange(long singleVal) {
         lowVal = singleVal;
@@ -147,13 +156,6 @@ public final class IdRange implements Iterable<Long>, Comparable<IdRange> {
 
     public long getHighVal() {
         return highVal;
-    }
-
-    private void setHighVal(long highVal) {
-        if (lowVal > highVal) {
-            throw new IllegalArgumentException("HighVal must be >= LowVal");
-        }
-        this.highVal = highVal;
     }
 
     /**

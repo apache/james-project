@@ -23,9 +23,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.stream.Stream;
 
 import org.apache.james.imap.api.message.IdRange;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class IdRangeTest {
     @Test
@@ -133,5 +137,36 @@ class IdRangeTest {
         List<IdRange> merged = IdRange.mergeRanges(List.of(new IdRange(4294967294L), new IdRange(1L)));
 
         assertThat(merged).containsExactly(new IdRange(1L), new IdRange(4294967294L));
+    }
+
+    static Stream<Arguments> mergeRangesShouldReturnSortedMergedRanges() {
+        IdRange last = new IdRange(Long.MAX_VALUE);
+        return Stream.of(
+            Arguments.of(List.of(), List.of()),
+            Arguments.of(List.of(new IdRange(3), new IdRange(1), new IdRange(2)), List.of(new IdRange(1, 3))),
+            Arguments.of(List.of(new IdRange(4), new IdRange(4)), List.of(new IdRange(4))),
+            Arguments.of(List.of(new IdRange(1, 9), new IdRange(2, 3), new IdRange(5)), List.of(new IdRange(1, 9))),
+            Arguments.of(List.of(new IdRange(1, 2), new IdRange(4, 5)), List.of(new IdRange(1, 2), new IdRange(4, 5))),
+            Arguments.of(List.of(last, new IdRange(1), last, last), List.of(new IdRange(1), last)),
+            Arguments.of(List.of(new IdRange(5, Long.MAX_VALUE), new IdRange(7), new IdRange(8)),
+                List.of(new IdRange(5, Long.MAX_VALUE), new IdRange(7, 8))),
+            Arguments.of(List.of(new IdRange(1, 6), new IdRange(5, Long.MAX_VALUE)), List.of(new IdRange(1, Long.MAX_VALUE))),
+            Arguments.of(List.of(new IdRange(Long.MAX_VALUE - 1), last), List.of(new IdRange(Long.MAX_VALUE - 1), last)));
+    }
+
+    @ParameterizedTest
+    @MethodSource
+    void mergeRangesShouldReturnSortedMergedRanges(List<IdRange> ranges, List<IdRange> expected) {
+        assertThat(IdRange.mergeRanges(ranges)).isEqualTo(expected);
+    }
+
+    @Test
+    void mergeRangesShouldNotModifyTheGivenRanges() {
+        IdRange first = new IdRange(1, 2);
+        IdRange second = new IdRange(3, 4);
+
+        IdRange.mergeRanges(List.of(second, first));
+
+        assertThat(List.of(first, second)).containsExactly(new IdRange(1, 2), new IdRange(3, 4));
     }
 }
