@@ -20,7 +20,7 @@
 package org.apache.james.protocols.pop3.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -29,9 +29,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
-import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.apache.james.metrics.tests.RecordingMetricFactory;
 import org.apache.james.protocols.api.ProtocolSession;
@@ -66,7 +67,7 @@ public class DeleCmdHandlerTest {
         assertThat(response.getLines().get(0)).contains("Message deleted");
 
         verify(session).setAttachment(eq(POP3Session.DELETED_UID_LIST), 
-            argThat(uidList -> uidList.size() == 1 && uidList.contains("1234")),
+            argThat(deletedUids -> deletedUids.size() == 1 && deletedUids.contains("1234")),
             eq(ProtocolSession.State.Transaction));
     }
 
@@ -80,8 +81,8 @@ public class DeleCmdHandlerTest {
 
         MessageMetaData data = new MessageMetaData("1234", 567);
         when(session.getAttachment(POP3Session.UID_LIST, ProtocolSession.State.Transaction)).thenReturn(Optional.of(List.of(data)));
-        List<String> uidList = new ArrayList<>();
-        when(session.getAttachment(POP3Session.DELETED_UID_LIST, ProtocolSession.State.Transaction)).thenReturn(Optional.of(uidList));
+        Set<String> deletedUids = new LinkedHashSet<>();
+        when(session.getAttachment(POP3Session.DELETED_UID_LIST, ProtocolSession.State.Transaction)).thenReturn(Optional.of(deletedUids));
 
         Mailbox mailbox = mock(Mailbox.class);
         when(session.getUserMailbox()).thenReturn(mailbox);
@@ -91,8 +92,8 @@ public class DeleCmdHandlerTest {
         assertThat(response.getRetCode()).isEqualTo(POP3Response.OK_RESPONSE);
         assertThat(response.getLines().get(0)).contains("Message deleted");
 
-        assertThat(uidList).containsOnly("1234");
-        verify(session, never()).setAttachment(eq(POP3Session.DELETED_UID_LIST), anyList(), eq(ProtocolSession.State.Transaction));
+        assertThat(deletedUids).containsOnly("1234");
+        verify(session, never()).setAttachment(eq(POP3Session.DELETED_UID_LIST), anySet(), eq(ProtocolSession.State.Transaction));
     }
 
     @Test
@@ -105,7 +106,7 @@ public class DeleCmdHandlerTest {
 
         MessageMetaData data = new MessageMetaData("1234", 567);
         when(session.getAttachment(POP3Session.UID_LIST, ProtocolSession.State.Transaction)).thenReturn(Optional.of(List.of(data)));
-        when(session.getAttachment(POP3Session.DELETED_UID_LIST, ProtocolSession.State.Transaction)).thenReturn(Optional.of(List.of(data.getUid())));
+        when(session.getAttachment(POP3Session.DELETED_UID_LIST, ProtocolSession.State.Transaction)).thenReturn(Optional.of(Set.of(data.getUid())));
 
         Response response = new DeleCmdHandler(new RecordingMetricFactory()).onCommand(session, request);
         assertThat(response.getRetCode()).isEqualTo(POP3Response.ERR_RESPONSE);

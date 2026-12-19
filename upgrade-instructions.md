@@ -59,6 +59,7 @@ Change list:
  - [JAMES-4230 Upgrade all nodes together when the deleted message vault is enabled](#james-4230-upgrade-all-nodes-together-when-the-deleted-message-vault-is-enabled)
  - [Shipped SMTP and LMTP configurations limit mails to 1000 recipients](#shipped-smtp-and-lmtp-configurations-limit-mails-to-1000-recipients)
  - [Shipped JMAP configurations limit mails to 1000 recipients](#shipped-jmap-configurations-limit-mails-to-1000-recipients)
+ - [POP3 extensions read the deleted messages of a session as a Set](#pop3-extensions-read-the-deleted-messages-of-a-session-as-a-set)
 
 ### JAMES-4230 Upgrade all nodes together when the deleted message vault is enabled
 
@@ -359,6 +360,15 @@ validations already listed if any:
 send.extra.validations=MaxRcptEmailSubmissionSetValidation
 send.max.rcpt=1000
 ```
+
+### POP3 extensions read the deleted messages of a session as a Set
+
+Date: 19/12/2026
+
+Concerned products: POP3 servers with custom command handlers
+
+`POP3Session.DELETED_UID_LIST` now holds a `Set<String>` instead of a `List<String>`. Extensions using this session
+attachment must be adapted and compiled again. The set keeps the order of the deletions.
 
 ### POP3 UIDL unique-ids include the mailbox UIDVALIDITY
 

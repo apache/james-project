@@ -21,7 +21,7 @@ package org.apache.james.protocols.pop3.core;
 
 import java.io.IOException;
 import java.util.Collection;
-import java.util.List;
+import java.util.Set;
 
 import jakarta.inject.Inject;
 
@@ -36,7 +36,6 @@ import org.apache.james.util.MDCBuilder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 
 /**
@@ -85,7 +84,7 @@ public class QuitCmdHandler extends AbstractPOP3CommandHandler {
         if (session.getHandlerState() == POP3Session.AUTHENTICATION_READY || session.getHandlerState() == POP3Session.AUTHENTICATION_USERSET) {
             return SIGN_OFF;
         }
-        List<String> toBeRemoved = session.getAttachment(POP3Session.DELETED_UID_LIST, State.Transaction).orElse(ImmutableList.of());
+        Set<String> toBeRemoved = session.getAttachment(POP3Session.DELETED_UID_LIST, State.Transaction).orElse(ImmutableSet.of());
         Mailbox mailbox = session.getUserMailbox();
         try {
             String[] uids = toBeRemoved.toArray(String[]::new);

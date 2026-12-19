@@ -20,6 +20,7 @@
 package org.apache.james.protocols.pop3;
 
 import java.util.List;
+import java.util.Set;
 
 import org.apache.james.protocols.api.ProtocolSession;
 import org.apache.james.protocols.pop3.mailbox.Mailbox;
@@ -34,7 +35,7 @@ public interface POP3Session extends ProtocolSession {
     @SuppressWarnings("unchecked")
     AttachmentKey<List<MessageMetaData>> UID_LIST = AttachmentKey.of("UID_LIST", (Class<List<MessageMetaData>>) (Object) List.class);
     @SuppressWarnings("unchecked")
-    AttachmentKey<List<String>> DELETED_UID_LIST = AttachmentKey.of("DELETED_UID_LIST", (Class<List<String>>) (Object) List.class);
+    AttachmentKey<Set<String>> DELETED_UID_LIST = AttachmentKey.of("DELETED_UID_LIST", (Class<Set<String>>) (Object) Set.class);
     AttachmentKey<String> APOP_TIMESTAMP = AttachmentKey.of("APOP_TIMESTAMP", String.class);
 
     // Authentication states for the POP3 interaction

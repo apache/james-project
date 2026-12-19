@@ -19,9 +19,9 @@
 
 package org.apache.james.protocols.pop3.core;
 
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 import jakarta.inject.Inject;
 
@@ -59,14 +59,14 @@ public class DeleCmdHandler extends AbstractPOP3CommandHandler {
     }
 
     protected Response scheduleMessageDeletion(POP3Session session, MessageMetaData data) {
-        List<String> deletedUidList = session.getAttachment(POP3Session.DELETED_UID_LIST, State.Transaction)
+        Set<String> deletedUids = session.getAttachment(POP3Session.DELETED_UID_LIST, State.Transaction)
             .orElseGet(() -> {
-                ArrayList<String> uidList = new ArrayList<>();
-                session.setAttachment(POP3Session.DELETED_UID_LIST, uidList, State.Transaction);
-                return uidList;
+                Set<String> uids = new LinkedHashSet<>();
+                session.setAttachment(POP3Session.DELETED_UID_LIST, uids, State.Transaction);
+                return uids;
             });
 
-        deletedUidList.add(data.getUid());
+        deletedUids.add(data.getUid());
         return DELETED;
     }
 
