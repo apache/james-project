@@ -35,6 +35,7 @@ import org.apache.commons.net.smtp.SMTPClient;
 import org.apache.james.core.MailAddress;
 import org.apache.james.server.core.configuration.Configuration;
 import org.apache.james.server.core.configuration.FileConfigurationProvider;
+import org.apache.james.smtpserver.fastfail.MaxRcptHandler;
 import org.apache.mailet.DsnParameters;
 import org.apache.mailet.Mail;
 import org.assertj.core.api.SoftAssertions;
@@ -210,6 +211,31 @@ class DSNTest {
                 .addRcptParameter(new MailAddress("rcpt@localhost"), DsnParameters.RecipientDsnParameters.of(
                     EnumSet.of(SUCCESS, FAILURE, DELAY)))
                 .build().get());
+    }
+
+    @Test
+    void parametersOfRefusedRecipientsShouldNotBeSetOnTheFinalEmail() throws Exception {
+        testSystem.smtpServer.configure(FileConfigurationProvider.getConfig(
+            ClassLoader.getSystemResourceAsStream("smtpserver-dsn.xml")));
+        testSystem.smtpServer.init();
+
+        SMTPClient smtpProtocol = new SMTPClient();
+        InetSocketAddress bindedAddress = testSystem.getBindedAddress();
+        smtpProtocol.connect(bindedAddress.getAddress().getHostAddress(), bindedAddress.getPort());
+        authenticate(smtpProtocol);
+
+        smtpProtocol.sendCommand("EHLO localhost");
+        smtpProtocol.sendCommand("MAIL FROM: <bob@localhost>");
+        for (int i = 0; i < MaxRcptHandler.DEFAULT_MAX_RCPT; i++) {
+            smtpProtocol.sendCommand("RCPT TO:<rcpt" + i + "@localhost> NOTIFY=FAILURE");
+        }
+        assertThat(smtpProtocol.sendCommand("RCPT TO:<refused@localhost> NOTIFY=FAILURE")).isEqualTo(452);
+        smtpProtocol.sendShortMessageData("From: bob@localhost\r\n\r\nSubject: test mail\r\n\r\nTest body\r\n.\r\n");
+
+        Mail lastMail = testSystem.queue.getLastMail();
+        assertThat(lastMail.dsnParameters().get().getRcptParameters().keySet())
+            .containsExactlyInAnyOrderElementsOf(lastMail.getRecipients())
+            .hasSize(MaxRcptHandler.DEFAULT_MAX_RCPT);
     }
 
     @Test
