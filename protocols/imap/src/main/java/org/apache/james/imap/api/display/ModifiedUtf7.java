@@ -48,8 +48,7 @@ public class ModifiedUtf7 {
             return input;
         }
         if (!CharMatcher.ascii().matchesAllOf(input)) {
-            // Modified UTF-7 is 7-bit only (RFC3501 section 5.1.3). The jutf7 decoder does not range check
-            // the bytes it is given and would fail with a java.lang.Error, or garble 8-bit characters.
+            // Modified UTF-7 is 7-bit only (RFC3501 section 5.1.3).
             throw new MalformedUtf7Exception(input);
         }
         String decoded = decode(input);
@@ -79,11 +78,10 @@ public class ModifiedUtf7 {
 
     private static String decode(String input) {
         try {
-            // Charset::decode would report an unterminated shift sequence as a java.lang.Error, which
-            // callers can hardly handle: decode by hand in order to turn it into a regular exception.
+            // Charset::decode would replace the malformed sequences.
             return X_MODIFIED_UTF_7_CHARSET.newDecoder()
-                .onMalformedInput(CodingErrorAction.REPLACE)
-                .onUnmappableCharacter(CodingErrorAction.REPLACE)
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
                 .decode(ByteBuffer.wrap(input.getBytes(StandardCharsets.US_ASCII)))
                 .toString();
         } catch (CharacterCodingException e) {
