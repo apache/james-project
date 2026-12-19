@@ -93,11 +93,11 @@
         </dependency>
         <dependency>
             <groupId>${james.protocols.groupId}</groupId>
-            <artifactId>protocols-sasl</artifactId>
+            <artifactId>protocols-jutf7</artifactId>
         </dependency>
         <dependency>
-            <groupId>com.beetstra.jutf7</groupId>
-            <artifactId>jutf7</artifactId>
+            <groupId>${james.protocols.groupId}</groupId>
+            <artifactId>protocols-sasl</artifactId>
         </dependency>
         <dependency>
             <groupId>com.google.guava</groupId>
