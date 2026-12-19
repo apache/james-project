@@ -58,6 +58,7 @@ Change list:
  - [Shipped SMTP and LMTP configurations limit the message size to 50M](#shipped-smtp-and-lmtp-configurations-limit-the-message-size-to-50m)
  - [JAMES-4230 Upgrade all nodes together when the deleted message vault is enabled](#james-4230-upgrade-all-nodes-together-when-the-deleted-message-vault-is-enabled)
  - [Shipped SMTP and LMTP configurations limit mails to 1000 recipients](#shipped-smtp-and-lmtp-configurations-limit-mails-to-1000-recipients)
+ - [Shipped JMAP configurations limit mails to 1000 recipients](#shipped-jmap-configurations-limit-mails-to-1000-recipients)
 
 ### JAMES-4230 Upgrade all nodes together when the deleted message vault is enabled
 
@@ -341,6 +342,23 @@ more recipients from another James server.
 
 For the servers already configuring `MaxRcptHandler`, `0` now means no limit and a missing `maxRcpt` means 1000, instead of
 refusing all the recipients. Negative values prevent the startup.
+
+### Shipped JMAP configurations limit mails to 1000 recipients
+
+Date: 19/12/2026
+
+Concerned products: all the products with a JMAP server
+
+The shipped `jmap.properties` now enable `MaxRcptEmailSubmissionSetValidation`: `EmailSubmission/set` rejects the mails with
+more than 1000 recipients with a `tooManyRecipients` error.
+
+Existing configuration files are not changed, hence have no limit. We recommend adding to `jmap.properties`, after the
+validations already listed if any:
+
+```
+send.extra.validations=MaxRcptEmailSubmissionSetValidation
+send.max.rcpt=1000
+```
 
 ### POP3 UIDL unique-ids include the mailbox UIDVALIDITY
 

@@ -61,7 +61,8 @@ trait EmailSubmissionSetExtraValidationContract {
       override def configure(): Unit =
         bind(classOf[JmapRfc8621Configuration])
           .toInstance(JmapRfc8621Configuration.LOCALHOST_CONFIGURATION
-            .withExtraEmailSubmissionValidations(extraValidations))
+            .withExtraEmailSubmissionValidations(extraValidations)
+            .copy(maxRecipientsOnSend = 2))
     }))
     jmapServer.start()
 
@@ -129,13 +130,59 @@ trait EmailSubmissionSetExtraValidationContract {
                     |}""".stripMargin)
   }
 
-  private def submit(): String = {
+  @Test
+  def setShouldAcceptTheMaximumNumberOfRecipients(server: GuiceJamesServer): Unit = {
+    startServerWith(server, ImmutableList.of("MaxRcptEmailSubmissionSetValidation"))
+
+    assertThatJson(submit(recipients = 2))
+      .inPath("methodResponses[0][1].created")
+      .isObject
+      .containsKey("k1490")
+  }
+
+  @Test
+  def setShouldBeRejectedWhenTooManyRecipients(server: GuiceJamesServer): Unit = {
+    startServerWith(server, ImmutableList.of("MaxRcptEmailSubmissionSetValidation"))
+
+    assertTooManyRecipients(submit(recipients = 3))
+  }
+
+  @Test
+  def setShouldBeRejectedWhenTooManyRecipientsInTheHeaders(server: GuiceJamesServer): Unit = {
+    startServerWith(server, ImmutableList.of("MaxRcptEmailSubmissionSetValidation"))
+
+    assertTooManyRecipients(submit(recipients = 3, withEnvelope = false))
+  }
+
+  private def assertTooManyRecipients(response: String): Unit =
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].notCreated")
+      .isEqualTo(s"""{
+                    |  "k1490": {
+                    |    "type": "tooManyRecipients",
+                    |    "description": "Attempt to send a mail to 3 recipients while the maximum is 2",
+                    |    "properties": ["envelope.rcptTo"],
+                    |    "maxRecipients": 2
+                    |  }
+                    |}""".stripMargin)
+
+  private def submit(recipients: Int = 1, withEnvelope: Boolean = true): String = {
+    val addresses: Seq[String] = ANDRE.asString +: (2 to recipients).map(i => s"rcpt$i@other.tld")
+    val envelope: String = if (withEnvelope) {
+      s""",
+         |           "envelope": {
+         |             "mailFrom": {"email": "${BOB.asString}"},
+         |             "rcptTo": [${addresses.map(address => s"""{"email": "$address"}""").mkString(", ")}]
+         |           }""".stripMargin
+    } else {
+      ""
+    }
     val message: Message = Message.Builder
       .of
       .setSubject("test")
       .setSender(BOB.asString)
       .setFrom(BOB.asString)
-      .setTo(ANDRE.asString)
+      .setTo(addresses: _*)
       .setBody("testmail", StandardCharsets.UTF_8)
       .build
 
@@ -152,11 +199,7 @@ trait EmailSubmissionSetExtraValidationContract {
          |       "create": {
          |         "k1490": {
          |           "identityId": "${identityIdOf(BOB)}",
-         |           "emailId": "${messageId.serialize}",
-         |           "envelope": {
-         |             "mailFrom": {"email": "${BOB.asString}"},
-         |             "rcptTo": [{"email": "${ANDRE.asString}"}]
-         |           }
+         |           "emailId": "${messageId.serialize}"$envelope
          |         }
          |    }
          |  }, "c1"]]

@@ -22,6 +22,15 @@ counterpart of the SMTP `ValidRcptHandler`.
 Enabled through `send.validate.rcpt` rather than `send.extra.validations`, and tuned by the other
 `send.validate.rcpt.*` properties of xref:{pages-path}/configure/jmap.adoc[jmap.properties].
 
+== MaxRcptEmailSubmissionSetValidation
+
+Rejects the mails having more recipients than `send.max.rcpt` (1000 by default) with the `tooManyRecipients` SetError of
+https://www.rfc-editor.org/rfc/rfc8621#section-7.5[RFC-8621 section 7.5], whose `maxRecipients` property tells the limit.
+The recipients are the ones of the envelope, supplied or generated from the headers of the email. The JMAP counterpart of
+the SMTP `MaxRcptHandler`.
+
+The shipped configuration enables it.
+
 == SenderHeaderEmailSubmissionSetValidation
 
 Based on https://www.rfc-editor.org/rfc/rfc5322#section-3.6.2[RFC-5322 section 3.6.2]: `Sender` names the agent
