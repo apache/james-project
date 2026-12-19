@@ -36,15 +36,10 @@ import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 
 import org.apache.james.core.MailAddress;
-import org.apache.james.mime4j.dom.address.AddressList;
-import org.apache.james.mime4j.dom.address.Mailbox;
-import org.apache.james.mime4j.dom.address.MailboxList;
-import org.apache.james.mime4j.dom.field.ParseException;
-import org.apache.james.mime4j.field.address.DefaultAddressParser;
+import org.apache.james.mime4j.field.address.LenientAddressParser;
 import org.apache.james.mime4j.utils.search.MessageMatcher;
 import org.apache.james.server.core.MimeMessageInputStream;
 import org.apache.jsieve.SieveContext;
-import org.apache.jsieve.exception.InternetAddressException;
 import org.apache.jsieve.exception.SieveException;
 import org.apache.jsieve.mail.Action;
 import org.apache.jsieve.mail.AddressImpl;
@@ -342,28 +337,14 @@ public class SieveMailAdapter implements MailAdapter, EnvelopeAccessors, ActionC
     }
     
     @Override
-    public Address[] parseAddresses(String arg) throws SieveMailException, InternetAddressException {
-        try {
-            List<String> headerValues = getHeader(arg);
-            List<MailboxList> mailboxes = new ArrayList<>();
-            int size = 0;
-            for (String headerValue : headerValues) {
-                MailboxList mailboxList = new AddressList(DefaultAddressParser.DEFAULT.parseAddressList(headerValue), true).flatten();
-                size += mailboxList.size();
-                mailboxes.add(mailboxList);
-            }
-            int i = 0;
-            final Address[] results = new Address[size];
-            for (MailboxList mailboxList : mailboxes) {
-                for (Mailbox mailbox : mailboxList) {
-                    results[i] = new AddressImpl(mailbox.getLocalPart(), mailbox.getDomain());
-                    i++;
-                }
-            }
-            return results;
-        } catch (ParseException e) {
-            throw new InternetAddressException(e);
-        }
+    public Address[] parseAddresses(String arg) throws SieveMailException {
+        return getHeader(arg)
+            .stream()
+            .flatMap(headerValue -> LenientAddressParser.DEFAULT.parseAddressList(headerValue).flatten().stream())
+            // The lenient parser returns words that are not an address as mailboxes without domain
+            .filter(mailbox -> mailbox.getDomain() != null)
+            .map(mailbox -> new AddressImpl(mailbox.getLocalPart(), mailbox.getDomain()))
+            .toArray(Address[]::new);
     }
 
     @Override
