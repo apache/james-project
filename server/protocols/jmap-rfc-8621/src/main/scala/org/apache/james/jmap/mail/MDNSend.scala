@@ -128,21 +128,19 @@ case class MDNSendRequest(accountId: AccountId,
   override def idCount: Int = send.size
 
   override def validate(configuration: JmapRfc8621Configuration): Either[Exception, MDNSendRequest] = {
-    val supportedCreationIds: List[MDNSendCreationId] = send.keys.toList
-    onSuccessUpdateEmail.getOrElse(Map())
-      .keys
-      .toList
-      .map(id => validateOnSuccessUpdateEmail(id, supportedCreationIds))
-      .sequence
-      .flatMap(_ => validateIdCounts(configuration))
-      .map(_ => this)
+    validateIdCounts(configuration)
+      .flatMap(_ => onSuccessUpdateEmail.getOrElse(Map())
+        .keysIterator
+        .map(validateOnSuccessUpdateEmail)
+        .collectFirst { case Left(error) => Left(error) }
+        .getOrElse(scala.Right(this)))
   }
 
-  private def validateOnSuccessUpdateEmail(creationId: IdOrCreationReference, supportedCreationIds: List[MDNSendCreationId]): Either[IllegalArgumentException, MDNSendCreationId] =
+  private def validateOnSuccessUpdateEmail(creationId: IdOrCreationReference): Either[IllegalArgumentException, MDNSendCreationId] =
     if (creationId.value.startsWith("#")) {
       val realId = creationId.value.substring(1)
       val validateId: Either[IllegalArgumentException, MDNSendCreationId] = Id.validate(realId).map(id => MDNSendCreationId(id))
-      validateId.flatMap(mdnSendId => if (supportedCreationIds.contains(mdnSendId)) {
+      validateId.flatMap(mdnSendId => if (send.contains(mdnSendId)) {
         scala.Right(mdnSendId)
       } else {
         Left(new IllegalArgumentException(s"${creationId.value} cannot be referenced in current method call"))
