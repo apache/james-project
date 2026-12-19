@@ -138,12 +138,11 @@ public class JPARecipientRewriteTable extends AbstractRecipientRewriteTable {
     public Map<MappingSource, Mappings> getAllMappings() throws RecipientRewriteTableException {
         EntityManager entityManager = entityManagerFactory.createEntityManager();
         try {
-            return (Map<MappingSource, Mappings>) entityManager.createNamedQuery(SELECT_ALL_MAPPINGS_QUERY)
+            return entityManager.createNamedQuery(SELECT_ALL_MAPPINGS_QUERY, JPARecipientRewrite.class)
                 .getResultStream()
-                .collect(Collectors.toMap(
-                    r -> MappingSource.fromUser(((JPARecipientRewrite)r).getUser(), ((JPARecipientRewrite)r).getDomain()),
-                    r -> MappingsImpl.fromRawString(((JPARecipientRewrite)r).getTargetAddress()),
-                    (m1, m2) -> MappingsImpl.from(m1).addAll(m2).build()));
+                .collect(MappingsImpl.groupingBySource(
+                    rewrite -> MappingSource.fromUser(rewrite.getUser(), rewrite.getDomain()),
+                    rewrite -> MappingsImpl.fromRawString(rewrite.getTargetAddress())));
         } catch (PersistenceException e) {
             LOGGER.debug("Failed to get all mappings", e);
             throw new RecipientRewriteTableException("Error while retrieve mappings", e);
