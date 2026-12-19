@@ -18,6 +18,9 @@
  ****************************************************************/
 package org.apache.james.jmap.rfc8621.contract
 
+import java.nio.charset.Charset
+import java.nio.charset.StandardCharsets.{ISO_8859_1, UTF_8}
+
 import io.netty.handler.codec.http.HttpHeaderNames.ACCEPT
 import io.restassured.RestAssured._
 import io.restassured.http.ContentType.JSON
@@ -31,6 +34,8 @@ import org.apache.james.jmap.rfc8621.contract.Fixture._
 import org.apache.james.jmap.rfc8621.contract.tags.CategoryTags
 import org.apache.james.utils.DataProbeImpl
 import org.junit.jupiter.api.{BeforeEach, Tag, Test}
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 object EchoMethodContract {
   private val REQUEST_OBJECT_WITH_UNSUPPORTED_METHOD: String =
@@ -78,6 +83,9 @@ object EchoMethodContract {
       |    ]
       |  ]
       |}""".stripMargin
+
+  private def echoRequest(arguments: String, charset: Charset): Array[Byte] =
+    s"""{"using":["urn:ietf:params:jmap:core"],"methodCalls":[["Core/echo",$arguments,"c1"]]}""".getBytes(charset)
 }
 
 trait EchoMethodContract {
@@ -133,6 +141,52 @@ trait EchoMethodContract {
         |    "status": 400,
         |    "limit": "maxSizeRequest",
         |    "detail": "Request size is exceeded. Was 10000192 but maximum allowed is 10000000"
+        |}""".stripMargin)
+  }
+
+  @Test
+  def apiShouldAcceptNonAsciiCharactersEncodedInUTF8(): Unit = {
+    val response: String = `given`()
+        .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+        .contentType("application/json; charset=UTF-8")
+        .body(echoRequest("""{"clé":"été"}""", UTF_8))
+      .when()
+        .post()
+      .`then`
+        .statusCode(SC_OK)
+        .contentType(JSON)
+      .extract()
+        .body()
+        .asString()
+
+    assertThatJson(response)
+      .inPath("methodResponses[0]")
+      .isEqualTo("""["Core/echo",{"clé":"été"},"c1"]""")
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = Array(
+    """{"arg1":"été"}""",
+    """{"clé":"arg1data"}"""))
+  def apiShouldRejectRequestsThatAreNotValidUTF8(arguments: String): Unit = {
+    val response: String = `given`()
+        .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+        .contentType("application/json; charset=UTF-8")
+        .body(echoRequest(arguments, ISO_8859_1))
+      .when()
+        .post()
+      .`then`
+        .statusCode(SC_BAD_REQUEST)
+        .contentType(JSON)
+      .extract()
+        .body()
+        .asString()
+
+    assertThatJson(response).isEqualTo(
+      """{
+        |    "type": "urn:ietf:params:jmap:error:notJSON",
+        |    "status": 400,
+        |    "detail": "${json-unit.ignore}"
         |}""".stripMargin)
   }
 
