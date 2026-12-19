@@ -21,7 +21,7 @@ package org.apache.james.protocols.pop3.core;
 
 import java.io.IOException;
 import java.util.Collection;
-import java.util.List;
+import java.util.Set;
 
 import org.apache.james.protocols.api.ProtocolSession;
 import org.apache.james.protocols.api.Request;
@@ -31,7 +31,7 @@ import org.apache.james.protocols.pop3.POP3Session;
 import org.apache.james.protocols.pop3.mailbox.MessageMetaData;
 
 import com.google.common.base.Preconditions;
-import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 
 public abstract class POP3MessageCommandDelegate {
 
@@ -59,8 +59,8 @@ public abstract class POP3MessageCommandDelegate {
 
             MessageMetaData data = getMetaData(session, args.getMessageNumber());
 
-            List<String> deletedUidList = session.getAttachment(POP3Session.DELETED_UID_LIST, ProtocolSession.State.Transaction).orElse(ImmutableList.of());
-            if (!deletedUidList.contains(data.getUid())) {
+            Set<String> deletedUids = session.getAttachment(POP3Session.DELETED_UID_LIST, ProtocolSession.State.Transaction).orElse(ImmutableSet.of());
+            if (!deletedUids.contains(data.getUid())) {
                 return handleMessageExists(session, data, args);
             } else {
                 return new POP3Response(POP3Response.ERR_RESPONSE, "Message (" + args.getMessageNumber() + ") already deleted.");
