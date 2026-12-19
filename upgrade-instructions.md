@@ -64,6 +64,7 @@ Change list:
  - [Shipped SMTP and LMTP configurations limit mails to 1000 recipients](#shipped-smtp-and-lmtp-configurations-limit-mails-to-1000-recipients)
  - [Shipped JMAP configurations limit mails to 1000 recipients](#shipped-jmap-configurations-limit-mails-to-1000-recipients)
  - [JMAP identities have at most 256 reply-to and 256 bcc addresses by default](#jmap-identities-have-at-most-256-reply-to-and-256-bcc-addresses-by-default)
+ - [JMAP EmailSubmission/set limits the number of referenced submissions](#jmap-emailsubmissionset-limits-the-number-of-referenced-submissions)
  - [Filters, Sieve vacation replies and contact collection read addresses with mime4j](#filters-sieve-vacation-replies-and-contact-collection-read-addresses-with-mime4j)
  - [POP3 extensions read the deleted messages of a session as a Set](#pop3-extensions-read-the-deleted-messages-of-a-session-as-a-set)
 
@@ -423,6 +424,17 @@ Concerned products: all the products with a JMAP server
 still be read and destroyed, and their other properties updated.
 
 Set `identity.max.addresses` in `jmap.properties` to change this limit, `0` meaning unlimited.
+
+### JMAP EmailSubmission/set limits the number of referenced submissions
+
+Date: 19/12/2026
+
+Concerned products: all the products with a JMAP server
+
+`EmailSubmission/set` now rejects with `requestTooLarge` a call with more than `maxObjectsInSet` entries in `onSuccessUpdateEmail`, or in
+`onSuccessDestroyEmail`. They are counted apart from the submissions created by the call.
+
+Set `set.max.size` in `jmap.properties` to change this limit, 500 by default.
 
 ### Filters, Sieve vacation replies and contact collection read addresses with mime4j
 
