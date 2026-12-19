@@ -22,18 +22,35 @@ package org.apache.james.mailbox.acl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.stream.Stream;
+
 import org.apache.james.core.Username;
 import org.apache.james.mailbox.exception.UnsupportedRightException;
 import org.apache.james.mailbox.model.MailboxACL;
 import org.apache.james.mailbox.model.MailboxACL.Entry;
 import org.apache.james.mailbox.model.MailboxACL.EntryKey;
 import org.apache.james.mailbox.model.MailboxACL.Rfc4314Rights;
+import org.apache.james.mailbox.model.MailboxACL.Right;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import com.google.common.collect.ImmutableList;
 
 class UnionMailboxACLResolverTest {
     private static final Username USER_1 = Username.of("user1");
     private static final Username USER_2 = Username.of("user2");
+
+    private static final List<Username> ACL_USERS = ImmutableList.of(USER_1, USER_2, Username.of("user3"));
+    private static final List<EntryKey> ACL_KEYS = Stream.of("user1", "user2", "user3", "USER1", "$group", "$user1", "$anyone", "$authenticated", "$owner",
+            "anyone", "authenticated", "owner")
+        .flatMap(name -> Stream.of(name, "-" + name))
+        .map(EntryKey::deserialize)
+        .collect(ImmutableList.toImmutableList());
 
     private MailboxACL anyoneRead;
     private MailboxACL anyoneReadNegative;
@@ -631,5 +648,42 @@ class UnionMailboxACLResolverTest {
     void listRightsShouldReturnASingleRequiredGroupForTheOwner() throws UnsupportedRightException {
         assertThat(ownerFullGlobal.listRights(EntryKey.createUserEntryKey(USER_1), USER_1))
             .containsExactly(MailboxACL.FULL_RIGHTS);
+    }
+
+    @Test
+    void userRightsResolverShouldReturnTheSameRightsAsResolveRights() throws Exception {
+        Random random = new Random(42);
+        for (int i = 0; i < 5000; i++) {
+            MailboxACL acl = randomACL(random);
+            UnionMailboxACLResolver testee = new UnionMailboxACLResolver(randomACL(random), MailboxACL.EMPTY);
+            for (Username owner : ACL_USERS) {
+                MailboxACLResolver.UserRightsResolver userRightsResolver = testee.userRightsResolver(acl, owner);
+                for (Username user : ACL_USERS) {
+                    assertThat(userRightsResolver.resolveRights(user))
+                        .describedAs("User %s, owner %s, ACL %s", user, owner, acl)
+                        .isEqualTo(testee.resolveRights(user, acl, owner));
+                }
+                assertThat(userRightsResolver.resolveRights(null))
+                    .isEqualTo(testee.resolveRights(null, acl, owner));
+            }
+        }
+    }
+
+    @Test
+    void userRightsResolverShouldAcceptAMissingACL() throws Exception {
+        assertThat(ownerFullGlobal.userRightsResolver(null, USER_1).resolveRights(USER_1))
+            .isEqualTo(MailboxACL.FULL_RIGHTS);
+    }
+
+    private static MailboxACL randomACL(Random random) {
+        Map<EntryKey, Rfc4314Rights> entries = new HashMap<>();
+        int size = random.nextInt(8);
+        for (int i = 0; i < size; i++) {
+            Right[] rights = Arrays.stream(Right.values())
+                .filter(right -> random.nextBoolean())
+                .toArray(Right[]::new);
+            entries.put(ACL_KEYS.get(random.nextInt(ACL_KEYS.size())), new Rfc4314Rights(rights));
+        }
+        return new MailboxACL(entries);
     }
 }
