@@ -22,8 +22,8 @@ package org.apache.james.jmap.method
 import jakarta.inject.Inject
 import org.apache.james.jmap.api.identity.{IdentityCreationRequest, IdentityRepository}
 import org.apache.james.jmap.api.model.{ForbiddenSendFromException, HtmlSignature, Identity, IdentityName, TextSignature}
-import org.apache.james.jmap.core.SetError
 import org.apache.james.jmap.core.SetError.SetErrorDescription
+import org.apache.james.jmap.core.{JmapRfc8621Configuration, SetError}
 import org.apache.james.jmap.json.IdentitySerializer
 import org.apache.james.jmap.mail.IdentityCreation.{knownProperties, serverSetProperty}
 import org.apache.james.jmap.mail.{IdentityCreationId, IdentityCreationResponse, IdentitySet, IdentitySetParseException, IdentitySetRequest}
@@ -75,7 +75,7 @@ object IdentitySetCreatePerformer {
   }
 }
 
-class IdentitySetCreatePerformer @Inject()(identityRepository: IdentityRepository) {
+class IdentitySetCreatePerformer @Inject()(identityRepository: IdentityRepository, configuration: JmapRfc8621Configuration) {
   def create(request: IdentitySetRequest, mailboxSession: MailboxSession): SMono[CreationResults] =
     SFlux.fromIterable(request.create.getOrElse(Map()))
       .concatMap {
@@ -87,6 +87,7 @@ class IdentitySetCreatePerformer @Inject()(identityRepository: IdentityRepositor
 
   private def parseCreate(jsObject: JsObject): Either[Exception, IdentityCreationRequest] = for {
     validJsObject <- IdentitySet.validateProperties(serverSetProperty, knownProperties, jsObject)
+    _ <- IdentitySet.validateAddressCounts(configuration.maxAddressesInIdentity, validJsObject)
     parsedRequest <- IdentitySerializer.deserializeIdentityCreationRequest(validJsObject).asEither
       .left.map(errors => IdentitySetParseException.from(errors))
   } yield {

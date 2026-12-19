@@ -25,7 +25,7 @@ import org.apache.james.jmap.core.SetError.SetErrorDescription
 import org.apache.james.jmap.core.{AccountId, Properties, SetError, UuidState}
 import org.apache.james.jmap.method.IdentitySetUpdatePerformer.IdentitySetUpdateResponse
 import org.apache.james.jmap.method.{SetRequest, WithAccountId, standardError}
-import play.api.libs.json.{JsObject, JsPath, JsonValidationError}
+import play.api.libs.json.{JsArray, JsObject, JsPath, JsonValidationError}
 
 object IdentitySet {
   def validateProperties(serverSetProperty: Set[String], knownProperties: Set[String], jsObject: JsObject): Either[IdentitySetParseException, JsObject] =
@@ -39,6 +39,16 @@ object IdentitySet {
           SetErrorDescription("Some server-set properties were specified"),
           Some(Properties.toProperties(specifiedServerSetProperties.toSet)))))
       case _ => scala.Right(jsObject)
+    }
+
+  /** Counts the addresses before they are read. 0 means no limit. */
+  def validateAddressCounts(maximum: Int, jsObject: JsObject): Either[IdentitySetParseException, JsObject] =
+    Seq("replyTo", "bcc")
+      .filter(name => maximum > 0 && (jsObject \ name).asOpt[JsArray].exists(_.value.size > maximum)) match {
+      case Seq() => scala.Right(jsObject)
+      case tooLong => Left(IdentitySetParseException(SetError.invalidArguments(
+        SetErrorDescription(s"An identity can not have more than $maximum addresses in a property"),
+        Some(Properties.toProperties(tooLong.toSet)))))
     }
 }
 

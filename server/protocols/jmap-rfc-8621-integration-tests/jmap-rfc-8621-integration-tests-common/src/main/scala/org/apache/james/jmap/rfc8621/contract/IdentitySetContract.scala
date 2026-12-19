@@ -2367,4 +2367,57 @@ trait IdentitySetContract {
            |}""".stripMargin)
   }
 
+  private def postIdentityRequest(request: String): io.restassured.response.ExtractableResponse[io.restassured.response.Response] =
+    `given`
+      .body(request)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+
+  /** Creates an identity in a first request. */
+  private def createIdentityInAPreviousRequest(name: String): String =
+    postIdentityRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:submission"],
+      |  "methodCalls": [["Identity/set", {
+      |    "accountId": "29883977c13473ae7cb7678ef767cbfbaffc8a44a6e463d971d23a65c1dc4af6",
+      |    "create": {"x": {"name": "$name", "email": "${BOB.asString}"}}
+      |  }, "createPrevious"]]
+      |}""".stripMargin)
+      .path[String]("methodResponses[0][1].created.x.id")
+
+  @Test
+  def tooManyAddressesShouldBeRejectedWithoutFailingTheOtherCreationsAndUpdates(): Unit = {
+    val previousId = createIdentityInAPreviousRequest("previous")
+    val addresses = (0 to 256).map(i => s"""{"email": "user$i@domain.tld"}""").mkString("[", ",", "]")
+
+    val response = postIdentityRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:submission"],
+      |  "methodCalls": [
+      |    ["Identity/set", {
+      |      "accountId": "29883977c13473ae7cb7678ef767cbfbaffc8a44a6e463d971d23a65c1dc4af6",
+      |      "create": {
+      |        "valid": {"email": "${BOB.asString}", "replyTo": [{"email": "user@domain.tld"}]},
+      |        "invalid": {"email": "${BOB.asString}", "replyTo": $addresses}
+      |      },
+      |      "update": {"$previousId": {"bcc": $addresses}}
+      |    }, "c1"]
+      |  ]
+      |}""".stripMargin)
+
+    def error(property: String): String =
+      s"""{"type": "invalidArguments", "description": "An identity can not have more than 256 addresses in a property", "properties": ["$property"]}"""
+
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1].created.valid.id")
+      .isPresent
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1].notCreated")
+      .isEqualTo(s"""{"invalid": ${error("replyTo")}}""")
+    assertThatJson(response.body.asString)
+      .inPath("methodResponses[0][1].notUpdated")
+      .isEqualTo(s"""{"$previousId": ${error("bcc")}}""")
+  }
 }
