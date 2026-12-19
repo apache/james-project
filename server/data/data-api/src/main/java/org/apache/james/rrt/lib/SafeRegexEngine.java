@@ -27,6 +27,7 @@ import java.util.stream.IntStream;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.CharMatcher;
 import com.google.common.base.Splitter;
+import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableList;
 import com.google.re2j.Matcher;
 import com.google.re2j.Pattern;
@@ -57,7 +58,7 @@ class SafeRegexEngine implements RegexEngine {
         Matcher matcher = compile(regex).matcher(input);
         if (matcher.matches()) {
             return Optional.of(IntStream.rangeClosed(1, matcher.groupCount())
-                .mapToObj(matcher::group)
+                .mapToObj(i -> Strings.nullToEmpty(matcher.group(i)))
                 .collect(ImmutableList.toImmutableList()));
         }
         return Optional.empty();
