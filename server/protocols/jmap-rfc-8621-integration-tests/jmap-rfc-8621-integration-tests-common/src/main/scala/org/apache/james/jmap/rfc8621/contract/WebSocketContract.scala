@@ -22,6 +22,8 @@ import java.net.{ProtocolException, URI}
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
 
+import io.netty.buffer.Unpooled
+import io.netty.handler.codec.http.websocketx.{ContinuationWebSocketFrame, TextWebSocketFrame, WebSocketFrame => NettyWebSocketFrame}
 import net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson
 import org.apache.james.GuiceJamesServer
 import org.apache.james.core.Username
@@ -44,8 +46,11 @@ import org.awaitility.Durations.ONE_HUNDRED_MILLISECONDS
 import org.awaitility.core.ConditionFactory
 import org.junit.jupiter.api.{BeforeEach, Test, Timeout}
 import play.api.libs.json.{JsString, Json}
+import reactor.core.publisher.{Flux, Mono, Sinks}
 import reactor.core.scala.publisher.SMono
 import reactor.core.scheduler.Schedulers
+import reactor.netty.http.client.{HttpClient, WebsocketClientSpec}
+import reactor.netty.http.websocket.{WebsocketInbound, WebsocketOutbound}
 import sttp.capabilities.WebSockets
 import sttp.client3.monad.IdMonad
 import sttp.client3.okhttp.OkHttpSyncBackend
@@ -236,6 +241,78 @@ trait WebSocketContract {
     assertThatJson(response.toOption.get)
       .node("detail")
       .isString.contains("The request was successfully parsed as JSON but did not match the type signature of the Request object")
+  }
+
+  @Test
+  @Timeout(180)
+  def requestsThatAreNotValidUTF8ShouldBeRejected(server: GuiceJamesServer): Unit = {
+    val responses: List[String] = sendFrames(server,
+      List(textFrame(echo("\"arg\":\"caf\u00e9 x\"").getBytes(StandardCharsets.ISO_8859_1))),
+      List(textFrame(echo("\"caf\u00e9 x\":\"arg\"").getBytes(StandardCharsets.ISO_8859_1))),
+      List(textFrame(echo("\"arg\":\"caf\u00e9 x\"").getBytes(StandardCharsets.UTF_8))))
+
+    assertThat(responses.asJava).hasSize(3)
+    responses.take(2).foreach(response => assertThatJson(response)
+      .whenIgnoringPaths("detail")
+      .isEqualTo("""{
+                   |  "status":400,
+                   |  "detail":"",
+                   |  "type":"urn:ietf:params:jmap:error:notJSON",
+                   |  "requestId":null,
+                   |  "@type":"RequestError"
+                   |}""".stripMargin))
+    assertThatJson(responses(2))
+      .node("methodResponses")
+      .isEqualTo("""[["Core/echo",{"arg":"caf\u00e9 x"},"c1"]]""")
+  }
+
+  @Test
+  @Timeout(180)
+  def requestSplitWithinACharacterShouldBeProcessed(server: GuiceJamesServer): Unit = {
+    val request: Array[Byte] = echo("\"arg\":\"caf\u00e9 x\"").getBytes(StandardCharsets.UTF_8)
+    val (beginning, end) = request.splitAt(request.indexOf(0xC3.toByte) + 1)
+
+    val responses: List[String] = sendFrames(server, List(
+      new TextWebSocketFrame(false, 0, Unpooled.wrappedBuffer(beginning)),
+      new ContinuationWebSocketFrame(true, 0, Unpooled.wrappedBuffer(end))))
+
+    assertThatJson(responses.head)
+      .node("methodResponses")
+      .isEqualTo("""[["Core/echo",{"arg":"caf\u00e9 x"},"c1"]]""")
+  }
+
+  private def echo(arguments: String): String =
+    s"""{"@type":"Request","id":"req-36","using":["urn:ietf:params:jmap:core"],"methodCalls":[["Core/echo",{$arguments},"c1"]]}"""
+
+  private def textFrame(content: Array[Byte]): NettyWebSocketFrame = new TextWebSocketFrame(Unpooled.wrappedBuffer(content))
+
+  // Sends each message once the previous one is answered. Unlike sttp, Netty allows to send any bytes within a text frame.
+  private def sendFrames(server: GuiceJamesServer, messages: List[NettyWebSocketFrame]*): List[String] = {
+    val frames: Sinks.Many[NettyWebSocketFrame] = Sinks.many().unicast().onBackpressureBuffer()
+    val remainingMessages: Iterator[List[NettyWebSocketFrame]] = messages.iterator
+    def sendNextMessage(): Unit =
+      if (remainingMessages.hasNext) {
+        remainingMessages.next().foreach(frame => frames.tryEmitNext(frame))
+      } else {
+        frames.tryEmitComplete()
+      }
+    sendNextMessage()
+
+    HttpClient.create()
+      .headers(headers => headers
+        .add("Authorization", s"Basic ${toBase64(s"${bobUsername.asString}:$BOB_PASSWORD")}")
+        .add("Accept", ACCEPT_RFC8621_VERSION_HEADER))
+      .websocket(WebsocketClientSpec.builder.protocols("jmap").build)
+      .uri(s"ws://127.0.0.1:${server.getProbe(classOf[JmapGuiceProbe]).getJmapPort.getValue}/jmap/ws")
+      .handle[String]((in: WebsocketInbound, out: WebsocketOutbound) => Flux.merge(
+        in.receive().asString()
+          .doOnNext(_ => sendNextMessage())
+          .take(messages.size),
+        out.sendObject(frames.asFlux()).`then`().`then`(Mono.empty[String]())))
+      .collectList()
+      .block(java.time.Duration.ofSeconds(60))
+      .asScala
+      .toList
   }
 
   @Test

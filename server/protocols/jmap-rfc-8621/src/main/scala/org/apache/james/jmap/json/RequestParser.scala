@@ -55,7 +55,7 @@ class RequestParser(maxTokens: Int) {
       case e: CharacterCodingException => throw new JsonParseException(null, "Invalid UTF-8", e)
     }
 
-  def parse(input: String): JsValue = {
+  private def parse(input: String): JsValue = {
     val parser: JsonParser = mapper.getFactory.createParser(input)
     try {
       mapper.readValue(parser, classOf[JsValue])

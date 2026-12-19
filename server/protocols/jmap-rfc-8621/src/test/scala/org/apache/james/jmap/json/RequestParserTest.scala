@@ -61,7 +61,6 @@ class RequestParserTest extends AnyWordSpec with Matchers with TableDrivenProper
         "{a:1}",
         "not json")) { json =>
         resultOf(parser.parse(json.getBytes(UTF_8))) should equal(resultOf(Json.parse(json.getBytes(UTF_8))))
-        resultOf(parser.parse(json)) should equal(resultOf(Json.parse(json)))
       }
     }
 
@@ -84,21 +83,18 @@ class RequestParserTest extends AnyWordSpec with Matchers with TableDrivenProper
     "fail as Json.parse on a too deep document" in {
       val json = "[" * 1001
 
-      resultOf(new RequestParser(10000).parse(json)) should equal(resultOf(Json.parse(json)))
       resultOf(new RequestParser(10000).parse(json.getBytes(UTF_8))) should equal(resultOf(Json.parse(json)))
     }
 
     "accept the maximum number of tokens" in {
       val json = (1 to MAX_TOKENS - 2).mkString("[", ",", "]")
 
-      parser.parse(json) should equal(Json.parse(json))
       parser.parse(json.getBytes(UTF_8)) should equal(Json.parse(json))
     }
 
     "reject more tokens" in {
       val json = (1 to MAX_TOKENS - 1).mkString("[", ",", "]")
 
-      a[TooManyTokensInRequest] should be thrownBy parser.parse(json)
       a[TooManyTokensInRequest] should be thrownBy parser.parse(json.getBytes(UTF_8))
     }
 
