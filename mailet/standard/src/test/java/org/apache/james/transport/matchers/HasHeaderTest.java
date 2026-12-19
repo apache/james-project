@@ -251,4 +251,21 @@ public class HasHeaderTest {
         assertThat(matcher.match(mail)).containsAll(Arrays.asList(new MailAddress("test2@james.apache.org")));
     }
 
+    @Test
+    public void matchShouldOnlyKeepTheRecipientsMatchingEveryCondition() throws MessagingException {
+        matcher.init(FakeMatcherConfig.builder().matcherName("HasHeader").condition(HEADER_NAME_1 + "+" + HEADER_NAME_2).build());
+
+        MailAddress matching = new MailAddress("test@james.apache.org");
+        MailAddress other = new MailAddress("test2@james.apache.org");
+        MimeMessageBuilder globalSecondHeader = MimeMessageBuilder.mimeMessageBuilder().addHeader(HEADER_NAME_2, HEADER_VALUE_2);
+        Mail mail = FakeMail.builder()
+            .name(MailUtil.newId())
+            .mimeMessage(globalSecondHeader.build())
+            .recipients(matching, other)
+            .build();
+        mail.addSpecificHeaderForRecipient(Header.builder().name(HEADER_NAME_1).value(HEADER_VALUE_1).build(), matching);
+
+        assertThat(matcher.match(mail)).containsOnly(matching);
+    }
+
 }
