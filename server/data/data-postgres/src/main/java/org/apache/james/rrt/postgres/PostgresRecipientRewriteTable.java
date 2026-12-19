@@ -34,7 +34,6 @@ import org.apache.james.rrt.lib.Mappings;
 import org.apache.james.rrt.lib.MappingsImpl;
 
 import com.google.common.base.Preconditions;
-import com.google.common.collect.ImmutableMap;
 
 import reactor.core.publisher.Flux;
 
@@ -64,10 +63,7 @@ public class PostgresRecipientRewriteTable extends AbstractRecipientRewriteTable
     @Override
     public Map<MappingSource, Mappings> getAllMappings() {
         return postgresRecipientRewriteTableDAO.getAllMappings()
-            .collect(ImmutableMap.toImmutableMap(
-                Pair::getLeft,
-                pair -> MappingsImpl.fromMappings(pair.getRight()),
-                Mappings::union))
+            .collect(MappingsImpl.groupingBySource(Pair::getLeft, pair -> MappingsImpl.fromMappings(pair.getRight())))
             .block();
     }
 

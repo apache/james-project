@@ -26,9 +26,14 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.StringTokenizer;
+import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Collector;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.apache.james.rrt.lib.Mapping.Type;
@@ -94,6 +99,17 @@ public class MappingsImpl implements Mappings, Serializable {
             .build();
     }
     
+    /**
+     * Groups the mappings of each source, in the order the sources are met. The mappings of a source are sorted once.
+     */
+    public static <T> Collector<T, ?, Map<MappingSource, Mappings>> groupingBySource(Function<T, MappingSource> source, Function<T, Mappings> mappings) {
+        return Collectors.groupingBy(source, LinkedHashMap::new,
+            Collector.of(MappingsImpl::builder,
+                (builder, element) -> builder.addAll(mappings.apply(element)),
+                Builder::merge,
+                Builder::build));
+    }
+
     public static Builder from(Mappings from) {
         Builder builder = new Builder();
         builder.addAll(from);
