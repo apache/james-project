@@ -20,6 +20,8 @@
  * TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE 
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  * ====================================================================
+ * Modified by the Apache James project: bytes out of US-ASCII and sequences 
+ * truncated by the end of the input are handled as malformed input.
  */
 package com.beetstra.jutf7;
 
@@ -27,6 +29,7 @@ import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CoderResult;
+import java.nio.charset.CodingErrorAction;
 
 /**
  * <p>The CharsetDecoder used to decode both variants of the UTF-7 charset and the 
@@ -59,6 +62,8 @@ class UTF7StyleCharsetDecoder extends CharsetDecoder {
 	protected CoderResult decodeLoop(ByteBuffer in, CharBuffer out) {
 		while (in.hasRemaining()) {
 			byte b = in.get();
+			if (b < 0)
+				return malformed(in);
 			if (base64mode) {
 				if (b == unshift) {
 					if (base64bitsWaiting())
@@ -124,6 +129,10 @@ class UTF7StyleCharsetDecoder extends CharsetDecoder {
 		} else {
 			if (strict)
 				return malformed(in);
+			// The state changes below: the JDK needs room to write the replacement right away
+			if (base64bitsWaiting() && malformedInputAction() == CodingErrorAction.REPLACE
+					&& out.remaining() <= replacement().length())
+				return overflow(in);
 			out.put((char) lastRead);
 			if (base64bitsWaiting())
 				result = malformed(in);
@@ -136,8 +145,17 @@ class UTF7StyleCharsetDecoder extends CharsetDecoder {
 	 * @see java.nio.charset.CharsetDecoder#implFlush(java.nio.CharBuffer)
 	 */
 	protected CoderResult implFlush(CharBuffer out) {
-		if ((base64mode && strict) || base64bitsWaiting())
-			return CoderResult.malformedForLength(1);
+		if ((base64mode && strict) || base64bitsWaiting()) {
+			// The JDK does not replace nor ignore what flush reports
+			if (malformedInputAction() == CodingErrorAction.REPORT)
+				return CoderResult.malformedForLength(1);
+			if (malformedInputAction() == CodingErrorAction.REPLACE) {
+				if (out.remaining() < replacement().length())
+					return CoderResult.OVERFLOW;
+				out.put(replacement());
+			}
+			setUnshifted();
+		}
 		return CoderResult.UNDERFLOW;
 	}
 
