@@ -29,7 +29,9 @@ import com.google.common.base.CharMatcher;
 import com.google.common.base.Preconditions;
 import com.google.common.net.InetAddresses;
 
-public class Domain implements Serializable {
+public class Domain implements Serializable, Comparable<Domain> {
+    // The value of the released versions (3.9.1 and before): keeps reading the domains they serialized
+    private static final long serialVersionUID = 2784306301174856179L;
     private static final CharMatcher DASH_MATCHER = CharMatcher.anyOf("-_");
     private static final CharMatcher DIGIT_MATCHER = CharMatcher.inRange('0', '9');
     private static final CharMatcher PART_CHAR_MATCHER = new CharMatcher() {
@@ -126,6 +128,11 @@ public class Domain implements Serializable {
     @Override
     public final int hashCode() {
         return normalizedDomainName.hashCode();
+    }
+
+    @Override
+    public final int compareTo(Domain other) {
+        return normalizedDomainName.compareTo(other.normalizedDomainName);
     }
 
     @Override

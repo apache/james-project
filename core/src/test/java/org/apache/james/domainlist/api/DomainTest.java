@@ -23,6 +23,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.ObjectStreamClass;
+
 import org.apache.commons.lang3.StringUtils;
 import org.apache.james.core.Domain;
 import org.junit.jupiter.api.Test;
@@ -112,5 +114,18 @@ class DomainTest {
     void shouldThrowWhenTooLong() {
         assertThatThrownBy(() -> Domain.of(StringUtils.repeat('a', 254)))
             .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void compareToShouldBeConsistentWithEquals() {
+        assertThat(Domain.of("Example.COM").compareTo(Domain.of("example.com"))).isZero();
+        assertThat(Domain.of("a.example.com").compareTo(Domain.of("b.example.com"))).isNegative();
+        assertThat(Domain.of("b.example.com").compareTo(Domain.of("a.example.com"))).isPositive();
+    }
+
+    @Test
+    void serialVersionUIDShouldNotChange() {
+        assertThat(ObjectStreamClass.lookup(Domain.class).getSerialVersionUID())
+            .isEqualTo(2784306301174856179L);
     }
 }
