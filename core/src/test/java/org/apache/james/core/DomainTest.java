@@ -22,6 +22,7 @@ package org.apache.james.core;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.ObjectStreamClass;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -131,5 +132,18 @@ class DomainTest {
 
         assertThat(Domain.of(domain.asString())).isEqualTo(domain);
         assertThat(domain.asString()).isEqualTo("grå.example");
+    }
+
+    @Test
+    void compareToShouldBeConsistentWithEquals() {
+        assertThat(Domain.of("Example.COM").compareTo(Domain.of("example.com"))).isZero();
+        assertThat(Domain.of("a.example.com").compareTo(Domain.of("b.example.com"))).isNegative();
+        assertThat(Domain.of("b.example.com").compareTo(Domain.of("a.example.com"))).isPositive();
+    }
+
+    @Test
+    void serialVersionUIDShouldNotChange() {
+        assertThat(ObjectStreamClass.lookup(Domain.class).getSerialVersionUID())
+            .isEqualTo(2784306301174856179L);
     }
 }
