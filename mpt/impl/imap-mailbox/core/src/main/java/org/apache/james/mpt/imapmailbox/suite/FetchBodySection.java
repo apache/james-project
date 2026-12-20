@@ -115,4 +115,11 @@ public abstract class FetchBodySection implements ImapTestConstants {
             .withLocale(Locale.US)
             .run("FetchTooManyPartSections");
     }
+
+    @Test
+    public void fetchShouldAnswerEachSectionOfAPart() throws Exception {
+        simpleScriptedTestProtocol
+            .withLocale(Locale.US)
+            .run("FetchSectionsOfAPart");
+    }
 }
