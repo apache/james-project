@@ -259,20 +259,6 @@ class EmailSetUpdatePerformer @Inject() (serializer: EmailSetSerializer,
     }
   }
 
-  private def updateByRange(ranges: List[MessageRange],
-                            metaData: Map[MessageId, Iterable[ComposedMessageIdWithMetaData]],
-                            operation: MessageRange => SMono[Unit]): SMono[Seq[EmailUpdateResult]] =
-    SFlux.fromIterable(ranges)
-      .concatMap(range => {
-        val messageIds = metaData.filter(entry => entry._2.exists(composedId => range.includes(composedId.getComposedMessageId.getUid)))
-          .keys
-          .toSeq
-        operation.apply(range)
-          .`then`(SMono.just(messageIds.map(EmailUpdateSuccess)))
-          .onErrorResume(e => SMono.just(messageIds.map(id => EmailUpdateFailure(EmailSet.asUnparsed(id), e))))
-      })
-      .reduce(Seq[EmailUpdateResult]())( _ ++ _)
-
   private def updateEachMessage(validUpdates: List[(MessageId, ValidatedEmailSetUpdate)],
                                 metaData: Map[MessageId, Iterable[ComposedMessageIdWithMetaData]],
                                 session: MailboxSession): SMono[Seq[EmailUpdateResult]] =
