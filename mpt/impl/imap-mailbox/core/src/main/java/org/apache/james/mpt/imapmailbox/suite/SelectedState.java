@@ -339,4 +339,11 @@ public abstract class SelectedState implements ImapTestConstants {
             .withLocale(Locale.US)
             .run("FetchOverlappingIdRanges");
     }
+
+    @Test
+    public void storeShouldStoreARepeatedUserFlagOnce() throws Exception {
+        simpleScriptedTestProtocol
+            .withLocale(Locale.US)
+            .run("StoreRepeatedUserFlags");
+    }
 }
