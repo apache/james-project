@@ -54,18 +54,10 @@ Change list:
  - [Rspamd and SpamAssassin listeners learn added INBOX messages as ham on demand](#rspamd-and-spamassassin-listeners-learn-added-inbox-messages-as-ham-on-demand)
  - [ManageSieve and POP3 PLAIN and OAuth authentication require TLS by default](#managesieve-and-pop3-plain-and-oauth-authentication-require-tls-by-default)
  - [IMAP literals are limited to 100 MiB by default](#imap-literals-are-limited-to-100-mib-by-default)
- - [IMAP encodes the ampersand following accented characters as RFC 3501 asks for](#imap-encodes-the-ampersand-following-accented-characters-as-rfc-3501-asks-for)
- - [IMAP announces at most 64 user flags per mailbox](#imap-announces-at-most-64-user-flags-per-mailbox)
- - [IMAP FETCH requests at most 256 sections of body parts by default](#imap-fetch-requests-at-most-256-sections-of-body-parts-by-default)
- - [Users can give at most 1000 entries to the ACL of a mailbox by default](#users-can-give-at-most-1000-entries-to-the-acl-of-a-mailbox-by-default)
- - [Mailbox ACL entries of a group named anyone no longer apply to everybody](#mailbox-acl-entries-of-a-group-named-anyone-no-longer-apply-to-everybody)
  - [The james.protocols.mdc.hostname option is removed](#the-jamesprotocolsmdchostname-option-is-removed)
  - [Shipped SMTP and LMTP configurations limit the message size to 50M](#shipped-smtp-and-lmtp-configurations-limit-the-message-size-to-50m)
  - [JAMES-4230 Upgrade all nodes together when the deleted message vault is enabled](#james-4230-upgrade-all-nodes-together-when-the-deleted-message-vault-is-enabled)
- - [Shipped SMTP and LMTP configurations limit mails to 1000 recipients](#shipped-smtp-and-lmtp-configurations-limit-mails-to-1000-recipients)
- - [Shipped JMAP configurations limit mails to 1000 recipients](#shipped-jmap-configurations-limit-mails-to-1000-recipients)
- - [JMAP identities have at most 256 reply-to and 256 bcc addresses by default](#jmap-identities-have-at-most-256-reply-to-and-256-bcc-addresses-by-default)
- - [JMAP EmailSubmission/set limits the number of referenced submissions](#jmap-emailsubmissionset-limits-the-number-of-referenced-submissions)
+ - [Stricter limits against costly requests](#stricter-limits-against-costly-requests)
 
 ### JAMES-4230 Upgrade all nodes together when the deleted message vault is enabled
 
@@ -304,63 +296,6 @@ Concerned products: IMAP servers whose entries do not set `literalSizeLimit`
 and `APPENDLIMIT` announces this limit. Set `literalSizeLimit` on each concerned `imapserver.xml` entry to change it,
 `0` meaning unlimited.
 
-### IMAP encodes the ampersand following accented characters as RFC 3501 asks for
-
-Date: 19/12/2026
-
-Concerned products: all James products enabling IMAP.
-
-The name of a mailbox with an ampersand directly following non ASCII characters, such as `é&`, is now written `&AOk-&-` in
-modified UTF-7 (RFC 3501 section 5.1.3), and no longer `&AOkAJg-`.
-
-IMAP clients can use both forms in their commands: there is nothing to do on the server, and the stored names do not change. A
-client that keeps names in their encoded form might list such a mailbox again until its next synchronisation.
-
-### IMAP announces at most 64 user flags per mailbox
-
-Date: 19/12/2026
-
-Concerned products: all products exposing IMAP
-
-The `FLAGS` and `PERMANENTFLAGS` responses no longer list more than 64 user flags (keywords) for a mailbox: the first ones in
-alphabetical order, hence the ones starting with `$`, as `$Forwarded` or `$Junk`, come first. Stored messages are not changed, and the
-other user flags can still be fetched, stored and searched: `PERMANENTFLAGS` still ends with `\*` when the user can create user flags.
-Some clients may only offer the user flags that are announced.
-
-Set the `james.mailbox.max.applicable.user.flags` system property in `jvm.properties` to change this limit, `0` meaning unlimited.
-
-### Users can give at most 1000 entries to the ACL of a mailbox by default
-
-Date: 19/12/2026
-
-Concerned products: all products exposing IMAP or JMAP
-
-IMAP `SETACL` and JMAP `Mailbox/set` no longer add entries to the ACL of a mailbox beyond 1000 entries. The ACLs that already have more
-entries are kept: they can still be read, and their entries can be changed or removed. James itself and the administrators are not
-limited.
-
-Set the `james.mailbox.max.acl.entries` system property in `jvm.properties` to change this limit, `-1` meaning unlimited.
-
-### Mailbox ACL entries of a group named anyone no longer apply to everybody
-
-Date: 19/12/2026
-
-Concerned products: all James products enabling IMAP or JMAP.
-
-The entry of a group named `anyone` (`$anyone`) in the ACL of a mailbox was read as the special entry `anyone`. It no longer
-applies to everybody. The special entry `anyone` does not change.
-
-### IMAP FETCH requests at most 256 sections of body parts by default
-
-Date: 19/12/2026
-
-Concerned products: all products exposing IMAP
-
-A `FETCH` or `UID FETCH` command requesting more than 256 distinct sections of body parts, as `BODY[1]` and `BODY[1.MIME]`, is now
-answered `NO [LIMIT]`. Sections without part number are not counted.
-
-Set `maxFetchedPartSections` on each concerned `imapserver.xml` entry to change this limit, `0` meaning unlimited.
-
 ### The james.protocols.mdc.hostname option is removed
 
 Date: 05/12/2026
@@ -381,71 +316,23 @@ The shipped configurations now set `maxmessagesize` to `50M` instead of `0` (unl
 as SMTP does. Existing configuration files are not changed. Deployments built on the new samples that accept larger
 messages must raise `maxmessagesize`, `0` meaning unlimited.
 
-### Shipped SMTP and LMTP configurations limit mails to 1000 recipients
+### Stricter limits against costly requests
 
-Date: 19/12/2026
+Date: 20/12/2026
 
-Concerned products: all the products with a SMTP or a LMTP server
+Concerned products: all
 
-The shipped `smtpserver.xml` and `lmtpserver.xml` now enable `MaxRcptHandler`: the recipients after the 1000th one of a mail
-are answered `452 4.5.3`. The accepted recipients are kept: clients are expected to send the mail again to the other ones,
-as defined by RFC 5321.
+James now enforces stricter limits on requests whose cost grows faster than their size. To raise them:
 
-Existing configuration files are not changed, hence have no limit. We recommend adding the handler at the beginning of each
-`handlerchain` of `smtpserver.xml` and `lmtpserver.xml`:
-
-```xml
-<handler class="org.apache.james.smtpserver.fastfail.MaxRcptHandler">
-    <maxRcpt>1000</maxRcpt>
-</handler>
-```
-
-`RemoteDelivery` only sends the mail again to the other recipients when `sendpartial` is `true`, and counts each 1000
-recipients as a retry: the recipients remaining after `maxRetries` bounce. Raise `maxRcpt` on the servers receiving mails with
-more recipients from another James server.
-
-For the servers already configuring `MaxRcptHandler`, `0` now means no limit and a missing `maxRcpt` means 1000, instead of
-refusing all the recipients. Negative values prevent the startup.
-
-### Shipped JMAP configurations limit mails to 1000 recipients
-
-Date: 19/12/2026
-
-Concerned products: all the products with a JMAP server
-
-The shipped `jmap.properties` now enable `MaxRcptEmailSubmissionSetValidation`: `EmailSubmission/set` rejects the mails with
-more than 1000 recipients with a `tooManyRecipients` error.
-
-Existing configuration files are not changed, hence have no limit. We recommend adding to `jmap.properties`, after the
-validations already listed if any:
-
-```
-send.extra.validations=MaxRcptEmailSubmissionSetValidation
-send.max.rcpt=1000
-```
-
-### JMAP identities have at most 256 reply-to and 256 bcc addresses by default
-
-Date: 19/12/2026
-
-Concerned products: all the products with a JMAP server
-
-`Identity/set` now rejects with `invalidArguments` the creations and the updates setting more than 256 addresses in `replyTo`, or in
-`bcc`. The other creations and updates of the call are not affected. Identities already stored with more addresses are kept: they can
-still be read and destroyed, and their other properties updated.
-
-Set `identity.max.addresses` in `jmap.properties` to change this limit, `0` meaning unlimited.
-
-### JMAP EmailSubmission/set limits the number of referenced submissions
-
-Date: 19/12/2026
-
-Concerned products: all the products with a JMAP server
-
-`EmailSubmission/set` now rejects with `requestTooLarge` a call with more than `maxObjectsInSet` entries in `onSuccessUpdateEmail`, or in
-`onSuccessDestroyEmail`. They are counted apart from the submissions created by the call.
-
-Set `set.max.size` in `jmap.properties` to change this limit, 500 by default.
+| Limit | Where | Option | Default |
+|---|---|---|---|
+| User flags announced per IMAP mailbox | `jvm.properties` | `james.mailbox.max.applicable.user.flags` (`0`: unlimited) | 64 |
+| Entries users can give to the ACL of a mailbox | `jvm.properties` | `james.mailbox.max.acl.entries` (`-1`: unlimited) | 1000 |
+| Sections of body parts of an IMAP FETCH | `imapserver.xml` | `maxFetchedPartSections` (`0`: unlimited) | 256 |
+| Recipients of a SMTP or LMTP mail | `smtpserver.xml`, `lmtpserver.xml` | `maxRcpt` of `MaxRcptHandler` (`0`: unlimited) | 1000 in the shipped configurations |
+| Recipients of a JMAP mail | `jmap.properties` | `send.max.rcpt` of `MaxRcptEmailSubmissionSetValidation` | 1000 in the shipped configurations |
+| Reply-to and bcc addresses of a JMAP identity | `jmap.properties` | `identity.max.addresses` (`0`: unlimited) | 256 |
+| `onSuccessUpdateEmail` and `onSuccessDestroyEmail` entries of EmailSubmission/set | `jmap.properties` | `set.max.size` | 500 |
 
 ### POP3 UIDL unique-ids include the mailbox UIDVALIDITY
 
