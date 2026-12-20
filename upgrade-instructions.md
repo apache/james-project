@@ -67,7 +67,6 @@ Change list:
  - [JMAP identities have at most 256 reply-to and 256 bcc addresses by default](#jmap-identities-have-at-most-256-reply-to-and-256-bcc-addresses-by-default)
  - [JMAP EmailSubmission/set limits the number of referenced submissions](#jmap-emailsubmissionset-limits-the-number-of-referenced-submissions)
  - [Filters, Sieve vacation replies and contact collection read addresses with mime4j](#filters-sieve-vacation-replies-and-contact-collection-read-addresses-with-mime4j)
- - [POP3 extensions read the deleted messages of a session as a Set](#pop3-extensions-read-the-deleted-messages-of-a-session-as-a-set)
 
 ### JAMES-4230 Upgrade all nodes together when the deleted message vault is enabled
 
@@ -497,15 +496,6 @@ written again, as `bob@d.tld` or `"bob@d.tld" <bob@d.tld>`. So must `Jane Doe (S
 its first address: it is compared as a whole.
 
 The checks of the `From` and `Sender` headers are unchanged.
-
-### POP3 extensions read the deleted messages of a session as a Set
-
-Date: 19/12/2026
-
-Concerned products: POP3 servers with custom command handlers
-
-`POP3Session.DELETED_UID_LIST` now holds a `Set<String>` instead of a `List<String>`. Extensions using this session
-attachment must be adapted and compiled again. The set keeps the order of the deletions.
 
 ### POP3 UIDL unique-ids include the mailbox UIDVALIDITY
 
