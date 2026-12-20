@@ -71,6 +71,8 @@ object EmailBodyPart {
   val MDN_TYPE: Type = Type("message/disposition-notification")
   val MULTIPART_ALTERNATIVE: Type = Type("multipart/alternative")
   val FILENAME_PREFIX = "name"
+  // As Converter7Bit does: the multiparts nested deeper are presented without their parts
+  val MAX_MIME_DEPTH = 32
 
   val defaultProperties: Properties = Properties("partId", "blobId", "size", "name", "type", "charset", "disposition", "cid", "language", "location")
   val allowedProperties: Properties = defaultProperties ++ Properties("subParts", "headers")
@@ -100,14 +102,16 @@ object EmailBodyPart {
   }
 
   def of(properties: Option[Properties], zoneId: ZoneId, blobId: BlobId, message: Message): Try[EmailBodyPart] =
-    of(properties, zoneId, blobId, PartId(1), message).map(_._1)
+    of(properties, zoneId, blobId, PartId(1), 0, message).map(_._1)
 
-  private def of(properties: Option[Properties], zoneId: ZoneId, blobId: BlobId, partId: PartId, entity: Entity): Try[(EmailBodyPart, PartId)] =
+  private def of(properties: Option[Properties], zoneId: ZoneId, blobId: BlobId, partId: PartId, depth: Int, entity: Entity): Try[(EmailBodyPart, PartId)] =
     entity.getBody match {
-      case multipart: Multipart =>
+      // The nesting of a received mail is not bounded: past the bound, a multipart is presented without its parts, nor a
+      // blob id, as writing its content would walk all of them again
+      case multipart: Multipart if depth < EmailBodyPart.MAX_MIME_DEPTH =>
         val scanResults: Try[List[(Option[EmailBodyPart], PartId)]] = multipart.getBodyParts
           .asScala.toList
-          .scanLeft[Try[(Option[EmailBodyPart], PartId)]](Success((None, partId)))(traverse(properties, zoneId, blobId))
+          .scanLeft[Try[(Option[EmailBodyPart], PartId)]](Success((None, partId)))(traverse(properties, zoneId, blobId, depth + 1))
           .sequence
         val highestPartIdValidation: Try[PartId] = scanResults.map(list => list.map(_._2).reverse.headOption.getOrElse(partId))
         val childrenValidation: Try[List[EmailBodyPart]] = scanResults.map(list => list.flatMap(_._1))
@@ -117,17 +121,19 @@ object EmailBodyPart {
               case (children, highestPartId) => of(properties, zoneId, None, partId, entity, Some(children))
                 .map(part => (part, highestPartId))
             }
+      case _: Multipart => of(properties, zoneId, None, partId, entity, Some(Nil))
+          .map(part => (part, partId))
       case _ => BlobId.of(blobId, partId)
           .flatMap(blobId => of(properties, zoneId, Some(blobId), partId, entity, None))
           .map(part => (part, partId))
     }
 
-  private def traverse(properties: Option[Properties], zoneId: ZoneId, blobId: BlobId)(acc: Try[(Option[EmailBodyPart], PartId)], entity: Entity): Try[(Option[EmailBodyPart], PartId)] = {
+  private def traverse(properties: Option[Properties], zoneId: ZoneId, blobId: BlobId, depth: Int)(acc: Try[(Option[EmailBodyPart], PartId)], entity: Entity): Try[(Option[EmailBodyPart], PartId)] = {
     acc.flatMap {
       case (_, previousPartId) =>
         val partId = previousPartId.next
 
-        of(properties, zoneId, blobId, partId, entity)
+        of(properties, zoneId, blobId, partId, depth, entity)
           .map({
             case (part, partId) => (Some(part), partId)
           })

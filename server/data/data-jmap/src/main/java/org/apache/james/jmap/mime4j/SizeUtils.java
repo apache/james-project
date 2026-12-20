@@ -21,6 +21,8 @@ package org.apache.james.jmap.mime4j;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.ArrayDeque;
+import java.util.Deque;
 
 import org.apache.james.mime4j.dom.Body;
 import org.apache.james.mime4j.dom.Entity;
@@ -41,15 +43,8 @@ import com.google.common.io.CountingOutputStream;
 
 public class SizeUtils {
     public static long sizeOf(Entity entity) throws IOException {
-        if (entity instanceof BodyPart) {
-            BodyPart bodyPart = (BodyPart) entity;
-
-            return sizeOf(bodyPart.getBody());
-        }
-        if (entity instanceof MessageImpl) {
-            MessageImpl bodyPart = (MessageImpl) entity;
-
-            return sizeOf(bodyPart.getBody());
+        if (entity instanceof BodyPart || entity instanceof MessageImpl) {
+            return sizeOf(entity.getBody());
         }
         CountingOutputStream countingOutputStream = new CountingOutputStream(OutputStream.nullOutputStream());
         DefaultMessageWriter defaultMessageWriter = new DefaultMessageWriter();
@@ -64,29 +59,45 @@ public class SizeUtils {
         return countingOutputStream.getCount();
     }
 
+    // The sizes of the nested bodies are summed with an explicit stack: the nesting of a received mail is not bounded
     public static long sizeOf(Body body) throws IOException {
-        if (body instanceof FakeBinaryBody) {
-            return ((FakeBinaryBody) body).getSize();
+        long result = 0;
+        Deque<Body> toVisit = new ArrayDeque<>();
+        toVisit.push(body);
+        while (!toVisit.isEmpty()) {
+            Body current = toVisit.pop();
+            if (current instanceof FakeBinaryBody fakeBinaryBody) {
+                result += fakeBinaryBody.getSize();
+            } else if (current instanceof SingleBody singleBody) {
+                result += singleBody.size();
+            } else if (current instanceof Multipart multipart) {
+                result += sizeOfMultipartFraming(multipart);
+                for (Entity bodyPart : multipart.getBodyParts()) {
+                    if (bodyPart instanceof BodyPart || bodyPart instanceof MessageImpl) {
+                        toVisit.push(bodyPart.getBody());
+                    } else {
+                        result += sizeOf(bodyPart);
+                    }
+                }
+            } else if (current instanceof Message message) {
+                result += sizeOf(message.getHeader());
+                toVisit.push(message.getBody());
+            } else {
+                CountingOutputStream countingOutputStream = new CountingOutputStream(OutputStream.nullOutputStream());
+                DefaultMessageWriter defaultMessageWriter = new DefaultMessageWriter();
+                defaultMessageWriter.writeBody(current, countingOutputStream);
+                result += countingOutputStream.getCount();
+            }
         }
-        if (body instanceof SingleBody) {
-            return ((SingleBody) body).size();
-        }
-        if (body instanceof Multipart) {
-            return sizeOfMultipart((Multipart) body);
-        }
-        if (body instanceof Message) {
-            Message message = (Message) body;
-            return sizeOf(message.getHeader()) + sizeOf(message.getBody());
-        }
-        CountingOutputStream countingOutputStream = new CountingOutputStream(OutputStream.nullOutputStream());
-        DefaultMessageWriter defaultMessageWriter = new DefaultMessageWriter();
-        defaultMessageWriter.writeBody(body, countingOutputStream);
-        return countingOutputStream.getCount();
+        return result;
     }
 
-    // Inspired from DefaultMessageWriter
-    public static long sizeOfMultipart(Multipart multipart)
-        throws IOException {
+    public static long sizeOfMultipart(Multipart multipart) throws IOException {
+        return sizeOf(multipart);
+    }
+
+    // Inspired from DefaultMessageWriter: the multipart without the bodies of its parts
+    private static long sizeOfMultipartFraming(Multipart multipart) throws IOException {
         long result = 0;
         ContentTypeField contentType = getContentType(multipart);
 
@@ -108,7 +119,6 @@ public class SizeUtils {
         for (Entity bodyPart : multipart.getBodyParts()) {
             result += 2 + boundary.length() + 2; // -- boudary CRLF
             result += sizeOf(bodyPart.getHeader());
-            result += sizeOf(bodyPart);
             result += 2; // CRLF
         }
 
