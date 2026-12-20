@@ -396,7 +396,7 @@ class EmailSubmissionSetMethod @Inject()(serializer: EmailSubmissionSetSerialize
       case Success(addresses) => Option(addresses).toList.flatten
       case Failure(e: AddressException) =>
         val rawHeader: String = Option(mimeMessage.getHeader(rawHeaderName, ",")).getOrElse("")
-        val faultyAddress: String = Try(AddressHelper.parseHeader(rawHeader).toList).getOrElse(List())
+        val faultyAddress: String = Try(AddressHelper.readMailboxes(rawHeader).toList).getOrElse(List())
           .find(address => Try(address.validate()).isFailure)
           .map(_.getAddress)
           .getOrElse(rawHeader)

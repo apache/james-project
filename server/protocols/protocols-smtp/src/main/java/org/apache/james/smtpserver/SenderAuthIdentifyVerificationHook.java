@@ -207,7 +207,7 @@ public class SenderAuthIdentifyVerificationHook extends AbstractSenderAuthIdenti
         if (from instanceof InternetAddress internetAddress) {
             try {
                 if (internetAddress.isGroup()) {
-                    InternetAddress[] addressGroup = AddressHelper.parseGroup(internetAddress);
+                    InternetAddress[] addressGroup = AddressHelper.readGroupMembers(internetAddress);
                     if (session.getUsername() != null && addressGroup.length == 0) {
                         return true;
                     }
