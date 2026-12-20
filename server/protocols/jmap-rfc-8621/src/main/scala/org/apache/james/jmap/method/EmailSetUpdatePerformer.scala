@@ -260,11 +260,13 @@ class EmailSetUpdatePerformer @Inject() (serializer: EmailSetSerializer,
         val messageIds = metaData.filter(entry => entry._2.exists(composedId => range.includes(composedId.getComposedMessageId.getUid)))
           .keys
           .toSeq
-        operation.apply(range)
+        // The flags are computed by the operation, which can reject them before returning its publisher
+        SMono.defer(() => operation.apply(range))
           .`then`(SMono.just(messageIds.map(EmailUpdateSuccess)))
           .onErrorResume(e => SMono.just(messageIds.map(id => EmailUpdateFailure(EmailSet.asUnparsed(id), e))))
       })
-      .reduce(Seq[EmailUpdateResult]())( _ ++ _)
+      .collectSeq()
+      .map(_.flatten)
 
   private def updateEachMessage(validUpdates: List[(MessageId, ValidatedEmailSetUpdate)],
                                 metaData: Map[MessageId, Iterable[ComposedMessageIdWithMetaData]],

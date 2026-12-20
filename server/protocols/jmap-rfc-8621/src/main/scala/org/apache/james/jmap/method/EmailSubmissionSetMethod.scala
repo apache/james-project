@@ -245,7 +245,7 @@ class EmailSubmissionSetMethod @Inject()(serializer: EmailSubmissionSetSerialize
       request.create
         .getOrElse(Map.empty)
         .view)
-      .fold[SMono[(CreationResults, ProcessingContext)]](SMono.just((CreationResults(Nil), processingContext))) {
+      .fold[SMono[(CreationResults, ProcessingContext)]](SMono.just((CreationResults(Vector.empty), processingContext))) {
         (acc: SMono[(CreationResults, ProcessingContext)], elem: (EmailSubmissionCreationId, JsObject)) => {
           val (emailSubmissionCreationId, jsObject) = elem
           acc.flatMap {
