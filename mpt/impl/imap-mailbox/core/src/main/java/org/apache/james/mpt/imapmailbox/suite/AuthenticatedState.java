@@ -150,6 +150,11 @@ public abstract class AuthenticatedState extends BasicImapCommands {
     }
 
     @Test
+    public void aclEntriesShouldBeLimited() throws Exception {
+        simpleScriptedTestProtocol.run("AclEntriesLimit");
+    }
+
+    @Test
     public void testListUtf8() throws Exception {
         simpleScriptedTestProtocol.run("ListUtf8");
     }
