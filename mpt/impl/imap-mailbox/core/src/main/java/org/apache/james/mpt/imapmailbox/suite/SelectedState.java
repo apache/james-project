@@ -332,4 +332,11 @@ public abstract class SelectedState implements ImapTestConstants {
         simpleScriptedTestProtocol
             .run("SearchSaveDate");
     }
+
+    @Test
+    public void fetchShouldDesignateEachMessageOnceWithOverlappingRanges() throws Exception {
+        simpleScriptedTestProtocol
+            .withLocale(Locale.US)
+            .run("FetchOverlappingIdRanges");
+    }
 }
