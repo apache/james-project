@@ -1,0 +1,2043 @@
+################################################################
+# Licensed to the Apache Software Foundation (ASF) under one   #
+# or more contributor license agreements.  See the NOTICE file #
+# distributed with this work for additional information        #
+# regarding copyright ownership.  The ASF licenses this file   #
+# to you under the Apache License, Version 2.0 (the            #
+# "License"); you may not use this file except in compliance   #
+# with the License.  You may obtain a copy of the License at   #
+#                                                              #
+#   http://www.apache.org/licenses/LICENSE-2.0                 #
+#                                                              #
+# Unless required by applicable law or agreed to in writing,   #
+# software distributed under the License is distributed on an  #
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY       #
+# KIND, either express or implied.  See the License for the    #
+# specific language governing permissions and limitations      #
+# under the License.                                           #
+################################################################
+
+C: a1 CREATE shared
+S: a1 OK \[MAILBOXID \(.+\)\] CREATE completed.
+
+# Users can give up to 1000 entries to the ACL of a mailbox
+C: s1 SETACL shared user0001 lr
+S: s1 OK SETACL completed.
+C: s2 SETACL shared user0002 lr
+S: s2 OK SETACL completed.
+C: s3 SETACL shared user0003 lr
+S: s3 OK SETACL completed.
+C: s4 SETACL shared user0004 lr
+S: s4 OK SETACL completed.
+C: s5 SETACL shared user0005 lr
+S: s5 OK SETACL completed.
+C: s6 SETACL shared user0006 lr
+S: s6 OK SETACL completed.
+C: s7 SETACL shared user0007 lr
+S: s7 OK SETACL completed.
+C: s8 SETACL shared user0008 lr
+S: s8 OK SETACL completed.
+C: s9 SETACL shared user0009 lr
+S: s9 OK SETACL completed.
+C: s10 SETACL shared user0010 lr
+S: s10 OK SETACL completed.
+C: s11 SETACL shared user0011 lr
+S: s11 OK SETACL completed.
+C: s12 SETACL shared user0012 lr
+S: s12 OK SETACL completed.
+C: s13 SETACL shared user0013 lr
+S: s13 OK SETACL completed.
+C: s14 SETACL shared user0014 lr
+S: s14 OK SETACL completed.
+C: s15 SETACL shared user0015 lr
+S: s15 OK SETACL completed.
+C: s16 SETACL shared user0016 lr
+S: s16 OK SETACL completed.
+C: s17 SETACL shared user0017 lr
+S: s17 OK SETACL completed.
+C: s18 SETACL shared user0018 lr
+S: s18 OK SETACL completed.
+C: s19 SETACL shared user0019 lr
+S: s19 OK SETACL completed.
+C: s20 SETACL shared user0020 lr
+S: s20 OK SETACL completed.
+C: s21 SETACL shared user0021 lr
+S: s21 OK SETACL completed.
+C: s22 SETACL shared user0022 lr
+S: s22 OK SETACL completed.
+C: s23 SETACL shared user0023 lr
+S: s23 OK SETACL completed.
+C: s24 SETACL shared user0024 lr
+S: s24 OK SETACL completed.
+C: s25 SETACL shared user0025 lr
+S: s25 OK SETACL completed.
+C: s26 SETACL shared user0026 lr
+S: s26 OK SETACL completed.
+C: s27 SETACL shared user0027 lr
+S: s27 OK SETACL completed.
+C: s28 SETACL shared user0028 lr
+S: s28 OK SETACL completed.
+C: s29 SETACL shared user0029 lr
+S: s29 OK SETACL completed.
+C: s30 SETACL shared user0030 lr
+S: s30 OK SETACL completed.
+C: s31 SETACL shared user0031 lr
+S: s31 OK SETACL completed.
+C: s32 SETACL shared user0032 lr
+S: s32 OK SETACL completed.
+C: s33 SETACL shared user0033 lr
+S: s33 OK SETACL completed.
+C: s34 SETACL shared user0034 lr
+S: s34 OK SETACL completed.
+C: s35 SETACL shared user0035 lr
+S: s35 OK SETACL completed.
+C: s36 SETACL shared user0036 lr
+S: s36 OK SETACL completed.
+C: s37 SETACL shared user0037 lr
+S: s37 OK SETACL completed.
+C: s38 SETACL shared user0038 lr
+S: s38 OK SETACL completed.
+C: s39 SETACL shared user0039 lr
+S: s39 OK SETACL completed.
+C: s40 SETACL shared user0040 lr
+S: s40 OK SETACL completed.
+C: s41 SETACL shared user0041 lr
+S: s41 OK SETACL completed.
+C: s42 SETACL shared user0042 lr
+S: s42 OK SETACL completed.
+C: s43 SETACL shared user0043 lr
+S: s43 OK SETACL completed.
+C: s44 SETACL shared user0044 lr
+S: s44 OK SETACL completed.
+C: s45 SETACL shared user0045 lr
+S: s45 OK SETACL completed.
+C: s46 SETACL shared user0046 lr
+S: s46 OK SETACL completed.
+C: s47 SETACL shared user0047 lr
+S: s47 OK SETACL completed.
+C: s48 SETACL shared user0048 lr
+S: s48 OK SETACL completed.
+C: s49 SETACL shared user0049 lr
+S: s49 OK SETACL completed.
+C: s50 SETACL shared user0050 lr
+S: s50 OK SETACL completed.
+C: s51 SETACL shared user0051 lr
+S: s51 OK SETACL completed.
+C: s52 SETACL shared user0052 lr
+S: s52 OK SETACL completed.
+C: s53 SETACL shared user0053 lr
+S: s53 OK SETACL completed.
+C: s54 SETACL shared user0054 lr
+S: s54 OK SETACL completed.
+C: s55 SETACL shared user0055 lr
+S: s55 OK SETACL completed.
+C: s56 SETACL shared user0056 lr
+S: s56 OK SETACL completed.
+C: s57 SETACL shared user0057 lr
+S: s57 OK SETACL completed.
+C: s58 SETACL shared user0058 lr
+S: s58 OK SETACL completed.
+C: s59 SETACL shared user0059 lr
+S: s59 OK SETACL completed.
+C: s60 SETACL shared user0060 lr
+S: s60 OK SETACL completed.
+C: s61 SETACL shared user0061 lr
+S: s61 OK SETACL completed.
+C: s62 SETACL shared user0062 lr
+S: s62 OK SETACL completed.
+C: s63 SETACL shared user0063 lr
+S: s63 OK SETACL completed.
+C: s64 SETACL shared user0064 lr
+S: s64 OK SETACL completed.
+C: s65 SETACL shared user0065 lr
+S: s65 OK SETACL completed.
+C: s66 SETACL shared user0066 lr
+S: s66 OK SETACL completed.
+C: s67 SETACL shared user0067 lr
+S: s67 OK SETACL completed.
+C: s68 SETACL shared user0068 lr
+S: s68 OK SETACL completed.
+C: s69 SETACL shared user0069 lr
+S: s69 OK SETACL completed.
+C: s70 SETACL shared user0070 lr
+S: s70 OK SETACL completed.
+C: s71 SETACL shared user0071 lr
+S: s71 OK SETACL completed.
+C: s72 SETACL shared user0072 lr
+S: s72 OK SETACL completed.
+C: s73 SETACL shared user0073 lr
+S: s73 OK SETACL completed.
+C: s74 SETACL shared user0074 lr
+S: s74 OK SETACL completed.
+C: s75 SETACL shared user0075 lr
+S: s75 OK SETACL completed.
+C: s76 SETACL shared user0076 lr
+S: s76 OK SETACL completed.
+C: s77 SETACL shared user0077 lr
+S: s77 OK SETACL completed.
+C: s78 SETACL shared user0078 lr
+S: s78 OK SETACL completed.
+C: s79 SETACL shared user0079 lr
+S: s79 OK SETACL completed.
+C: s80 SETACL shared user0080 lr
+S: s80 OK SETACL completed.
+C: s81 SETACL shared user0081 lr
+S: s81 OK SETACL completed.
+C: s82 SETACL shared user0082 lr
+S: s82 OK SETACL completed.
+C: s83 SETACL shared user0083 lr
+S: s83 OK SETACL completed.
+C: s84 SETACL shared user0084 lr
+S: s84 OK SETACL completed.
+C: s85 SETACL shared user0085 lr
+S: s85 OK SETACL completed.
+C: s86 SETACL shared user0086 lr
+S: s86 OK SETACL completed.
+C: s87 SETACL shared user0087 lr
+S: s87 OK SETACL completed.
+C: s88 SETACL shared user0088 lr
+S: s88 OK SETACL completed.
+C: s89 SETACL shared user0089 lr
+S: s89 OK SETACL completed.
+C: s90 SETACL shared user0090 lr
+S: s90 OK SETACL completed.
+C: s91 SETACL shared user0091 lr
+S: s91 OK SETACL completed.
+C: s92 SETACL shared user0092 lr
+S: s92 OK SETACL completed.
+C: s93 SETACL shared user0093 lr
+S: s93 OK SETACL completed.
+C: s94 SETACL shared user0094 lr
+S: s94 OK SETACL completed.
+C: s95 SETACL shared user0095 lr
+S: s95 OK SETACL completed.
+C: s96 SETACL shared user0096 lr
+S: s96 OK SETACL completed.
+C: s97 SETACL shared user0097 lr
+S: s97 OK SETACL completed.
+C: s98 SETACL shared user0098 lr
+S: s98 OK SETACL completed.
+C: s99 SETACL shared user0099 lr
+S: s99 OK SETACL completed.
+C: s100 SETACL shared user0100 lr
+S: s100 OK SETACL completed.
+C: s101 SETACL shared user0101 lr
+S: s101 OK SETACL completed.
+C: s102 SETACL shared user0102 lr
+S: s102 OK SETACL completed.
+C: s103 SETACL shared user0103 lr
+S: s103 OK SETACL completed.
+C: s104 SETACL shared user0104 lr
+S: s104 OK SETACL completed.
+C: s105 SETACL shared user0105 lr
+S: s105 OK SETACL completed.
+C: s106 SETACL shared user0106 lr
+S: s106 OK SETACL completed.
+C: s107 SETACL shared user0107 lr
+S: s107 OK SETACL completed.
+C: s108 SETACL shared user0108 lr
+S: s108 OK SETACL completed.
+C: s109 SETACL shared user0109 lr
+S: s109 OK SETACL completed.
+C: s110 SETACL shared user0110 lr
+S: s110 OK SETACL completed.
+C: s111 SETACL shared user0111 lr
+S: s111 OK SETACL completed.
+C: s112 SETACL shared user0112 lr
+S: s112 OK SETACL completed.
+C: s113 SETACL shared user0113 lr
+S: s113 OK SETACL completed.
+C: s114 SETACL shared user0114 lr
+S: s114 OK SETACL completed.
+C: s115 SETACL shared user0115 lr
+S: s115 OK SETACL completed.
+C: s116 SETACL shared user0116 lr
+S: s116 OK SETACL completed.
+C: s117 SETACL shared user0117 lr
+S: s117 OK SETACL completed.
+C: s118 SETACL shared user0118 lr
+S: s118 OK SETACL completed.
+C: s119 SETACL shared user0119 lr
+S: s119 OK SETACL completed.
+C: s120 SETACL shared user0120 lr
+S: s120 OK SETACL completed.
+C: s121 SETACL shared user0121 lr
+S: s121 OK SETACL completed.
+C: s122 SETACL shared user0122 lr
+S: s122 OK SETACL completed.
+C: s123 SETACL shared user0123 lr
+S: s123 OK SETACL completed.
+C: s124 SETACL shared user0124 lr
+S: s124 OK SETACL completed.
+C: s125 SETACL shared user0125 lr
+S: s125 OK SETACL completed.
+C: s126 SETACL shared user0126 lr
+S: s126 OK SETACL completed.
+C: s127 SETACL shared user0127 lr
+S: s127 OK SETACL completed.
+C: s128 SETACL shared user0128 lr
+S: s128 OK SETACL completed.
+C: s129 SETACL shared user0129 lr
+S: s129 OK SETACL completed.
+C: s130 SETACL shared user0130 lr
+S: s130 OK SETACL completed.
+C: s131 SETACL shared user0131 lr
+S: s131 OK SETACL completed.
+C: s132 SETACL shared user0132 lr
+S: s132 OK SETACL completed.
+C: s133 SETACL shared user0133 lr
+S: s133 OK SETACL completed.
+C: s134 SETACL shared user0134 lr
+S: s134 OK SETACL completed.
+C: s135 SETACL shared user0135 lr
+S: s135 OK SETACL completed.
+C: s136 SETACL shared user0136 lr
+S: s136 OK SETACL completed.
+C: s137 SETACL shared user0137 lr
+S: s137 OK SETACL completed.
+C: s138 SETACL shared user0138 lr
+S: s138 OK SETACL completed.
+C: s139 SETACL shared user0139 lr
+S: s139 OK SETACL completed.
+C: s140 SETACL shared user0140 lr
+S: s140 OK SETACL completed.
+C: s141 SETACL shared user0141 lr
+S: s141 OK SETACL completed.
+C: s142 SETACL shared user0142 lr
+S: s142 OK SETACL completed.
+C: s143 SETACL shared user0143 lr
+S: s143 OK SETACL completed.
+C: s144 SETACL shared user0144 lr
+S: s144 OK SETACL completed.
+C: s145 SETACL shared user0145 lr
+S: s145 OK SETACL completed.
+C: s146 SETACL shared user0146 lr
+S: s146 OK SETACL completed.
+C: s147 SETACL shared user0147 lr
+S: s147 OK SETACL completed.
+C: s148 SETACL shared user0148 lr
+S: s148 OK SETACL completed.
+C: s149 SETACL shared user0149 lr
+S: s149 OK SETACL completed.
+C: s150 SETACL shared user0150 lr
+S: s150 OK SETACL completed.
+C: s151 SETACL shared user0151 lr
+S: s151 OK SETACL completed.
+C: s152 SETACL shared user0152 lr
+S: s152 OK SETACL completed.
+C: s153 SETACL shared user0153 lr
+S: s153 OK SETACL completed.
+C: s154 SETACL shared user0154 lr
+S: s154 OK SETACL completed.
+C: s155 SETACL shared user0155 lr
+S: s155 OK SETACL completed.
+C: s156 SETACL shared user0156 lr
+S: s156 OK SETACL completed.
+C: s157 SETACL shared user0157 lr
+S: s157 OK SETACL completed.
+C: s158 SETACL shared user0158 lr
+S: s158 OK SETACL completed.
+C: s159 SETACL shared user0159 lr
+S: s159 OK SETACL completed.
+C: s160 SETACL shared user0160 lr
+S: s160 OK SETACL completed.
+C: s161 SETACL shared user0161 lr
+S: s161 OK SETACL completed.
+C: s162 SETACL shared user0162 lr
+S: s162 OK SETACL completed.
+C: s163 SETACL shared user0163 lr
+S: s163 OK SETACL completed.
+C: s164 SETACL shared user0164 lr
+S: s164 OK SETACL completed.
+C: s165 SETACL shared user0165 lr
+S: s165 OK SETACL completed.
+C: s166 SETACL shared user0166 lr
+S: s166 OK SETACL completed.
+C: s167 SETACL shared user0167 lr
+S: s167 OK SETACL completed.
+C: s168 SETACL shared user0168 lr
+S: s168 OK SETACL completed.
+C: s169 SETACL shared user0169 lr
+S: s169 OK SETACL completed.
+C: s170 SETACL shared user0170 lr
+S: s170 OK SETACL completed.
+C: s171 SETACL shared user0171 lr
+S: s171 OK SETACL completed.
+C: s172 SETACL shared user0172 lr
+S: s172 OK SETACL completed.
+C: s173 SETACL shared user0173 lr
+S: s173 OK SETACL completed.
+C: s174 SETACL shared user0174 lr
+S: s174 OK SETACL completed.
+C: s175 SETACL shared user0175 lr
+S: s175 OK SETACL completed.
+C: s176 SETACL shared user0176 lr
+S: s176 OK SETACL completed.
+C: s177 SETACL shared user0177 lr
+S: s177 OK SETACL completed.
+C: s178 SETACL shared user0178 lr
+S: s178 OK SETACL completed.
+C: s179 SETACL shared user0179 lr
+S: s179 OK SETACL completed.
+C: s180 SETACL shared user0180 lr
+S: s180 OK SETACL completed.
+C: s181 SETACL shared user0181 lr
+S: s181 OK SETACL completed.
+C: s182 SETACL shared user0182 lr
+S: s182 OK SETACL completed.
+C: s183 SETACL shared user0183 lr
+S: s183 OK SETACL completed.
+C: s184 SETACL shared user0184 lr
+S: s184 OK SETACL completed.
+C: s185 SETACL shared user0185 lr
+S: s185 OK SETACL completed.
+C: s186 SETACL shared user0186 lr
+S: s186 OK SETACL completed.
+C: s187 SETACL shared user0187 lr
+S: s187 OK SETACL completed.
+C: s188 SETACL shared user0188 lr
+S: s188 OK SETACL completed.
+C: s189 SETACL shared user0189 lr
+S: s189 OK SETACL completed.
+C: s190 SETACL shared user0190 lr
+S: s190 OK SETACL completed.
+C: s191 SETACL shared user0191 lr
+S: s191 OK SETACL completed.
+C: s192 SETACL shared user0192 lr
+S: s192 OK SETACL completed.
+C: s193 SETACL shared user0193 lr
+S: s193 OK SETACL completed.
+C: s194 SETACL shared user0194 lr
+S: s194 OK SETACL completed.
+C: s195 SETACL shared user0195 lr
+S: s195 OK SETACL completed.
+C: s196 SETACL shared user0196 lr
+S: s196 OK SETACL completed.
+C: s197 SETACL shared user0197 lr
+S: s197 OK SETACL completed.
+C: s198 SETACL shared user0198 lr
+S: s198 OK SETACL completed.
+C: s199 SETACL shared user0199 lr
+S: s199 OK SETACL completed.
+C: s200 SETACL shared user0200 lr
+S: s200 OK SETACL completed.
+C: s201 SETACL shared user0201 lr
+S: s201 OK SETACL completed.
+C: s202 SETACL shared user0202 lr
+S: s202 OK SETACL completed.
+C: s203 SETACL shared user0203 lr
+S: s203 OK SETACL completed.
+C: s204 SETACL shared user0204 lr
+S: s204 OK SETACL completed.
+C: s205 SETACL shared user0205 lr
+S: s205 OK SETACL completed.
+C: s206 SETACL shared user0206 lr
+S: s206 OK SETACL completed.
+C: s207 SETACL shared user0207 lr
+S: s207 OK SETACL completed.
+C: s208 SETACL shared user0208 lr
+S: s208 OK SETACL completed.
+C: s209 SETACL shared user0209 lr
+S: s209 OK SETACL completed.
+C: s210 SETACL shared user0210 lr
+S: s210 OK SETACL completed.
+C: s211 SETACL shared user0211 lr
+S: s211 OK SETACL completed.
+C: s212 SETACL shared user0212 lr
+S: s212 OK SETACL completed.
+C: s213 SETACL shared user0213 lr
+S: s213 OK SETACL completed.
+C: s214 SETACL shared user0214 lr
+S: s214 OK SETACL completed.
+C: s215 SETACL shared user0215 lr
+S: s215 OK SETACL completed.
+C: s216 SETACL shared user0216 lr
+S: s216 OK SETACL completed.
+C: s217 SETACL shared user0217 lr
+S: s217 OK SETACL completed.
+C: s218 SETACL shared user0218 lr
+S: s218 OK SETACL completed.
+C: s219 SETACL shared user0219 lr
+S: s219 OK SETACL completed.
+C: s220 SETACL shared user0220 lr
+S: s220 OK SETACL completed.
+C: s221 SETACL shared user0221 lr
+S: s221 OK SETACL completed.
+C: s222 SETACL shared user0222 lr
+S: s222 OK SETACL completed.
+C: s223 SETACL shared user0223 lr
+S: s223 OK SETACL completed.
+C: s224 SETACL shared user0224 lr
+S: s224 OK SETACL completed.
+C: s225 SETACL shared user0225 lr
+S: s225 OK SETACL completed.
+C: s226 SETACL shared user0226 lr
+S: s226 OK SETACL completed.
+C: s227 SETACL shared user0227 lr
+S: s227 OK SETACL completed.
+C: s228 SETACL shared user0228 lr
+S: s228 OK SETACL completed.
+C: s229 SETACL shared user0229 lr
+S: s229 OK SETACL completed.
+C: s230 SETACL shared user0230 lr
+S: s230 OK SETACL completed.
+C: s231 SETACL shared user0231 lr
+S: s231 OK SETACL completed.
+C: s232 SETACL shared user0232 lr
+S: s232 OK SETACL completed.
+C: s233 SETACL shared user0233 lr
+S: s233 OK SETACL completed.
+C: s234 SETACL shared user0234 lr
+S: s234 OK SETACL completed.
+C: s235 SETACL shared user0235 lr
+S: s235 OK SETACL completed.
+C: s236 SETACL shared user0236 lr
+S: s236 OK SETACL completed.
+C: s237 SETACL shared user0237 lr
+S: s237 OK SETACL completed.
+C: s238 SETACL shared user0238 lr
+S: s238 OK SETACL completed.
+C: s239 SETACL shared user0239 lr
+S: s239 OK SETACL completed.
+C: s240 SETACL shared user0240 lr
+S: s240 OK SETACL completed.
+C: s241 SETACL shared user0241 lr
+S: s241 OK SETACL completed.
+C: s242 SETACL shared user0242 lr
+S: s242 OK SETACL completed.
+C: s243 SETACL shared user0243 lr
+S: s243 OK SETACL completed.
+C: s244 SETACL shared user0244 lr
+S: s244 OK SETACL completed.
+C: s245 SETACL shared user0245 lr
+S: s245 OK SETACL completed.
+C: s246 SETACL shared user0246 lr
+S: s246 OK SETACL completed.
+C: s247 SETACL shared user0247 lr
+S: s247 OK SETACL completed.
+C: s248 SETACL shared user0248 lr
+S: s248 OK SETACL completed.
+C: s249 SETACL shared user0249 lr
+S: s249 OK SETACL completed.
+C: s250 SETACL shared user0250 lr
+S: s250 OK SETACL completed.
+C: s251 SETACL shared user0251 lr
+S: s251 OK SETACL completed.
+C: s252 SETACL shared user0252 lr
+S: s252 OK SETACL completed.
+C: s253 SETACL shared user0253 lr
+S: s253 OK SETACL completed.
+C: s254 SETACL shared user0254 lr
+S: s254 OK SETACL completed.
+C: s255 SETACL shared user0255 lr
+S: s255 OK SETACL completed.
+C: s256 SETACL shared user0256 lr
+S: s256 OK SETACL completed.
+C: s257 SETACL shared user0257 lr
+S: s257 OK SETACL completed.
+C: s258 SETACL shared user0258 lr
+S: s258 OK SETACL completed.
+C: s259 SETACL shared user0259 lr
+S: s259 OK SETACL completed.
+C: s260 SETACL shared user0260 lr
+S: s260 OK SETACL completed.
+C: s261 SETACL shared user0261 lr
+S: s261 OK SETACL completed.
+C: s262 SETACL shared user0262 lr
+S: s262 OK SETACL completed.
+C: s263 SETACL shared user0263 lr
+S: s263 OK SETACL completed.
+C: s264 SETACL shared user0264 lr
+S: s264 OK SETACL completed.
+C: s265 SETACL shared user0265 lr
+S: s265 OK SETACL completed.
+C: s266 SETACL shared user0266 lr
+S: s266 OK SETACL completed.
+C: s267 SETACL shared user0267 lr
+S: s267 OK SETACL completed.
+C: s268 SETACL shared user0268 lr
+S: s268 OK SETACL completed.
+C: s269 SETACL shared user0269 lr
+S: s269 OK SETACL completed.
+C: s270 SETACL shared user0270 lr
+S: s270 OK SETACL completed.
+C: s271 SETACL shared user0271 lr
+S: s271 OK SETACL completed.
+C: s272 SETACL shared user0272 lr
+S: s272 OK SETACL completed.
+C: s273 SETACL shared user0273 lr
+S: s273 OK SETACL completed.
+C: s274 SETACL shared user0274 lr
+S: s274 OK SETACL completed.
+C: s275 SETACL shared user0275 lr
+S: s275 OK SETACL completed.
+C: s276 SETACL shared user0276 lr
+S: s276 OK SETACL completed.
+C: s277 SETACL shared user0277 lr
+S: s277 OK SETACL completed.
+C: s278 SETACL shared user0278 lr
+S: s278 OK SETACL completed.
+C: s279 SETACL shared user0279 lr
+S: s279 OK SETACL completed.
+C: s280 SETACL shared user0280 lr
+S: s280 OK SETACL completed.
+C: s281 SETACL shared user0281 lr
+S: s281 OK SETACL completed.
+C: s282 SETACL shared user0282 lr
+S: s282 OK SETACL completed.
+C: s283 SETACL shared user0283 lr
+S: s283 OK SETACL completed.
+C: s284 SETACL shared user0284 lr
+S: s284 OK SETACL completed.
+C: s285 SETACL shared user0285 lr
+S: s285 OK SETACL completed.
+C: s286 SETACL shared user0286 lr
+S: s286 OK SETACL completed.
+C: s287 SETACL shared user0287 lr
+S: s287 OK SETACL completed.
+C: s288 SETACL shared user0288 lr
+S: s288 OK SETACL completed.
+C: s289 SETACL shared user0289 lr
+S: s289 OK SETACL completed.
+C: s290 SETACL shared user0290 lr
+S: s290 OK SETACL completed.
+C: s291 SETACL shared user0291 lr
+S: s291 OK SETACL completed.
+C: s292 SETACL shared user0292 lr
+S: s292 OK SETACL completed.
+C: s293 SETACL shared user0293 lr
+S: s293 OK SETACL completed.
+C: s294 SETACL shared user0294 lr
+S: s294 OK SETACL completed.
+C: s295 SETACL shared user0295 lr
+S: s295 OK SETACL completed.
+C: s296 SETACL shared user0296 lr
+S: s296 OK SETACL completed.
+C: s297 SETACL shared user0297 lr
+S: s297 OK SETACL completed.
+C: s298 SETACL shared user0298 lr
+S: s298 OK SETACL completed.
+C: s299 SETACL shared user0299 lr
+S: s299 OK SETACL completed.
+C: s300 SETACL shared user0300 lr
+S: s300 OK SETACL completed.
+C: s301 SETACL shared user0301 lr
+S: s301 OK SETACL completed.
+C: s302 SETACL shared user0302 lr
+S: s302 OK SETACL completed.
+C: s303 SETACL shared user0303 lr
+S: s303 OK SETACL completed.
+C: s304 SETACL shared user0304 lr
+S: s304 OK SETACL completed.
+C: s305 SETACL shared user0305 lr
+S: s305 OK SETACL completed.
+C: s306 SETACL shared user0306 lr
+S: s306 OK SETACL completed.
+C: s307 SETACL shared user0307 lr
+S: s307 OK SETACL completed.
+C: s308 SETACL shared user0308 lr
+S: s308 OK SETACL completed.
+C: s309 SETACL shared user0309 lr
+S: s309 OK SETACL completed.
+C: s310 SETACL shared user0310 lr
+S: s310 OK SETACL completed.
+C: s311 SETACL shared user0311 lr
+S: s311 OK SETACL completed.
+C: s312 SETACL shared user0312 lr
+S: s312 OK SETACL completed.
+C: s313 SETACL shared user0313 lr
+S: s313 OK SETACL completed.
+C: s314 SETACL shared user0314 lr
+S: s314 OK SETACL completed.
+C: s315 SETACL shared user0315 lr
+S: s315 OK SETACL completed.
+C: s316 SETACL shared user0316 lr
+S: s316 OK SETACL completed.
+C: s317 SETACL shared user0317 lr
+S: s317 OK SETACL completed.
+C: s318 SETACL shared user0318 lr
+S: s318 OK SETACL completed.
+C: s319 SETACL shared user0319 lr
+S: s319 OK SETACL completed.
+C: s320 SETACL shared user0320 lr
+S: s320 OK SETACL completed.
+C: s321 SETACL shared user0321 lr
+S: s321 OK SETACL completed.
+C: s322 SETACL shared user0322 lr
+S: s322 OK SETACL completed.
+C: s323 SETACL shared user0323 lr
+S: s323 OK SETACL completed.
+C: s324 SETACL shared user0324 lr
+S: s324 OK SETACL completed.
+C: s325 SETACL shared user0325 lr
+S: s325 OK SETACL completed.
+C: s326 SETACL shared user0326 lr
+S: s326 OK SETACL completed.
+C: s327 SETACL shared user0327 lr
+S: s327 OK SETACL completed.
+C: s328 SETACL shared user0328 lr
+S: s328 OK SETACL completed.
+C: s329 SETACL shared user0329 lr
+S: s329 OK SETACL completed.
+C: s330 SETACL shared user0330 lr
+S: s330 OK SETACL completed.
+C: s331 SETACL shared user0331 lr
+S: s331 OK SETACL completed.
+C: s332 SETACL shared user0332 lr
+S: s332 OK SETACL completed.
+C: s333 SETACL shared user0333 lr
+S: s333 OK SETACL completed.
+C: s334 SETACL shared user0334 lr
+S: s334 OK SETACL completed.
+C: s335 SETACL shared user0335 lr
+S: s335 OK SETACL completed.
+C: s336 SETACL shared user0336 lr
+S: s336 OK SETACL completed.
+C: s337 SETACL shared user0337 lr
+S: s337 OK SETACL completed.
+C: s338 SETACL shared user0338 lr
+S: s338 OK SETACL completed.
+C: s339 SETACL shared user0339 lr
+S: s339 OK SETACL completed.
+C: s340 SETACL shared user0340 lr
+S: s340 OK SETACL completed.
+C: s341 SETACL shared user0341 lr
+S: s341 OK SETACL completed.
+C: s342 SETACL shared user0342 lr
+S: s342 OK SETACL completed.
+C: s343 SETACL shared user0343 lr
+S: s343 OK SETACL completed.
+C: s344 SETACL shared user0344 lr
+S: s344 OK SETACL completed.
+C: s345 SETACL shared user0345 lr
+S: s345 OK SETACL completed.
+C: s346 SETACL shared user0346 lr
+S: s346 OK SETACL completed.
+C: s347 SETACL shared user0347 lr
+S: s347 OK SETACL completed.
+C: s348 SETACL shared user0348 lr
+S: s348 OK SETACL completed.
+C: s349 SETACL shared user0349 lr
+S: s349 OK SETACL completed.
+C: s350 SETACL shared user0350 lr
+S: s350 OK SETACL completed.
+C: s351 SETACL shared user0351 lr
+S: s351 OK SETACL completed.
+C: s352 SETACL shared user0352 lr
+S: s352 OK SETACL completed.
+C: s353 SETACL shared user0353 lr
+S: s353 OK SETACL completed.
+C: s354 SETACL shared user0354 lr
+S: s354 OK SETACL completed.
+C: s355 SETACL shared user0355 lr
+S: s355 OK SETACL completed.
+C: s356 SETACL shared user0356 lr
+S: s356 OK SETACL completed.
+C: s357 SETACL shared user0357 lr
+S: s357 OK SETACL completed.
+C: s358 SETACL shared user0358 lr
+S: s358 OK SETACL completed.
+C: s359 SETACL shared user0359 lr
+S: s359 OK SETACL completed.
+C: s360 SETACL shared user0360 lr
+S: s360 OK SETACL completed.
+C: s361 SETACL shared user0361 lr
+S: s361 OK SETACL completed.
+C: s362 SETACL shared user0362 lr
+S: s362 OK SETACL completed.
+C: s363 SETACL shared user0363 lr
+S: s363 OK SETACL completed.
+C: s364 SETACL shared user0364 lr
+S: s364 OK SETACL completed.
+C: s365 SETACL shared user0365 lr
+S: s365 OK SETACL completed.
+C: s366 SETACL shared user0366 lr
+S: s366 OK SETACL completed.
+C: s367 SETACL shared user0367 lr
+S: s367 OK SETACL completed.
+C: s368 SETACL shared user0368 lr
+S: s368 OK SETACL completed.
+C: s369 SETACL shared user0369 lr
+S: s369 OK SETACL completed.
+C: s370 SETACL shared user0370 lr
+S: s370 OK SETACL completed.
+C: s371 SETACL shared user0371 lr
+S: s371 OK SETACL completed.
+C: s372 SETACL shared user0372 lr
+S: s372 OK SETACL completed.
+C: s373 SETACL shared user0373 lr
+S: s373 OK SETACL completed.
+C: s374 SETACL shared user0374 lr
+S: s374 OK SETACL completed.
+C: s375 SETACL shared user0375 lr
+S: s375 OK SETACL completed.
+C: s376 SETACL shared user0376 lr
+S: s376 OK SETACL completed.
+C: s377 SETACL shared user0377 lr
+S: s377 OK SETACL completed.
+C: s378 SETACL shared user0378 lr
+S: s378 OK SETACL completed.
+C: s379 SETACL shared user0379 lr
+S: s379 OK SETACL completed.
+C: s380 SETACL shared user0380 lr
+S: s380 OK SETACL completed.
+C: s381 SETACL shared user0381 lr
+S: s381 OK SETACL completed.
+C: s382 SETACL shared user0382 lr
+S: s382 OK SETACL completed.
+C: s383 SETACL shared user0383 lr
+S: s383 OK SETACL completed.
+C: s384 SETACL shared user0384 lr
+S: s384 OK SETACL completed.
+C: s385 SETACL shared user0385 lr
+S: s385 OK SETACL completed.
+C: s386 SETACL shared user0386 lr
+S: s386 OK SETACL completed.
+C: s387 SETACL shared user0387 lr
+S: s387 OK SETACL completed.
+C: s388 SETACL shared user0388 lr
+S: s388 OK SETACL completed.
+C: s389 SETACL shared user0389 lr
+S: s389 OK SETACL completed.
+C: s390 SETACL shared user0390 lr
+S: s390 OK SETACL completed.
+C: s391 SETACL shared user0391 lr
+S: s391 OK SETACL completed.
+C: s392 SETACL shared user0392 lr
+S: s392 OK SETACL completed.
+C: s393 SETACL shared user0393 lr
+S: s393 OK SETACL completed.
+C: s394 SETACL shared user0394 lr
+S: s394 OK SETACL completed.
+C: s395 SETACL shared user0395 lr
+S: s395 OK SETACL completed.
+C: s396 SETACL shared user0396 lr
+S: s396 OK SETACL completed.
+C: s397 SETACL shared user0397 lr
+S: s397 OK SETACL completed.
+C: s398 SETACL shared user0398 lr
+S: s398 OK SETACL completed.
+C: s399 SETACL shared user0399 lr
+S: s399 OK SETACL completed.
+C: s400 SETACL shared user0400 lr
+S: s400 OK SETACL completed.
+C: s401 SETACL shared user0401 lr
+S: s401 OK SETACL completed.
+C: s402 SETACL shared user0402 lr
+S: s402 OK SETACL completed.
+C: s403 SETACL shared user0403 lr
+S: s403 OK SETACL completed.
+C: s404 SETACL shared user0404 lr
+S: s404 OK SETACL completed.
+C: s405 SETACL shared user0405 lr
+S: s405 OK SETACL completed.
+C: s406 SETACL shared user0406 lr
+S: s406 OK SETACL completed.
+C: s407 SETACL shared user0407 lr
+S: s407 OK SETACL completed.
+C: s408 SETACL shared user0408 lr
+S: s408 OK SETACL completed.
+C: s409 SETACL shared user0409 lr
+S: s409 OK SETACL completed.
+C: s410 SETACL shared user0410 lr
+S: s410 OK SETACL completed.
+C: s411 SETACL shared user0411 lr
+S: s411 OK SETACL completed.
+C: s412 SETACL shared user0412 lr
+S: s412 OK SETACL completed.
+C: s413 SETACL shared user0413 lr
+S: s413 OK SETACL completed.
+C: s414 SETACL shared user0414 lr
+S: s414 OK SETACL completed.
+C: s415 SETACL shared user0415 lr
+S: s415 OK SETACL completed.
+C: s416 SETACL shared user0416 lr
+S: s416 OK SETACL completed.
+C: s417 SETACL shared user0417 lr
+S: s417 OK SETACL completed.
+C: s418 SETACL shared user0418 lr
+S: s418 OK SETACL completed.
+C: s419 SETACL shared user0419 lr
+S: s419 OK SETACL completed.
+C: s420 SETACL shared user0420 lr
+S: s420 OK SETACL completed.
+C: s421 SETACL shared user0421 lr
+S: s421 OK SETACL completed.
+C: s422 SETACL shared user0422 lr
+S: s422 OK SETACL completed.
+C: s423 SETACL shared user0423 lr
+S: s423 OK SETACL completed.
+C: s424 SETACL shared user0424 lr
+S: s424 OK SETACL completed.
+C: s425 SETACL shared user0425 lr
+S: s425 OK SETACL completed.
+C: s426 SETACL shared user0426 lr
+S: s426 OK SETACL completed.
+C: s427 SETACL shared user0427 lr
+S: s427 OK SETACL completed.
+C: s428 SETACL shared user0428 lr
+S: s428 OK SETACL completed.
+C: s429 SETACL shared user0429 lr
+S: s429 OK SETACL completed.
+C: s430 SETACL shared user0430 lr
+S: s430 OK SETACL completed.
+C: s431 SETACL shared user0431 lr
+S: s431 OK SETACL completed.
+C: s432 SETACL shared user0432 lr
+S: s432 OK SETACL completed.
+C: s433 SETACL shared user0433 lr
+S: s433 OK SETACL completed.
+C: s434 SETACL shared user0434 lr
+S: s434 OK SETACL completed.
+C: s435 SETACL shared user0435 lr
+S: s435 OK SETACL completed.
+C: s436 SETACL shared user0436 lr
+S: s436 OK SETACL completed.
+C: s437 SETACL shared user0437 lr
+S: s437 OK SETACL completed.
+C: s438 SETACL shared user0438 lr
+S: s438 OK SETACL completed.
+C: s439 SETACL shared user0439 lr
+S: s439 OK SETACL completed.
+C: s440 SETACL shared user0440 lr
+S: s440 OK SETACL completed.
+C: s441 SETACL shared user0441 lr
+S: s441 OK SETACL completed.
+C: s442 SETACL shared user0442 lr
+S: s442 OK SETACL completed.
+C: s443 SETACL shared user0443 lr
+S: s443 OK SETACL completed.
+C: s444 SETACL shared user0444 lr
+S: s444 OK SETACL completed.
+C: s445 SETACL shared user0445 lr
+S: s445 OK SETACL completed.
+C: s446 SETACL shared user0446 lr
+S: s446 OK SETACL completed.
+C: s447 SETACL shared user0447 lr
+S: s447 OK SETACL completed.
+C: s448 SETACL shared user0448 lr
+S: s448 OK SETACL completed.
+C: s449 SETACL shared user0449 lr
+S: s449 OK SETACL completed.
+C: s450 SETACL shared user0450 lr
+S: s450 OK SETACL completed.
+C: s451 SETACL shared user0451 lr
+S: s451 OK SETACL completed.
+C: s452 SETACL shared user0452 lr
+S: s452 OK SETACL completed.
+C: s453 SETACL shared user0453 lr
+S: s453 OK SETACL completed.
+C: s454 SETACL shared user0454 lr
+S: s454 OK SETACL completed.
+C: s455 SETACL shared user0455 lr
+S: s455 OK SETACL completed.
+C: s456 SETACL shared user0456 lr
+S: s456 OK SETACL completed.
+C: s457 SETACL shared user0457 lr
+S: s457 OK SETACL completed.
+C: s458 SETACL shared user0458 lr
+S: s458 OK SETACL completed.
+C: s459 SETACL shared user0459 lr
+S: s459 OK SETACL completed.
+C: s460 SETACL shared user0460 lr
+S: s460 OK SETACL completed.
+C: s461 SETACL shared user0461 lr
+S: s461 OK SETACL completed.
+C: s462 SETACL shared user0462 lr
+S: s462 OK SETACL completed.
+C: s463 SETACL shared user0463 lr
+S: s463 OK SETACL completed.
+C: s464 SETACL shared user0464 lr
+S: s464 OK SETACL completed.
+C: s465 SETACL shared user0465 lr
+S: s465 OK SETACL completed.
+C: s466 SETACL shared user0466 lr
+S: s466 OK SETACL completed.
+C: s467 SETACL shared user0467 lr
+S: s467 OK SETACL completed.
+C: s468 SETACL shared user0468 lr
+S: s468 OK SETACL completed.
+C: s469 SETACL shared user0469 lr
+S: s469 OK SETACL completed.
+C: s470 SETACL shared user0470 lr
+S: s470 OK SETACL completed.
+C: s471 SETACL shared user0471 lr
+S: s471 OK SETACL completed.
+C: s472 SETACL shared user0472 lr
+S: s472 OK SETACL completed.
+C: s473 SETACL shared user0473 lr
+S: s473 OK SETACL completed.
+C: s474 SETACL shared user0474 lr
+S: s474 OK SETACL completed.
+C: s475 SETACL shared user0475 lr
+S: s475 OK SETACL completed.
+C: s476 SETACL shared user0476 lr
+S: s476 OK SETACL completed.
+C: s477 SETACL shared user0477 lr
+S: s477 OK SETACL completed.
+C: s478 SETACL shared user0478 lr
+S: s478 OK SETACL completed.
+C: s479 SETACL shared user0479 lr
+S: s479 OK SETACL completed.
+C: s480 SETACL shared user0480 lr
+S: s480 OK SETACL completed.
+C: s481 SETACL shared user0481 lr
+S: s481 OK SETACL completed.
+C: s482 SETACL shared user0482 lr
+S: s482 OK SETACL completed.
+C: s483 SETACL shared user0483 lr
+S: s483 OK SETACL completed.
+C: s484 SETACL shared user0484 lr
+S: s484 OK SETACL completed.
+C: s485 SETACL shared user0485 lr
+S: s485 OK SETACL completed.
+C: s486 SETACL shared user0486 lr
+S: s486 OK SETACL completed.
+C: s487 SETACL shared user0487 lr
+S: s487 OK SETACL completed.
+C: s488 SETACL shared user0488 lr
+S: s488 OK SETACL completed.
+C: s489 SETACL shared user0489 lr
+S: s489 OK SETACL completed.
+C: s490 SETACL shared user0490 lr
+S: s490 OK SETACL completed.
+C: s491 SETACL shared user0491 lr
+S: s491 OK SETACL completed.
+C: s492 SETACL shared user0492 lr
+S: s492 OK SETACL completed.
+C: s493 SETACL shared user0493 lr
+S: s493 OK SETACL completed.
+C: s494 SETACL shared user0494 lr
+S: s494 OK SETACL completed.
+C: s495 SETACL shared user0495 lr
+S: s495 OK SETACL completed.
+C: s496 SETACL shared user0496 lr
+S: s496 OK SETACL completed.
+C: s497 SETACL shared user0497 lr
+S: s497 OK SETACL completed.
+C: s498 SETACL shared user0498 lr
+S: s498 OK SETACL completed.
+C: s499 SETACL shared user0499 lr
+S: s499 OK SETACL completed.
+C: s500 SETACL shared user0500 lr
+S: s500 OK SETACL completed.
+C: s501 SETACL shared user0501 lr
+S: s501 OK SETACL completed.
+C: s502 SETACL shared user0502 lr
+S: s502 OK SETACL completed.
+C: s503 SETACL shared user0503 lr
+S: s503 OK SETACL completed.
+C: s504 SETACL shared user0504 lr
+S: s504 OK SETACL completed.
+C: s505 SETACL shared user0505 lr
+S: s505 OK SETACL completed.
+C: s506 SETACL shared user0506 lr
+S: s506 OK SETACL completed.
+C: s507 SETACL shared user0507 lr
+S: s507 OK SETACL completed.
+C: s508 SETACL shared user0508 lr
+S: s508 OK SETACL completed.
+C: s509 SETACL shared user0509 lr
+S: s509 OK SETACL completed.
+C: s510 SETACL shared user0510 lr
+S: s510 OK SETACL completed.
+C: s511 SETACL shared user0511 lr
+S: s511 OK SETACL completed.
+C: s512 SETACL shared user0512 lr
+S: s512 OK SETACL completed.
+C: s513 SETACL shared user0513 lr
+S: s513 OK SETACL completed.
+C: s514 SETACL shared user0514 lr
+S: s514 OK SETACL completed.
+C: s515 SETACL shared user0515 lr
+S: s515 OK SETACL completed.
+C: s516 SETACL shared user0516 lr
+S: s516 OK SETACL completed.
+C: s517 SETACL shared user0517 lr
+S: s517 OK SETACL completed.
+C: s518 SETACL shared user0518 lr
+S: s518 OK SETACL completed.
+C: s519 SETACL shared user0519 lr
+S: s519 OK SETACL completed.
+C: s520 SETACL shared user0520 lr
+S: s520 OK SETACL completed.
+C: s521 SETACL shared user0521 lr
+S: s521 OK SETACL completed.
+C: s522 SETACL shared user0522 lr
+S: s522 OK SETACL completed.
+C: s523 SETACL shared user0523 lr
+S: s523 OK SETACL completed.
+C: s524 SETACL shared user0524 lr
+S: s524 OK SETACL completed.
+C: s525 SETACL shared user0525 lr
+S: s525 OK SETACL completed.
+C: s526 SETACL shared user0526 lr
+S: s526 OK SETACL completed.
+C: s527 SETACL shared user0527 lr
+S: s527 OK SETACL completed.
+C: s528 SETACL shared user0528 lr
+S: s528 OK SETACL completed.
+C: s529 SETACL shared user0529 lr
+S: s529 OK SETACL completed.
+C: s530 SETACL shared user0530 lr
+S: s530 OK SETACL completed.
+C: s531 SETACL shared user0531 lr
+S: s531 OK SETACL completed.
+C: s532 SETACL shared user0532 lr
+S: s532 OK SETACL completed.
+C: s533 SETACL shared user0533 lr
+S: s533 OK SETACL completed.
+C: s534 SETACL shared user0534 lr
+S: s534 OK SETACL completed.
+C: s535 SETACL shared user0535 lr
+S: s535 OK SETACL completed.
+C: s536 SETACL shared user0536 lr
+S: s536 OK SETACL completed.
+C: s537 SETACL shared user0537 lr
+S: s537 OK SETACL completed.
+C: s538 SETACL shared user0538 lr
+S: s538 OK SETACL completed.
+C: s539 SETACL shared user0539 lr
+S: s539 OK SETACL completed.
+C: s540 SETACL shared user0540 lr
+S: s540 OK SETACL completed.
+C: s541 SETACL shared user0541 lr
+S: s541 OK SETACL completed.
+C: s542 SETACL shared user0542 lr
+S: s542 OK SETACL completed.
+C: s543 SETACL shared user0543 lr
+S: s543 OK SETACL completed.
+C: s544 SETACL shared user0544 lr
+S: s544 OK SETACL completed.
+C: s545 SETACL shared user0545 lr
+S: s545 OK SETACL completed.
+C: s546 SETACL shared user0546 lr
+S: s546 OK SETACL completed.
+C: s547 SETACL shared user0547 lr
+S: s547 OK SETACL completed.
+C: s548 SETACL shared user0548 lr
+S: s548 OK SETACL completed.
+C: s549 SETACL shared user0549 lr
+S: s549 OK SETACL completed.
+C: s550 SETACL shared user0550 lr
+S: s550 OK SETACL completed.
+C: s551 SETACL shared user0551 lr
+S: s551 OK SETACL completed.
+C: s552 SETACL shared user0552 lr
+S: s552 OK SETACL completed.
+C: s553 SETACL shared user0553 lr
+S: s553 OK SETACL completed.
+C: s554 SETACL shared user0554 lr
+S: s554 OK SETACL completed.
+C: s555 SETACL shared user0555 lr
+S: s555 OK SETACL completed.
+C: s556 SETACL shared user0556 lr
+S: s556 OK SETACL completed.
+C: s557 SETACL shared user0557 lr
+S: s557 OK SETACL completed.
+C: s558 SETACL shared user0558 lr
+S: s558 OK SETACL completed.
+C: s559 SETACL shared user0559 lr
+S: s559 OK SETACL completed.
+C: s560 SETACL shared user0560 lr
+S: s560 OK SETACL completed.
+C: s561 SETACL shared user0561 lr
+S: s561 OK SETACL completed.
+C: s562 SETACL shared user0562 lr
+S: s562 OK SETACL completed.
+C: s563 SETACL shared user0563 lr
+S: s563 OK SETACL completed.
+C: s564 SETACL shared user0564 lr
+S: s564 OK SETACL completed.
+C: s565 SETACL shared user0565 lr
+S: s565 OK SETACL completed.
+C: s566 SETACL shared user0566 lr
+S: s566 OK SETACL completed.
+C: s567 SETACL shared user0567 lr
+S: s567 OK SETACL completed.
+C: s568 SETACL shared user0568 lr
+S: s568 OK SETACL completed.
+C: s569 SETACL shared user0569 lr
+S: s569 OK SETACL completed.
+C: s570 SETACL shared user0570 lr
+S: s570 OK SETACL completed.
+C: s571 SETACL shared user0571 lr
+S: s571 OK SETACL completed.
+C: s572 SETACL shared user0572 lr
+S: s572 OK SETACL completed.
+C: s573 SETACL shared user0573 lr
+S: s573 OK SETACL completed.
+C: s574 SETACL shared user0574 lr
+S: s574 OK SETACL completed.
+C: s575 SETACL shared user0575 lr
+S: s575 OK SETACL completed.
+C: s576 SETACL shared user0576 lr
+S: s576 OK SETACL completed.
+C: s577 SETACL shared user0577 lr
+S: s577 OK SETACL completed.
+C: s578 SETACL shared user0578 lr
+S: s578 OK SETACL completed.
+C: s579 SETACL shared user0579 lr
+S: s579 OK SETACL completed.
+C: s580 SETACL shared user0580 lr
+S: s580 OK SETACL completed.
+C: s581 SETACL shared user0581 lr
+S: s581 OK SETACL completed.
+C: s582 SETACL shared user0582 lr
+S: s582 OK SETACL completed.
+C: s583 SETACL shared user0583 lr
+S: s583 OK SETACL completed.
+C: s584 SETACL shared user0584 lr
+S: s584 OK SETACL completed.
+C: s585 SETACL shared user0585 lr
+S: s585 OK SETACL completed.
+C: s586 SETACL shared user0586 lr
+S: s586 OK SETACL completed.
+C: s587 SETACL shared user0587 lr
+S: s587 OK SETACL completed.
+C: s588 SETACL shared user0588 lr
+S: s588 OK SETACL completed.
+C: s589 SETACL shared user0589 lr
+S: s589 OK SETACL completed.
+C: s590 SETACL shared user0590 lr
+S: s590 OK SETACL completed.
+C: s591 SETACL shared user0591 lr
+S: s591 OK SETACL completed.
+C: s592 SETACL shared user0592 lr
+S: s592 OK SETACL completed.
+C: s593 SETACL shared user0593 lr
+S: s593 OK SETACL completed.
+C: s594 SETACL shared user0594 lr
+S: s594 OK SETACL completed.
+C: s595 SETACL shared user0595 lr
+S: s595 OK SETACL completed.
+C: s596 SETACL shared user0596 lr
+S: s596 OK SETACL completed.
+C: s597 SETACL shared user0597 lr
+S: s597 OK SETACL completed.
+C: s598 SETACL shared user0598 lr
+S: s598 OK SETACL completed.
+C: s599 SETACL shared user0599 lr
+S: s599 OK SETACL completed.
+C: s600 SETACL shared user0600 lr
+S: s600 OK SETACL completed.
+C: s601 SETACL shared user0601 lr
+S: s601 OK SETACL completed.
+C: s602 SETACL shared user0602 lr
+S: s602 OK SETACL completed.
+C: s603 SETACL shared user0603 lr
+S: s603 OK SETACL completed.
+C: s604 SETACL shared user0604 lr
+S: s604 OK SETACL completed.
+C: s605 SETACL shared user0605 lr
+S: s605 OK SETACL completed.
+C: s606 SETACL shared user0606 lr
+S: s606 OK SETACL completed.
+C: s607 SETACL shared user0607 lr
+S: s607 OK SETACL completed.
+C: s608 SETACL shared user0608 lr
+S: s608 OK SETACL completed.
+C: s609 SETACL shared user0609 lr
+S: s609 OK SETACL completed.
+C: s610 SETACL shared user0610 lr
+S: s610 OK SETACL completed.
+C: s611 SETACL shared user0611 lr
+S: s611 OK SETACL completed.
+C: s612 SETACL shared user0612 lr
+S: s612 OK SETACL completed.
+C: s613 SETACL shared user0613 lr
+S: s613 OK SETACL completed.
+C: s614 SETACL shared user0614 lr
+S: s614 OK SETACL completed.
+C: s615 SETACL shared user0615 lr
+S: s615 OK SETACL completed.
+C: s616 SETACL shared user0616 lr
+S: s616 OK SETACL completed.
+C: s617 SETACL shared user0617 lr
+S: s617 OK SETACL completed.
+C: s618 SETACL shared user0618 lr
+S: s618 OK SETACL completed.
+C: s619 SETACL shared user0619 lr
+S: s619 OK SETACL completed.
+C: s620 SETACL shared user0620 lr
+S: s620 OK SETACL completed.
+C: s621 SETACL shared user0621 lr
+S: s621 OK SETACL completed.
+C: s622 SETACL shared user0622 lr
+S: s622 OK SETACL completed.
+C: s623 SETACL shared user0623 lr
+S: s623 OK SETACL completed.
+C: s624 SETACL shared user0624 lr
+S: s624 OK SETACL completed.
+C: s625 SETACL shared user0625 lr
+S: s625 OK SETACL completed.
+C: s626 SETACL shared user0626 lr
+S: s626 OK SETACL completed.
+C: s627 SETACL shared user0627 lr
+S: s627 OK SETACL completed.
+C: s628 SETACL shared user0628 lr
+S: s628 OK SETACL completed.
+C: s629 SETACL shared user0629 lr
+S: s629 OK SETACL completed.
+C: s630 SETACL shared user0630 lr
+S: s630 OK SETACL completed.
+C: s631 SETACL shared user0631 lr
+S: s631 OK SETACL completed.
+C: s632 SETACL shared user0632 lr
+S: s632 OK SETACL completed.
+C: s633 SETACL shared user0633 lr
+S: s633 OK SETACL completed.
+C: s634 SETACL shared user0634 lr
+S: s634 OK SETACL completed.
+C: s635 SETACL shared user0635 lr
+S: s635 OK SETACL completed.
+C: s636 SETACL shared user0636 lr
+S: s636 OK SETACL completed.
+C: s637 SETACL shared user0637 lr
+S: s637 OK SETACL completed.
+C: s638 SETACL shared user0638 lr
+S: s638 OK SETACL completed.
+C: s639 SETACL shared user0639 lr
+S: s639 OK SETACL completed.
+C: s640 SETACL shared user0640 lr
+S: s640 OK SETACL completed.
+C: s641 SETACL shared user0641 lr
+S: s641 OK SETACL completed.
+C: s642 SETACL shared user0642 lr
+S: s642 OK SETACL completed.
+C: s643 SETACL shared user0643 lr
+S: s643 OK SETACL completed.
+C: s644 SETACL shared user0644 lr
+S: s644 OK SETACL completed.
+C: s645 SETACL shared user0645 lr
+S: s645 OK SETACL completed.
+C: s646 SETACL shared user0646 lr
+S: s646 OK SETACL completed.
+C: s647 SETACL shared user0647 lr
+S: s647 OK SETACL completed.
+C: s648 SETACL shared user0648 lr
+S: s648 OK SETACL completed.
+C: s649 SETACL shared user0649 lr
+S: s649 OK SETACL completed.
+C: s650 SETACL shared user0650 lr
+S: s650 OK SETACL completed.
+C: s651 SETACL shared user0651 lr
+S: s651 OK SETACL completed.
+C: s652 SETACL shared user0652 lr
+S: s652 OK SETACL completed.
+C: s653 SETACL shared user0653 lr
+S: s653 OK SETACL completed.
+C: s654 SETACL shared user0654 lr
+S: s654 OK SETACL completed.
+C: s655 SETACL shared user0655 lr
+S: s655 OK SETACL completed.
+C: s656 SETACL shared user0656 lr
+S: s656 OK SETACL completed.
+C: s657 SETACL shared user0657 lr
+S: s657 OK SETACL completed.
+C: s658 SETACL shared user0658 lr
+S: s658 OK SETACL completed.
+C: s659 SETACL shared user0659 lr
+S: s659 OK SETACL completed.
+C: s660 SETACL shared user0660 lr
+S: s660 OK SETACL completed.
+C: s661 SETACL shared user0661 lr
+S: s661 OK SETACL completed.
+C: s662 SETACL shared user0662 lr
+S: s662 OK SETACL completed.
+C: s663 SETACL shared user0663 lr
+S: s663 OK SETACL completed.
+C: s664 SETACL shared user0664 lr
+S: s664 OK SETACL completed.
+C: s665 SETACL shared user0665 lr
+S: s665 OK SETACL completed.
+C: s666 SETACL shared user0666 lr
+S: s666 OK SETACL completed.
+C: s667 SETACL shared user0667 lr
+S: s667 OK SETACL completed.
+C: s668 SETACL shared user0668 lr
+S: s668 OK SETACL completed.
+C: s669 SETACL shared user0669 lr
+S: s669 OK SETACL completed.
+C: s670 SETACL shared user0670 lr
+S: s670 OK SETACL completed.
+C: s671 SETACL shared user0671 lr
+S: s671 OK SETACL completed.
+C: s672 SETACL shared user0672 lr
+S: s672 OK SETACL completed.
+C: s673 SETACL shared user0673 lr
+S: s673 OK SETACL completed.
+C: s674 SETACL shared user0674 lr
+S: s674 OK SETACL completed.
+C: s675 SETACL shared user0675 lr
+S: s675 OK SETACL completed.
+C: s676 SETACL shared user0676 lr
+S: s676 OK SETACL completed.
+C: s677 SETACL shared user0677 lr
+S: s677 OK SETACL completed.
+C: s678 SETACL shared user0678 lr
+S: s678 OK SETACL completed.
+C: s679 SETACL shared user0679 lr
+S: s679 OK SETACL completed.
+C: s680 SETACL shared user0680 lr
+S: s680 OK SETACL completed.
+C: s681 SETACL shared user0681 lr
+S: s681 OK SETACL completed.
+C: s682 SETACL shared user0682 lr
+S: s682 OK SETACL completed.
+C: s683 SETACL shared user0683 lr
+S: s683 OK SETACL completed.
+C: s684 SETACL shared user0684 lr
+S: s684 OK SETACL completed.
+C: s685 SETACL shared user0685 lr
+S: s685 OK SETACL completed.
+C: s686 SETACL shared user0686 lr
+S: s686 OK SETACL completed.
+C: s687 SETACL shared user0687 lr
+S: s687 OK SETACL completed.
+C: s688 SETACL shared user0688 lr
+S: s688 OK SETACL completed.
+C: s689 SETACL shared user0689 lr
+S: s689 OK SETACL completed.
+C: s690 SETACL shared user0690 lr
+S: s690 OK SETACL completed.
+C: s691 SETACL shared user0691 lr
+S: s691 OK SETACL completed.
+C: s692 SETACL shared user0692 lr
+S: s692 OK SETACL completed.
+C: s693 SETACL shared user0693 lr
+S: s693 OK SETACL completed.
+C: s694 SETACL shared user0694 lr
+S: s694 OK SETACL completed.
+C: s695 SETACL shared user0695 lr
+S: s695 OK SETACL completed.
+C: s696 SETACL shared user0696 lr
+S: s696 OK SETACL completed.
+C: s697 SETACL shared user0697 lr
+S: s697 OK SETACL completed.
+C: s698 SETACL shared user0698 lr
+S: s698 OK SETACL completed.
+C: s699 SETACL shared user0699 lr
+S: s699 OK SETACL completed.
+C: s700 SETACL shared user0700 lr
+S: s700 OK SETACL completed.
+C: s701 SETACL shared user0701 lr
+S: s701 OK SETACL completed.
+C: s702 SETACL shared user0702 lr
+S: s702 OK SETACL completed.
+C: s703 SETACL shared user0703 lr
+S: s703 OK SETACL completed.
+C: s704 SETACL shared user0704 lr
+S: s704 OK SETACL completed.
+C: s705 SETACL shared user0705 lr
+S: s705 OK SETACL completed.
+C: s706 SETACL shared user0706 lr
+S: s706 OK SETACL completed.
+C: s707 SETACL shared user0707 lr
+S: s707 OK SETACL completed.
+C: s708 SETACL shared user0708 lr
+S: s708 OK SETACL completed.
+C: s709 SETACL shared user0709 lr
+S: s709 OK SETACL completed.
+C: s710 SETACL shared user0710 lr
+S: s710 OK SETACL completed.
+C: s711 SETACL shared user0711 lr
+S: s711 OK SETACL completed.
+C: s712 SETACL shared user0712 lr
+S: s712 OK SETACL completed.
+C: s713 SETACL shared user0713 lr
+S: s713 OK SETACL completed.
+C: s714 SETACL shared user0714 lr
+S: s714 OK SETACL completed.
+C: s715 SETACL shared user0715 lr
+S: s715 OK SETACL completed.
+C: s716 SETACL shared user0716 lr
+S: s716 OK SETACL completed.
+C: s717 SETACL shared user0717 lr
+S: s717 OK SETACL completed.
+C: s718 SETACL shared user0718 lr
+S: s718 OK SETACL completed.
+C: s719 SETACL shared user0719 lr
+S: s719 OK SETACL completed.
+C: s720 SETACL shared user0720 lr
+S: s720 OK SETACL completed.
+C: s721 SETACL shared user0721 lr
+S: s721 OK SETACL completed.
+C: s722 SETACL shared user0722 lr
+S: s722 OK SETACL completed.
+C: s723 SETACL shared user0723 lr
+S: s723 OK SETACL completed.
+C: s724 SETACL shared user0724 lr
+S: s724 OK SETACL completed.
+C: s725 SETACL shared user0725 lr
+S: s725 OK SETACL completed.
+C: s726 SETACL shared user0726 lr
+S: s726 OK SETACL completed.
+C: s727 SETACL shared user0727 lr
+S: s727 OK SETACL completed.
+C: s728 SETACL shared user0728 lr
+S: s728 OK SETACL completed.
+C: s729 SETACL shared user0729 lr
+S: s729 OK SETACL completed.
+C: s730 SETACL shared user0730 lr
+S: s730 OK SETACL completed.
+C: s731 SETACL shared user0731 lr
+S: s731 OK SETACL completed.
+C: s732 SETACL shared user0732 lr
+S: s732 OK SETACL completed.
+C: s733 SETACL shared user0733 lr
+S: s733 OK SETACL completed.
+C: s734 SETACL shared user0734 lr
+S: s734 OK SETACL completed.
+C: s735 SETACL shared user0735 lr
+S: s735 OK SETACL completed.
+C: s736 SETACL shared user0736 lr
+S: s736 OK SETACL completed.
+C: s737 SETACL shared user0737 lr
+S: s737 OK SETACL completed.
+C: s738 SETACL shared user0738 lr
+S: s738 OK SETACL completed.
+C: s739 SETACL shared user0739 lr
+S: s739 OK SETACL completed.
+C: s740 SETACL shared user0740 lr
+S: s740 OK SETACL completed.
+C: s741 SETACL shared user0741 lr
+S: s741 OK SETACL completed.
+C: s742 SETACL shared user0742 lr
+S: s742 OK SETACL completed.
+C: s743 SETACL shared user0743 lr
+S: s743 OK SETACL completed.
+C: s744 SETACL shared user0744 lr
+S: s744 OK SETACL completed.
+C: s745 SETACL shared user0745 lr
+S: s745 OK SETACL completed.
+C: s746 SETACL shared user0746 lr
+S: s746 OK SETACL completed.
+C: s747 SETACL shared user0747 lr
+S: s747 OK SETACL completed.
+C: s748 SETACL shared user0748 lr
+S: s748 OK SETACL completed.
+C: s749 SETACL shared user0749 lr
+S: s749 OK SETACL completed.
+C: s750 SETACL shared user0750 lr
+S: s750 OK SETACL completed.
+C: s751 SETACL shared user0751 lr
+S: s751 OK SETACL completed.
+C: s752 SETACL shared user0752 lr
+S: s752 OK SETACL completed.
+C: s753 SETACL shared user0753 lr
+S: s753 OK SETACL completed.
+C: s754 SETACL shared user0754 lr
+S: s754 OK SETACL completed.
+C: s755 SETACL shared user0755 lr
+S: s755 OK SETACL completed.
+C: s756 SETACL shared user0756 lr
+S: s756 OK SETACL completed.
+C: s757 SETACL shared user0757 lr
+S: s757 OK SETACL completed.
+C: s758 SETACL shared user0758 lr
+S: s758 OK SETACL completed.
+C: s759 SETACL shared user0759 lr
+S: s759 OK SETACL completed.
+C: s760 SETACL shared user0760 lr
+S: s760 OK SETACL completed.
+C: s761 SETACL shared user0761 lr
+S: s761 OK SETACL completed.
+C: s762 SETACL shared user0762 lr
+S: s762 OK SETACL completed.
+C: s763 SETACL shared user0763 lr
+S: s763 OK SETACL completed.
+C: s764 SETACL shared user0764 lr
+S: s764 OK SETACL completed.
+C: s765 SETACL shared user0765 lr
+S: s765 OK SETACL completed.
+C: s766 SETACL shared user0766 lr
+S: s766 OK SETACL completed.
+C: s767 SETACL shared user0767 lr
+S: s767 OK SETACL completed.
+C: s768 SETACL shared user0768 lr
+S: s768 OK SETACL completed.
+C: s769 SETACL shared user0769 lr
+S: s769 OK SETACL completed.
+C: s770 SETACL shared user0770 lr
+S: s770 OK SETACL completed.
+C: s771 SETACL shared user0771 lr
+S: s771 OK SETACL completed.
+C: s772 SETACL shared user0772 lr
+S: s772 OK SETACL completed.
+C: s773 SETACL shared user0773 lr
+S: s773 OK SETACL completed.
+C: s774 SETACL shared user0774 lr
+S: s774 OK SETACL completed.
+C: s775 SETACL shared user0775 lr
+S: s775 OK SETACL completed.
+C: s776 SETACL shared user0776 lr
+S: s776 OK SETACL completed.
+C: s777 SETACL shared user0777 lr
+S: s777 OK SETACL completed.
+C: s778 SETACL shared user0778 lr
+S: s778 OK SETACL completed.
+C: s779 SETACL shared user0779 lr
+S: s779 OK SETACL completed.
+C: s780 SETACL shared user0780 lr
+S: s780 OK SETACL completed.
+C: s781 SETACL shared user0781 lr
+S: s781 OK SETACL completed.
+C: s782 SETACL shared user0782 lr
+S: s782 OK SETACL completed.
+C: s783 SETACL shared user0783 lr
+S: s783 OK SETACL completed.
+C: s784 SETACL shared user0784 lr
+S: s784 OK SETACL completed.
+C: s785 SETACL shared user0785 lr
+S: s785 OK SETACL completed.
+C: s786 SETACL shared user0786 lr
+S: s786 OK SETACL completed.
+C: s787 SETACL shared user0787 lr
+S: s787 OK SETACL completed.
+C: s788 SETACL shared user0788 lr
+S: s788 OK SETACL completed.
+C: s789 SETACL shared user0789 lr
+S: s789 OK SETACL completed.
+C: s790 SETACL shared user0790 lr
+S: s790 OK SETACL completed.
+C: s791 SETACL shared user0791 lr
+S: s791 OK SETACL completed.
+C: s792 SETACL shared user0792 lr
+S: s792 OK SETACL completed.
+C: s793 SETACL shared user0793 lr
+S: s793 OK SETACL completed.
+C: s794 SETACL shared user0794 lr
+S: s794 OK SETACL completed.
+C: s795 SETACL shared user0795 lr
+S: s795 OK SETACL completed.
+C: s796 SETACL shared user0796 lr
+S: s796 OK SETACL completed.
+C: s797 SETACL shared user0797 lr
+S: s797 OK SETACL completed.
+C: s798 SETACL shared user0798 lr
+S: s798 OK SETACL completed.
+C: s799 SETACL shared user0799 lr
+S: s799 OK SETACL completed.
+C: s800 SETACL shared user0800 lr
+S: s800 OK SETACL completed.
+C: s801 SETACL shared user0801 lr
+S: s801 OK SETACL completed.
+C: s802 SETACL shared user0802 lr
+S: s802 OK SETACL completed.
+C: s803 SETACL shared user0803 lr
+S: s803 OK SETACL completed.
+C: s804 SETACL shared user0804 lr
+S: s804 OK SETACL completed.
+C: s805 SETACL shared user0805 lr
+S: s805 OK SETACL completed.
+C: s806 SETACL shared user0806 lr
+S: s806 OK SETACL completed.
+C: s807 SETACL shared user0807 lr
+S: s807 OK SETACL completed.
+C: s808 SETACL shared user0808 lr
+S: s808 OK SETACL completed.
+C: s809 SETACL shared user0809 lr
+S: s809 OK SETACL completed.
+C: s810 SETACL shared user0810 lr
+S: s810 OK SETACL completed.
+C: s811 SETACL shared user0811 lr
+S: s811 OK SETACL completed.
+C: s812 SETACL shared user0812 lr
+S: s812 OK SETACL completed.
+C: s813 SETACL shared user0813 lr
+S: s813 OK SETACL completed.
+C: s814 SETACL shared user0814 lr
+S: s814 OK SETACL completed.
+C: s815 SETACL shared user0815 lr
+S: s815 OK SETACL completed.
+C: s816 SETACL shared user0816 lr
+S: s816 OK SETACL completed.
+C: s817 SETACL shared user0817 lr
+S: s817 OK SETACL completed.
+C: s818 SETACL shared user0818 lr
+S: s818 OK SETACL completed.
+C: s819 SETACL shared user0819 lr
+S: s819 OK SETACL completed.
+C: s820 SETACL shared user0820 lr
+S: s820 OK SETACL completed.
+C: s821 SETACL shared user0821 lr
+S: s821 OK SETACL completed.
+C: s822 SETACL shared user0822 lr
+S: s822 OK SETACL completed.
+C: s823 SETACL shared user0823 lr
+S: s823 OK SETACL completed.
+C: s824 SETACL shared user0824 lr
+S: s824 OK SETACL completed.
+C: s825 SETACL shared user0825 lr
+S: s825 OK SETACL completed.
+C: s826 SETACL shared user0826 lr
+S: s826 OK SETACL completed.
+C: s827 SETACL shared user0827 lr
+S: s827 OK SETACL completed.
+C: s828 SETACL shared user0828 lr
+S: s828 OK SETACL completed.
+C: s829 SETACL shared user0829 lr
+S: s829 OK SETACL completed.
+C: s830 SETACL shared user0830 lr
+S: s830 OK SETACL completed.
+C: s831 SETACL shared user0831 lr
+S: s831 OK SETACL completed.
+C: s832 SETACL shared user0832 lr
+S: s832 OK SETACL completed.
+C: s833 SETACL shared user0833 lr
+S: s833 OK SETACL completed.
+C: s834 SETACL shared user0834 lr
+S: s834 OK SETACL completed.
+C: s835 SETACL shared user0835 lr
+S: s835 OK SETACL completed.
+C: s836 SETACL shared user0836 lr
+S: s836 OK SETACL completed.
+C: s837 SETACL shared user0837 lr
+S: s837 OK SETACL completed.
+C: s838 SETACL shared user0838 lr
+S: s838 OK SETACL completed.
+C: s839 SETACL shared user0839 lr
+S: s839 OK SETACL completed.
+C: s840 SETACL shared user0840 lr
+S: s840 OK SETACL completed.
+C: s841 SETACL shared user0841 lr
+S: s841 OK SETACL completed.
+C: s842 SETACL shared user0842 lr
+S: s842 OK SETACL completed.
+C: s843 SETACL shared user0843 lr
+S: s843 OK SETACL completed.
+C: s844 SETACL shared user0844 lr
+S: s844 OK SETACL completed.
+C: s845 SETACL shared user0845 lr
+S: s845 OK SETACL completed.
+C: s846 SETACL shared user0846 lr
+S: s846 OK SETACL completed.
+C: s847 SETACL shared user0847 lr
+S: s847 OK SETACL completed.
+C: s848 SETACL shared user0848 lr
+S: s848 OK SETACL completed.
+C: s849 SETACL shared user0849 lr
+S: s849 OK SETACL completed.
+C: s850 SETACL shared user0850 lr
+S: s850 OK SETACL completed.
+C: s851 SETACL shared user0851 lr
+S: s851 OK SETACL completed.
+C: s852 SETACL shared user0852 lr
+S: s852 OK SETACL completed.
+C: s853 SETACL shared user0853 lr
+S: s853 OK SETACL completed.
+C: s854 SETACL shared user0854 lr
+S: s854 OK SETACL completed.
+C: s855 SETACL shared user0855 lr
+S: s855 OK SETACL completed.
+C: s856 SETACL shared user0856 lr
+S: s856 OK SETACL completed.
+C: s857 SETACL shared user0857 lr
+S: s857 OK SETACL completed.
+C: s858 SETACL shared user0858 lr
+S: s858 OK SETACL completed.
+C: s859 SETACL shared user0859 lr
+S: s859 OK SETACL completed.
+C: s860 SETACL shared user0860 lr
+S: s860 OK SETACL completed.
+C: s861 SETACL shared user0861 lr
+S: s861 OK SETACL completed.
+C: s862 SETACL shared user0862 lr
+S: s862 OK SETACL completed.
+C: s863 SETACL shared user0863 lr
+S: s863 OK SETACL completed.
+C: s864 SETACL shared user0864 lr
+S: s864 OK SETACL completed.
+C: s865 SETACL shared user0865 lr
+S: s865 OK SETACL completed.
+C: s866 SETACL shared user0866 lr
+S: s866 OK SETACL completed.
+C: s867 SETACL shared user0867 lr
+S: s867 OK SETACL completed.
+C: s868 SETACL shared user0868 lr
+S: s868 OK SETACL completed.
+C: s869 SETACL shared user0869 lr
+S: s869 OK SETACL completed.
+C: s870 SETACL shared user0870 lr
+S: s870 OK SETACL completed.
+C: s871 SETACL shared user0871 lr
+S: s871 OK SETACL completed.
+C: s872 SETACL shared user0872 lr
+S: s872 OK SETACL completed.
+C: s873 SETACL shared user0873 lr
+S: s873 OK SETACL completed.
+C: s874 SETACL shared user0874 lr
+S: s874 OK SETACL completed.
+C: s875 SETACL shared user0875 lr
+S: s875 OK SETACL completed.
+C: s876 SETACL shared user0876 lr
+S: s876 OK SETACL completed.
+C: s877 SETACL shared user0877 lr
+S: s877 OK SETACL completed.
+C: s878 SETACL shared user0878 lr
+S: s878 OK SETACL completed.
+C: s879 SETACL shared user0879 lr
+S: s879 OK SETACL completed.
+C: s880 SETACL shared user0880 lr
+S: s880 OK SETACL completed.
+C: s881 SETACL shared user0881 lr
+S: s881 OK SETACL completed.
+C: s882 SETACL shared user0882 lr
+S: s882 OK SETACL completed.
+C: s883 SETACL shared user0883 lr
+S: s883 OK SETACL completed.
+C: s884 SETACL shared user0884 lr
+S: s884 OK SETACL completed.
+C: s885 SETACL shared user0885 lr
+S: s885 OK SETACL completed.
+C: s886 SETACL shared user0886 lr
+S: s886 OK SETACL completed.
+C: s887 SETACL shared user0887 lr
+S: s887 OK SETACL completed.
+C: s888 SETACL shared user0888 lr
+S: s888 OK SETACL completed.
+C: s889 SETACL shared user0889 lr
+S: s889 OK SETACL completed.
+C: s890 SETACL shared user0890 lr
+S: s890 OK SETACL completed.
+C: s891 SETACL shared user0891 lr
+S: s891 OK SETACL completed.
+C: s892 SETACL shared user0892 lr
+S: s892 OK SETACL completed.
+C: s893 SETACL shared user0893 lr
+S: s893 OK SETACL completed.
+C: s894 SETACL shared user0894 lr
+S: s894 OK SETACL completed.
+C: s895 SETACL shared user0895 lr
+S: s895 OK SETACL completed.
+C: s896 SETACL shared user0896 lr
+S: s896 OK SETACL completed.
+C: s897 SETACL shared user0897 lr
+S: s897 OK SETACL completed.
+C: s898 SETACL shared user0898 lr
+S: s898 OK SETACL completed.
+C: s899 SETACL shared user0899 lr
+S: s899 OK SETACL completed.
+C: s900 SETACL shared user0900 lr
+S: s900 OK SETACL completed.
+C: s901 SETACL shared user0901 lr
+S: s901 OK SETACL completed.
+C: s902 SETACL shared user0902 lr
+S: s902 OK SETACL completed.
+C: s903 SETACL shared user0903 lr
+S: s903 OK SETACL completed.
+C: s904 SETACL shared user0904 lr
+S: s904 OK SETACL completed.
+C: s905 SETACL shared user0905 lr
+S: s905 OK SETACL completed.
+C: s906 SETACL shared user0906 lr
+S: s906 OK SETACL completed.
+C: s907 SETACL shared user0907 lr
+S: s907 OK SETACL completed.
+C: s908 SETACL shared user0908 lr
+S: s908 OK SETACL completed.
+C: s909 SETACL shared user0909 lr
+S: s909 OK SETACL completed.
+C: s910 SETACL shared user0910 lr
+S: s910 OK SETACL completed.
+C: s911 SETACL shared user0911 lr
+S: s911 OK SETACL completed.
+C: s912 SETACL shared user0912 lr
+S: s912 OK SETACL completed.
+C: s913 SETACL shared user0913 lr
+S: s913 OK SETACL completed.
+C: s914 SETACL shared user0914 lr
+S: s914 OK SETACL completed.
+C: s915 SETACL shared user0915 lr
+S: s915 OK SETACL completed.
+C: s916 SETACL shared user0916 lr
+S: s916 OK SETACL completed.
+C: s917 SETACL shared user0917 lr
+S: s917 OK SETACL completed.
+C: s918 SETACL shared user0918 lr
+S: s918 OK SETACL completed.
+C: s919 SETACL shared user0919 lr
+S: s919 OK SETACL completed.
+C: s920 SETACL shared user0920 lr
+S: s920 OK SETACL completed.
+C: s921 SETACL shared user0921 lr
+S: s921 OK SETACL completed.
+C: s922 SETACL shared user0922 lr
+S: s922 OK SETACL completed.
+C: s923 SETACL shared user0923 lr
+S: s923 OK SETACL completed.
+C: s924 SETACL shared user0924 lr
+S: s924 OK SETACL completed.
+C: s925 SETACL shared user0925 lr
+S: s925 OK SETACL completed.
+C: s926 SETACL shared user0926 lr
+S: s926 OK SETACL completed.
+C: s927 SETACL shared user0927 lr
+S: s927 OK SETACL completed.
+C: s928 SETACL shared user0928 lr
+S: s928 OK SETACL completed.
+C: s929 SETACL shared user0929 lr
+S: s929 OK SETACL completed.
+C: s930 SETACL shared user0930 lr
+S: s930 OK SETACL completed.
+C: s931 SETACL shared user0931 lr
+S: s931 OK SETACL completed.
+C: s932 SETACL shared user0932 lr
+S: s932 OK SETACL completed.
+C: s933 SETACL shared user0933 lr
+S: s933 OK SETACL completed.
+C: s934 SETACL shared user0934 lr
+S: s934 OK SETACL completed.
+C: s935 SETACL shared user0935 lr
+S: s935 OK SETACL completed.
+C: s936 SETACL shared user0936 lr
+S: s936 OK SETACL completed.
+C: s937 SETACL shared user0937 lr
+S: s937 OK SETACL completed.
+C: s938 SETACL shared user0938 lr
+S: s938 OK SETACL completed.
+C: s939 SETACL shared user0939 lr
+S: s939 OK SETACL completed.
+C: s940 SETACL shared user0940 lr
+S: s940 OK SETACL completed.
+C: s941 SETACL shared user0941 lr
+S: s941 OK SETACL completed.
+C: s942 SETACL shared user0942 lr
+S: s942 OK SETACL completed.
+C: s943 SETACL shared user0943 lr
+S: s943 OK SETACL completed.
+C: s944 SETACL shared user0944 lr
+S: s944 OK SETACL completed.
+C: s945 SETACL shared user0945 lr
+S: s945 OK SETACL completed.
+C: s946 SETACL shared user0946 lr
+S: s946 OK SETACL completed.
+C: s947 SETACL shared user0947 lr
+S: s947 OK SETACL completed.
+C: s948 SETACL shared user0948 lr
+S: s948 OK SETACL completed.
+C: s949 SETACL shared user0949 lr
+S: s949 OK SETACL completed.
+C: s950 SETACL shared user0950 lr
+S: s950 OK SETACL completed.
+C: s951 SETACL shared user0951 lr
+S: s951 OK SETACL completed.
+C: s952 SETACL shared user0952 lr
+S: s952 OK SETACL completed.
+C: s953 SETACL shared user0953 lr
+S: s953 OK SETACL completed.
+C: s954 SETACL shared user0954 lr
+S: s954 OK SETACL completed.
+C: s955 SETACL shared user0955 lr
+S: s955 OK SETACL completed.
+C: s956 SETACL shared user0956 lr
+S: s956 OK SETACL completed.
+C: s957 SETACL shared user0957 lr
+S: s957 OK SETACL completed.
+C: s958 SETACL shared user0958 lr
+S: s958 OK SETACL completed.
+C: s959 SETACL shared user0959 lr
+S: s959 OK SETACL completed.
+C: s960 SETACL shared user0960 lr
+S: s960 OK SETACL completed.
+C: s961 SETACL shared user0961 lr
+S: s961 OK SETACL completed.
+C: s962 SETACL shared user0962 lr
+S: s962 OK SETACL completed.
+C: s963 SETACL shared user0963 lr
+S: s963 OK SETACL completed.
+C: s964 SETACL shared user0964 lr
+S: s964 OK SETACL completed.
+C: s965 SETACL shared user0965 lr
+S: s965 OK SETACL completed.
+C: s966 SETACL shared user0966 lr
+S: s966 OK SETACL completed.
+C: s967 SETACL shared user0967 lr
+S: s967 OK SETACL completed.
+C: s968 SETACL shared user0968 lr
+S: s968 OK SETACL completed.
+C: s969 SETACL shared user0969 lr
+S: s969 OK SETACL completed.
+C: s970 SETACL shared user0970 lr
+S: s970 OK SETACL completed.
+C: s971 SETACL shared user0971 lr
+S: s971 OK SETACL completed.
+C: s972 SETACL shared user0972 lr
+S: s972 OK SETACL completed.
+C: s973 SETACL shared user0973 lr
+S: s973 OK SETACL completed.
+C: s974 SETACL shared user0974 lr
+S: s974 OK SETACL completed.
+C: s975 SETACL shared user0975 lr
+S: s975 OK SETACL completed.
+C: s976 SETACL shared user0976 lr
+S: s976 OK SETACL completed.
+C: s977 SETACL shared user0977 lr
+S: s977 OK SETACL completed.
+C: s978 SETACL shared user0978 lr
+S: s978 OK SETACL completed.
+C: s979 SETACL shared user0979 lr
+S: s979 OK SETACL completed.
+C: s980 SETACL shared user0980 lr
+S: s980 OK SETACL completed.
+C: s981 SETACL shared user0981 lr
+S: s981 OK SETACL completed.
+C: s982 SETACL shared user0982 lr
+S: s982 OK SETACL completed.
+C: s983 SETACL shared user0983 lr
+S: s983 OK SETACL completed.
+C: s984 SETACL shared user0984 lr
+S: s984 OK SETACL completed.
+C: s985 SETACL shared user0985 lr
+S: s985 OK SETACL completed.
+C: s986 SETACL shared user0986 lr
+S: s986 OK SETACL completed.
+C: s987 SETACL shared user0987 lr
+S: s987 OK SETACL completed.
+C: s988 SETACL shared user0988 lr
+S: s988 OK SETACL completed.
+C: s989 SETACL shared user0989 lr
+S: s989 OK SETACL completed.
+C: s990 SETACL shared user0990 lr
+S: s990 OK SETACL completed.
+C: s991 SETACL shared user0991 lr
+S: s991 OK SETACL completed.
+C: s992 SETACL shared user0992 lr
+S: s992 OK SETACL completed.
+C: s993 SETACL shared user0993 lr
+S: s993 OK SETACL completed.
+C: s994 SETACL shared user0994 lr
+S: s994 OK SETACL completed.
+C: s995 SETACL shared user0995 lr
+S: s995 OK SETACL completed.
+C: s996 SETACL shared user0996 lr
+S: s996 OK SETACL completed.
+C: s997 SETACL shared user0997 lr
+S: s997 OK SETACL completed.
+C: s998 SETACL shared user0998 lr
+S: s998 OK SETACL completed.
+C: s999 SETACL shared user0999 lr
+S: s999 OK SETACL completed.
+C: s1000 SETACL shared user1000 lr
+S: s1000 OK SETACL completed.
+
+C: a2 SETACL shared oneTooMany lr
+S: a2 NO \[LIMIT\] SETACL failed. The ACL of this mailbox has too many entries.
+
+# The existing entries can still be changed
+C: a3 SETACL shared user0001 +w
+S: a3 OK SETACL completed.
+
+C: a4 LISTRIGHTS shared user0001
+S: \* LISTRIGHTS .*
+S: a4 OK LISTRIGHTS completed.
+
+C: a5 DELETEACL shared user0002
+S: a5 OK DELETEACL completed.
+
+C: a6 SETACL shared oneTooMany lr
+S: a6 OK SETACL completed.
+
+C: a7 DELETE shared
+S: a7 OK DELETE completed.
