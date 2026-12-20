@@ -29,10 +29,4 @@ final case class KeywordsCombiner() extends BinaryOperator[Keywords] {
   override def apply(keywords: Keywords, keywords2: Keywords): Keywords =
     Keywords(keywords.getKeywords.union(keywords2.getKeywords).filterNot(KeywordsCombiner.KEYWORD_NOT_TO_UNION)
       .union(keywords.getKeywords.intersect(keywords2.getKeywords).filterNot(KeywordsCombiner.KEYWORD_TO_INTERSECT)))
-
-  def union(set1: Set[Keyword], set2: Set[Keyword], exceptKeywords: List[Keyword]): Set[Keyword] =
-    set1.union(set2).filter(!exceptKeywords.contains(_))
-
-  def intersect(set1: Set[Keyword], set2: Set[Keyword], forKeywords: List[Keyword]): Set[Keyword] =
-    set1.intersect(set2).filter(forKeywords.contains)
 }
