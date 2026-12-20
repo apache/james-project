@@ -73,7 +73,7 @@ public class AddressFields {
             return Stream.of(address);
         }
         try {
-            return Arrays.stream(AddressHelper.parseGroup(address));
+            return Arrays.stream(AddressHelper.readGroupMembers(address));
         } catch (AddressException e) {
             return Stream.empty();
         }
