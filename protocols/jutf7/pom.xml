@@ -47,11 +47,11 @@
                 <directory>src/main/resources</directory>
             </resource>
             <resource>
+                <targetPath>META-INF</targetPath>
                 <directory>${project.basedir}</directory>
                 <includes>
                     <include>LICENSE.txt</include>
                 </includes>
-                <targetPath>META-INF</targetPath>
             </resource>
         </resources>
         <plugins>
