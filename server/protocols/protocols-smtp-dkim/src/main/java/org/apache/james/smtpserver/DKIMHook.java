@@ -156,7 +156,7 @@ public class DKIMHook implements JamesMessageHook {
             }
             try {
                 if (internetAddress.isGroup()) {
-                    return Arrays.stream(AddressHelper.parseGroup(internetAddress))
+                    return Arrays.stream(AddressHelper.readGroupMembers(internetAddress))
                         .anyMatch(member -> isInDomainOrMalformed(member, domain));
                 }
                 return new MailAddress(internetAddress.getAddress()).getDomain().equals(domain);

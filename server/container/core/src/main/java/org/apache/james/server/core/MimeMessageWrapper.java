@@ -245,7 +245,7 @@ public class MimeMessageWrapper extends MimeMessage implements Disposable {
         if (value == null) {
             return Optional.empty();
         }
-        return Optional.of(AddressHelper.parseHeader(value));
+        return Optional.of(AddressHelper.readMailboxes(value));
     }
 
     /**
