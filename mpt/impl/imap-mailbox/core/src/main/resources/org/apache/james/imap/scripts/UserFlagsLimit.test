@@ -43,10 +43,10 @@ S: \* 1 EXISTS
 S: \* 1 RECENT
 S: A4 OK (\[.+\] )?APPEND completed\.
 
-# A message can carry up to 128 user flags
+# A message can carry up to 128 user flags. Only the first 64 ones, in alphabetical order, are announced
 C: A5 STORE 1 +FLAGS (k000 k001 k002 k003 k004 k005 k006 k007 k008 k009 k010 k011 k012 k013 k014 k015 k016 k017 k018 k019 k020 k021 k022 k023 k024 k025 k026 k027 k028 k029 k030 k031 k032 k033 k034 k035 k036 k037 k038 k039 k040 k041 k042 k043 k044 k045 k046 k047 k048 k049 k050 k051 k052 k053 k054 k055 k056 k057 k058 k059 k060 k061 k062 k063 k064 k065 k066 k067 k068 k069 k070 k071 k072 k073 k074 k075 k076 k077 k078 k079 k080 k081 k082 k083 k084 k085 k086 k087 k088 k089 k090 k091 k092 k093 k094 k095 k096 k097 k098 k099 k100 k101 k102 k103 k104 k105 k106 k107 k108 k109 k110 k111 k112 k113 k114 k115 k116 k117 k118 k119 k120 k121 k122 k123 k124 k125 k126 k127)
-S: \* FLAGS \(.*k127.*\)
-S: \* OK \[PERMANENTFLAGS \(.*k127.*\)\] Limited
+S: \* FLAGS \(\\Answered \\Deleted \\Draft \\Flagged \\Seen( k0([0-5]\d|6[0-3])){64}\)
+S: \* OK \[PERMANENTFLAGS \(\\Answered \\Deleted \\Draft \\Flagged \\Seen( k0([0-5]\d|6[0-3])){64} \\\*\)\] Limited
 S: \* 1 FETCH \(FLAGS \(.*k127.*\)\)
 S: A5 OK STORE completed\.
 
@@ -66,9 +66,8 @@ C: A9 STORE 1 -FLAGS (k000)
 S: \* 1 FETCH \(FLAGS \(.*\)\)
 S: A9 OK STORE completed\.
 
+# The new user flag comes after the 64 announced ones: the announced flags do not change
 C: A10 STORE 1 +FLAGS (oneTooMany)
-S: \* FLAGS \(.*\)
-S: \* OK \[PERMANENTFLAGS \(.*\)\] Limited
 S: \* 1 FETCH \(FLAGS \(.*\)\)
 S: A10 OK STORE completed\.
 
