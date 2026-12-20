@@ -150,6 +150,11 @@ public abstract class AuthenticatedState extends BasicImapCommands {
     }
 
     @Test
+    public void mailboxNamesShouldEncodeAnAmpersandFollowingNonAsciiCharacters() throws Exception {
+        simpleScriptedTestProtocol.run("MailboxNameAmpersandAfterNonAscii");
+    }
+
+    @Test
     public void aclEntriesShouldBeLimited() throws Exception {
         simpleScriptedTestProtocol.run("AclEntriesLimit");
     }
