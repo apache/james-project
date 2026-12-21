@@ -80,8 +80,8 @@ object MinimalEmailBodyPart {
               case (children, highestPartId) => of(None, partId, entity, Some(children))
                 .map(part => (part, highestPartId))
             }
-      case _: Multipart => of(None, partId, entity, Some(Nil))
-          .map(part => (part, partId))
+      case multipart: Multipart => of(None, partId, entity, Some(Nil))
+          .map(part => (part, EmailBodyPart.highestPartIdOfHiddenParts(partId, multipart)))
       case _ => BlobId.of(blobId, partId)
           .flatMap(blobId => of(Some(blobId), partId, entity, None))
           .map(part => (part, partId))
