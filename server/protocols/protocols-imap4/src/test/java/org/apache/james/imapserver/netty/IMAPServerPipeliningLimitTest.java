@@ -116,4 +116,54 @@ class IMAPServerPipeliningLimitTest extends AbstractIMAPServerTest {
 
         readStringUntil(clientConnection, s -> s.contains("a3 OK NOOP completed."));
     }
+
+    @Test
+    void inputSentBehindAQueuedIdleShouldNotBeReadWithoutBound() throws Exception {
+        start(128, 4096);
+        // The request IDLE is queued behind never ends
+        doAnswer((Answer<Object>) invocation -> Mono.never())
+            .when(mailboxManager).getMailboxReactive(eq(MailboxPath.inbox(USER)), any());
+        clientConnection.write(ByteBuffer.wrap("a1 SELECT INBOX\r\na2 IDLE\r\n".getBytes(StandardCharsets.UTF_8)));
+
+        long limit = 64 * 1024 * 1024;
+        assertThat(bytesAcceptedByTheServer(limit))
+            .as("Once the server stops reading, only the socket buffers are filled")
+            .isLessThan(limit);
+    }
+
+    @Test
+    void readingSuspendedBehindAQueuedIdleShouldResumeOnceItRuns() throws Exception {
+        start(128, 4096);
+        clientConnection.write(ByteBuffer.wrap("a1 SELECT INBOX\r\na2 IDLE\r\nDONE\r\n".getBytes(StandardCharsets.UTF_8)));
+        // SELECT is still in flight: received while reading is suspended
+        Thread.sleep(100);
+        clientConnection.write(ByteBuffer.wrap("a3 NOOP\r\n".getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(String.join("", readStringUntil(clientConnection, s -> s.contains("a3 OK NOOP completed."))))
+            .contains("a2 OK IDLE completed.");
+    }
+
+    /**
+     * Writes until the server did not take anything for a second, or took {@code limit} bytes.
+     */
+    private long bytesAcceptedByTheServer(long limit) throws Exception {
+        byte[] noops = "n NOOP\r\n".repeat(8192).getBytes(StandardCharsets.UTF_8);
+        ByteBuffer buffer = ByteBuffer.wrap(noops);
+        clientConnection.configureBlocking(false);
+        long accepted = 0;
+        long lastProgress = System.nanoTime();
+        while (accepted < limit && System.nanoTime() - lastProgress < Duration.ofSeconds(1).toNanos()) {
+            int written = clientConnection.write(buffer);
+            if (written > 0) {
+                accepted += written;
+                lastProgress = System.nanoTime();
+            } else {
+                Thread.sleep(10);
+            }
+            if (!buffer.hasRemaining()) {
+                buffer.rewind();
+            }
+        }
+        return accepted;
+    }
 }
