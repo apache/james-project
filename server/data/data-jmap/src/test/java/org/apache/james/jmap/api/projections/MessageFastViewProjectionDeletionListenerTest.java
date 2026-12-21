@@ -78,7 +78,7 @@ class MessageFastViewProjectionDeletionListenerTest {
 
     private MessageContentDeletionEvent contentDeletionEvent(boolean hasAdditionalReferences) {
         return new MessageContentDeletionEvent(Event.EventId.random(), BOB, TestId.of(18), MailboxACL.EMPTY, MESSAGE_ID,
-            42, Instant.parse("2026-12-22T08:00:00Z"), new Flags(), false,
+            1024, Instant.parse("2026-12-22T08:00:00Z"), new Flags(), false,
             Optional.of("header-blob"), Optional.empty(), "body-blob", Optional.empty(), hasAdditionalReferences);
     }
 }

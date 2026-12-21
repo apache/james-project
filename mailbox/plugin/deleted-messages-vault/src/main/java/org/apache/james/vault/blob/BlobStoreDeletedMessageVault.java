@@ -106,7 +106,7 @@ public class BlobStoreDeletedMessageVault implements DeletedMessageVault {
     }
 
     private Mono<Void> appendMessage(DeletedMessage deletedMessage, InputStream mimeMessage, BucketName bucketName) {
-        return Mono.from(blobStore.save(bucketName, mimeMessage, data -> Mono.just(Tuples.of(blobId(deletedMessage), data)), LOW_COST))
+        return Mono.from(blobStore.save(bucketName, mimeMessage, ownerAndMessageBlobId(deletedMessage), LOW_COST))
             .map(blobId -> StorageInformation.builder()
                 .bucketName(bucketName)
                 .blobId(blobId))
@@ -116,9 +116,10 @@ public class BlobStoreDeletedMessageVault implements DeletedMessageVault {
     }
 
     // Derived from the owner and the message id: a second copy of the same message, or a retried one, overwrites the same blob
-    private static BlobId blobId(DeletedMessage deletedMessage) {
+    private static BlobStore.BlobIdProvider<InputStream> ownerAndMessageBlobId(DeletedMessage deletedMessage) {
         String ownerAndMessage = deletedMessage.getOwner().asString() + "/" + deletedMessage.getMessageId().serialize();
-        return new PlainBlobId(UUID.nameUUIDFromBytes(ownerAndMessage.getBytes(StandardCharsets.UTF_8)).toString());
+        BlobId blobId = new PlainBlobId(UUID.nameUUIDFromBytes(ownerAndMessage.getBytes(StandardCharsets.UTF_8)).toString());
+        return data -> Mono.just(Tuples.of(blobId, data));
     }
 
     @Override
