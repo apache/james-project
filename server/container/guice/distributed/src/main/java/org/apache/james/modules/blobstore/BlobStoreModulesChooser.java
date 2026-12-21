@@ -228,7 +228,8 @@ public class BlobStoreModulesChooser {
     }
 
     public static Module chooseChunkingModule(BlobStoreConfiguration configuration) {
-        if (configuration.getCompactionConfiguration().isPresent()) {
+        // Previously compacted messages still reference slots when compaction tasks are disabled.
+        if (configuration.getImplementation() == BlobStoreConfiguration.BlobStoreImplName.S3) {
             return new ChunkingModule();
         }
         return new NoChunkingModule();

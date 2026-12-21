@@ -45,8 +45,18 @@ class BlobStoreModulesChooserTest {
         .noCryptoConfig();
 
     @Test
-    void disabledCompactionShouldUseRawDao() {
-        assertThat(chunkedDao(configuration)).isSameAs(raw);
+    void disablingCompactionShouldKeepS3SlotReadsWithoutRegisteringTasks() {
+        assertThat(chunkedDao(configuration))
+            .isInstanceOf(ChunkedBlobStoreDAO.class)
+            .extracting("underlying")
+            .isSameAs(raw);
+        assertThat(BlobStoreModulesChooser.chooseCompactionTaskModules(configuration)).isEmpty();
+    }
+
+    @Test
+    void nonS3StorageShouldUseRawDao() {
+        assertThat(chunkedDao(BlobStoreConfiguration.builder().cassandra().disableCache().passthrough().noCryptoConfig()))
+            .isSameAs(raw);
     }
 
     @Test
