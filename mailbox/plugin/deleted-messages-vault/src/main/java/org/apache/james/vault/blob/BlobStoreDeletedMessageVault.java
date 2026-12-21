@@ -179,7 +179,7 @@ public class BlobStoreDeletedMessageVault implements DeletedMessageVault {
     }
 
     private Mono<Void> deleteMessage(Username username, MessageId messageId) {
-        return Mono.from(messageMetadataVault.retrieveStorageInformation(username, messageId))
+        return Mono.from(messageMetadataVault.retrieveStorageInformationToDelete(username, messageId))
             .flatMap(storageInformation -> Mono.from(messageMetadataVault.remove(storageInformation.getBucketName(), username, messageId))
                 .thenReturn(storageInformation))
             .flatMap(storageInformation -> Mono.from(blobStoreDAO.delete(storageInformation.getBucketName(), storageInformation.getBlobId())));
