@@ -1,0 +1,6 @@
+{
+  "type": "BlobReCompactionTask",
+  "bucketName": "mail",
+  "family": 1,
+  "generation": 42
+}
