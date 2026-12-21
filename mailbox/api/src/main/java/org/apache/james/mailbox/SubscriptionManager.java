@@ -65,4 +65,18 @@ public interface SubscriptionManager extends RequestAware {
     void unsubscribe(MailboxSession session, MailboxPath mailbox) throws SubscriptionException;
 
     Publisher<Void> unsubscribeReactive(MailboxPath mailbox, MailboxSession session);
+
+    /**
+     * Whether the user of the session is subscribed to this mailbox without storing any subscription, until they
+     * unsubscribe from it. On such a path a stored subscription records that the user hid the mailbox: unsubscribing
+     * stores it, and subscribing again removes it. Thus code that only cleans up must not unsubscribe there.
+     *
+     * @param session
+     *            not null
+     * @param mailbox
+     *            not null
+     */
+    default boolean isSubscribedByDefault(MailboxSession session, MailboxPath mailbox) {
+        return false;
+    }
 }

@@ -205,6 +205,11 @@ public class StoreSubscriptionManager implements SubscriptionManager {
             .distinct();
     }
 
+    @Override
+    public boolean isSubscribedByDefault(MailboxSession session, MailboxPath mailbox) {
+        return storeRightManager.isSubscribedByDefault(mailbox, session);
+    }
+
     private static boolean isCovered(MailboxPath path, List<MailboxQuery.UserBound> defaultQueries) {
         return defaultQueries.stream().anyMatch(query -> query.isPathMatch(path));
     }
