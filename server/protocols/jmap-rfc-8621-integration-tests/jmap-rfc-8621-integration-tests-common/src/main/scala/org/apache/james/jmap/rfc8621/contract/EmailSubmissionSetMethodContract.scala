@@ -2333,7 +2333,7 @@ trait EmailSubmissionSetMethodContract {
       .isEqualTo(
         """{
           |  "type": "invalidArguments",
-          |  "description": "Invalid mail address: <<bad in sender header"
+          |  "description": "Invalid mail address: \"<bad\" in sender header"
           |}""".stripMargin)
   }
 
@@ -2876,7 +2876,7 @@ trait EmailSubmissionSetMethodContract {
       .isEqualTo(
         s"""{
            |  "type": "invalidArguments",
-           |  "description": "Invalid mail address: <unterminated@domain.tld in to header"
+           |  "description": "Invalid mail address: ${andreUsername.asString}, <unterminated@domain.tld in to header"
            |}""".stripMargin)
   }
 
