@@ -160,6 +160,29 @@ class ImapRequestFrameDecoderTest {
         channel.finishAndReleaseAll();
     }
 
+    @Test
+    void tooMuchInputHeldBehindAQueuedIdleShouldCloseTheConnection() {
+        EmbeddedChannel channel = channelWithARunningRequest(new Collector());
+
+        // As a single read of compressed input can inflate to
+        channel.writeInbound(Unpooled.wrappedBuffer(("i0 IDLE\r\n" + "n NOOP\r\n".repeat(10_000)).getBytes(StandardCharsets.US_ASCII)));
+
+        ByteBuf outbound = channel.readOutbound();
+        assertThat(outbound.toString(StandardCharsets.US_ASCII)).startsWith("* BYE");
+        assertThat(channel.isActive()).isFalse();
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void aWholeReadHeldBehindAQueuedIdleShouldNotCloseTheConnection() {
+        EmbeddedChannel channel = channelWithARunningRequest(new Collector());
+
+        channel.writeInbound(Unpooled.wrappedBuffer(("i0 IDLE\r\n" + "n NOOP\r\n".repeat(8_000)).getBytes(StandardCharsets.US_ASCII)));
+
+        assertThat(channel.isActive()).isTrue();
+        channel.finishAndReleaseAll();
+    }
+
     private EmbeddedChannel channelWithARunningRequest(Collector collector) {
         EmbeddedChannel channel = new EmbeddedChannel();
         FakeImapSession session = new FakeImapSession() {
