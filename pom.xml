@@ -682,7 +682,7 @@
         <lucene.version>10.6.1</lucene.version>
         <jasypt.version>1.9.3</jasypt.version>
         <guice.version>7.0.0</guice.version>
-        <logback.version>1.6.8</logback.version>
+        <logback.version>1.6.10</logback.version>
         <tink.version>1.24.0</tink.version>
         <zstd-jni.version>1.6.0-1</zstd-jni.version>
         <lettuce.core.version>6.8.2.RELEASE</lettuce.core.version>
