@@ -92,7 +92,8 @@ class RabbitMQWebAdminServerBlobCompactionIntegrationTest {
     private static final Username USER = Username.of("username@domain.test");
     private static final MailboxPath INBOX = MailboxPath.inbox(USER);
     private static final int MAX_PACKABLE_SIZE = 512;
-    private static final CompactionConfiguration COMPACTION = new CompactionConfiguration(4096, MAX_PACKABLE_SIZE,
+    // Fit all small blobs in one chunk. A final window of one would leave a referenced standalone blob.
+    private static final CompactionConfiguration COMPACTION = new CompactionConfiguration(32 * 1024, MAX_PACKABLE_SIZE,
         0.5, 1600, 128, 1e-6, 2);
 
     @RegisterExtension
@@ -193,7 +194,7 @@ class RabbitMQWebAdminServerBlobCompactionIntegrationTest {
         assertThat(oversizedBodies).hasSize(1);
         probe.ageGeneration();
 
-        compact("initial-compaction").body("additionalInformation.packedBlobs", greaterThan(0));
+        compact("initial-compaction").body("additionalInformation.chunksWritten", is(1));
         assertAllReadable(smallMails);
         assertAllReadable(List.of(large));
 
