@@ -26,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import org.apache.james.core.Username;
 import org.apache.james.mailbox.MailboxManager;
 import org.apache.james.mailbox.MailboxSession;
+import org.apache.james.mailbox.inmemory.DomainSharedMailboxesFixture;
 import org.apache.james.mailbox.inmemory.InMemoryMailboxManager;
 import org.apache.james.mailbox.inmemory.manager.InMemoryIntegrationResources;
 import org.apache.james.mailbox.model.MailboxACL;
@@ -33,7 +34,9 @@ import org.apache.james.mailbox.model.MailboxMetaData;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.mailbox.model.search.MailboxQuery;
 import org.apache.james.mailbox.store.StoreSubscriptionManager;
+import org.apache.james.mailbox.store.event.MailboxSubscriptionListener;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import reactor.core.publisher.Mono;
@@ -179,4 +182,83 @@ class ACLUsernameChangeTaskStepTest {
     }
 
     // todo Alice subscribes to smb else mailbox
+
+    @Nested
+    class MailboxesSubscribedByDefault {
+        private static final MailboxPath TEMPLATES = DomainSharedMailboxesFixture.TEMPLATES;
+
+        private final Username renamed = Username.fromLocalPartWithDomain("renamed", DomainSharedMailboxesFixture.DOMAIN);
+        private final Username reader = Username.fromLocalPartWithDomain("reader", DomainSharedMailboxesFixture.DOMAIN);
+        private InMemoryMailboxManager sharingMailboxManager;
+        private StoreSubscriptionManager sharingSubscriptionManager;
+        private ACLUsernameChangeTaskStep sharingTestee;
+
+        @BeforeEach
+        void setUp() throws Exception {
+            InMemoryIntegrationResources resources = DomainSharedMailboxesFixture.resources();
+            sharingMailboxManager = resources.getMailboxManager();
+            sharingSubscriptionManager = new StoreSubscriptionManager(sharingMailboxManager.getMapperFactory(), sharingMailboxManager.getMapperFactory(),
+                resources.getEventBus(), resources.getStoreRightManager());
+            sharingTestee = new ACLUsernameChangeTaskStep(sharingMailboxManager, sharingSubscriptionManager);
+            resources.getEventBus().register(new MailboxSubscriptionListener(sharingSubscriptionManager,
+                sharingMailboxManager.getSessionProvider(), sharingMailboxManager.getMapperFactory()));
+            sharingMailboxManager.createMailbox(TEMPLATES, sharingMailboxManager.createSystemSession(DomainSharedMailboxesFixture.SHARED_OWNER));
+        }
+
+        private MailboxSession session(Username username) {
+            return sharingMailboxManager.createSystemSession(username);
+        }
+
+        @Test
+        void shouldKeepTheMailboxesSubscribedByDefault() throws Exception {
+            Mono.from(sharingTestee.changeUsername(reader, renamed)).block();
+
+            assertThat(sharingSubscriptionManager.subscriptions(session(renamed))).containsOnly(TEMPLATES);
+        }
+
+        @Test
+        void shouldNotHideTheMailboxesSubscribedByDefaultToANewAccountOfTheOldName() throws Exception {
+            Mono.from(sharingTestee.changeUsername(reader, renamed)).block();
+
+            assertThat(sharingSubscriptionManager.subscriptions(session(reader))).containsOnly(TEMPLATES);
+        }
+
+        @Test
+        void shouldKeepTheMailboxesTheUserHid() throws Exception {
+            sharingSubscriptionManager.unsubscribe(session(reader), TEMPLATES);
+
+            Mono.from(sharingTestee.changeUsername(reader, renamed)).block();
+
+            assertThat(sharingSubscriptionManager.subscriptions(session(renamed))).isEmpty();
+        }
+
+        @Test
+        void aNewAccountOfTheOldNameShouldNotInheritTheMailboxesTheUserHid() throws Exception {
+            sharingSubscriptionManager.unsubscribe(session(reader), TEMPLATES);
+
+            Mono.from(sharingTestee.changeUsername(reader, renamed)).block();
+
+            assertThat(sharingSubscriptionManager.subscriptions(session(reader))).containsOnly(TEMPLATES);
+        }
+
+        @Test
+        void shouldNotHideTheSubMailboxesTheUserLeftVisible() throws Exception {
+            MailboxPath templatesSales = new MailboxPath(TEMPLATES.getNamespace(), TEMPLATES.getUser(), "Templates.Sales");
+            sharingSubscriptionManager.unsubscribe(session(reader), TEMPLATES);
+            sharingMailboxManager.createMailbox(templatesSales, session(DomainSharedMailboxesFixture.SHARED_OWNER));
+
+            Mono.from(sharingTestee.changeUsername(reader, renamed)).block();
+
+            assertThat(sharingSubscriptionManager.subscriptions(session(renamed))).containsOnly(templatesSales);
+        }
+
+        @Test
+        void movingToAnotherDomainShouldNotSubscribeToTheMailboxesOfTheOldOne() throws Exception {
+            Username otherDomainUser = Username.of("renamed@other.tld");
+
+            Mono.from(sharingTestee.changeUsername(reader, otherDomainUser)).block();
+
+            assertThat(sharingSubscriptionManager.subscriptions(session(otherDomainUser))).isEmpty();
+        }
+    }
 }

@@ -29,8 +29,11 @@ import org.apache.james.mailbox.SubscriptionManager;
 import org.apache.james.mailbox.exception.SubscriptionException;
 import org.apache.james.mailbox.model.Mailbox;
 import org.apache.james.mailbox.model.MailboxACL;
+import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.mailbox.store.StoreMailboxManager;
 import org.apache.james.mailbox.store.mail.MailboxMapper;
+import org.apache.james.mailbox.store.user.SubscriptionMapper;
+import org.apache.james.mailbox.store.user.model.Subscription;
 import org.apache.james.user.api.UsernameChangeTaskStep;
 import org.apache.james.util.ReactorUtils;
 import org.reactivestreams.Publisher;
@@ -82,12 +85,36 @@ public class ACLUsernameChangeTaskStep implements UsernameChangeTaskStep {
         try {
             return Flux.from(subscriptionManager.subscriptionsReactive(oldSession))
                 .filter(subscription -> !subscription.getUser().equals(oldUsername))
+                // Nothing to carry over, and unsubscribing would hide them
+                .filter(subscription -> !subscriptionManager.isSubscribedByDefault(oldSession, subscription))
                 .concatMap(subscription -> Mono.from(subscriptionManager.subscribeReactive(subscription, newSession))
                     .then(Mono.from(subscriptionManager.unsubscribeReactive(subscription, oldSession))))
-                .then();
+                .then(moveHiddenMailboxes(oldSession, newSession));
         } catch (SubscriptionException e) {
             return Mono.error(e);
         }
+    }
+
+    // Where the user is subscribed by default, a stored subscription records that the user hid the mailbox (see
+    // SubscriptionManager#isSubscribedByDefault): the new username hides it too, and the old one keeps nothing that a
+    // new account of that name would inherit. The records move as they are: unsubscribing would also hide the sub
+    // mailboxes the user left visible.
+    private Mono<Void> moveHiddenMailboxes(MailboxSession oldSession, MailboxSession newSession) {
+        SubscriptionMapper oldSubscriptionMapper = mailboxManager.getMapperFactory().getSubscriptionMapper(oldSession);
+        SubscriptionMapper newSubscriptionMapper = mailboxManager.getMapperFactory().getSubscriptionMapper(newSession);
+        return oldSubscriptionMapper.findSubscriptionsForUserReactive(oldSession.getUser())
+            .concatMap(subscription -> Mono.justOrEmpty(MailboxPath.parseEscaped(subscription.getMailbox()))
+                .filter(path -> subscriptionManager.isSubscribedByDefault(oldSession, path))
+                .flatMap(hiddenPath -> hide(hiddenPath, newSession, newSubscriptionMapper)
+                    .then(oldSubscriptionMapper.executeReactive(oldSubscriptionMapper.deleteReactive(subscription)))))
+            .then();
+    }
+
+    private Mono<Void> hide(MailboxPath path, MailboxSession session, SubscriptionMapper subscriptionMapper) {
+        if (subscriptionManager.isSubscribedByDefault(session, path)) {
+            return subscriptionMapper.executeReactive(subscriptionMapper.saveReactive(new Subscription(session.getUser(), path.asEscapedString())));
+        }
+        return Mono.empty();
     }
 
     private Publisher<? extends Void> migrateACLs(Username oldUsername, Username newUsername, Mailbox mailbox) {
