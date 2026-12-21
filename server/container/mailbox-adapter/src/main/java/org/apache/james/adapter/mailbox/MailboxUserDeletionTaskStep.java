@@ -34,6 +34,7 @@ import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.mailbox.model.search.MailboxQuery;
 import org.apache.james.mailbox.store.StoreMailboxManager;
 import org.apache.james.mailbox.store.mail.MailboxMapper;
+import org.apache.james.mailbox.store.user.SubscriptionMapper;
 import org.apache.james.user.api.DeleteUserDataTaskStep;
 import org.apache.james.util.ReactorUtils;
 import org.reactivestreams.Publisher;
@@ -74,7 +75,21 @@ public class MailboxUserDeletionTaskStep implements DeleteUserDataTaskStep {
                 .flatMap(sharedMailbox -> revokeACLs(username, sharedMailbox)
                     .then(deleteSubscription(mailboxSession, sharedMailbox.generateAssociatedPath())))
                 .then())
+            .then(forgetHiddenMailboxes(mailboxSession))
             .doFinally(any -> mailboxManager.endProcessingRequest(mailboxSession));
+    }
+
+    // Where the user is subscribed by default, a stored subscription records that the user hid the mailbox (see
+    // SubscriptionManager#isSubscribedByDefault), and unsubscribing stores one: the record itself is deleted, else a new
+    // account of the same name would inherit it.
+    private Mono<Void> forgetHiddenMailboxes(MailboxSession mailboxSession) {
+        SubscriptionMapper subscriptionMapper = mailboxManager.getMapperFactory().getSubscriptionMapper(mailboxSession);
+        return subscriptionMapper.findSubscriptionsForUserReactive(mailboxSession.getUser())
+            .filter(subscription -> MailboxPath.parseEscaped(subscription.getMailbox())
+                .filter(path -> subscriptionManager.isSubscribedByDefault(mailboxSession, path))
+                .isPresent())
+            .concatMap(subscription -> subscriptionMapper.executeReactive(subscriptionMapper.deleteReactive(subscription)))
+            .then();
     }
 
     private Flux<MailboxMetaData> getAllMailboxesOfUser(MailboxSession mailboxSession) {

@@ -27,6 +27,7 @@ import org.apache.james.core.Username;
 import org.apache.james.mailbox.MailboxManager;
 import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.MessageManager;
+import org.apache.james.mailbox.inmemory.DomainSharedMailboxesFixture;
 import org.apache.james.mailbox.inmemory.InMemoryMailboxManager;
 import org.apache.james.mailbox.inmemory.manager.InMemoryIntegrationResources;
 import org.apache.james.mailbox.model.MailboxACL;
@@ -39,6 +40,7 @@ import org.apache.james.mailbox.model.search.MailboxQuery;
 import org.apache.james.mailbox.store.StoreSubscriptionManager;
 import org.apache.james.util.streams.Limit;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import reactor.core.publisher.Mono;
@@ -224,5 +226,61 @@ class MailboxUserDeletionTaskStepTest {
 
         assertThatCode(() -> Mono.from(testee.deleteUserData(ALICE)).block())
             .doesNotThrowAnyException();
+    }
+
+    @Test
+    void shouldNotDeleteOtherSubscriptionsWhenNoMailboxIsSubscribedByDefault() throws Exception {
+        MailboxSession session = mailboxManager.createSystemSession(ALICE);
+        MailboxPath missingMailbox = MailboxPath.forUser(ALICE, "missing");
+        subscriptionManager.subscribe(session, missingMailbox);
+
+        Mono.from(testee.deleteUserData(ALICE)).block();
+
+        assertThat(subscriptionManager.subscriptions(session)).containsOnly(missingMailbox);
+    }
+
+    @Nested
+    class MailboxesSubscribedByDefault {
+        private static final MailboxPath TEMPLATES = DomainSharedMailboxesFixture.TEMPLATES;
+
+        private final Username reader = Username.fromLocalPartWithDomain("reader", DomainSharedMailboxesFixture.DOMAIN);
+        private InMemoryMailboxManager sharingMailboxManager;
+        private StoreSubscriptionManager sharingSubscriptionManager;
+        private MailboxUserDeletionTaskStep sharingTestee;
+
+        @BeforeEach
+        void setUp() throws Exception {
+            InMemoryIntegrationResources resources = DomainSharedMailboxesFixture.resources();
+            sharingMailboxManager = resources.getMailboxManager();
+            sharingSubscriptionManager = new StoreSubscriptionManager(sharingMailboxManager.getMapperFactory(), sharingMailboxManager.getMapperFactory(),
+                resources.getEventBus(), resources.getStoreRightManager());
+            sharingTestee = new MailboxUserDeletionTaskStep(sharingMailboxManager, sharingSubscriptionManager);
+            sharingMailboxManager.createMailbox(TEMPLATES, sharingMailboxManager.createSystemSession(DomainSharedMailboxesFixture.SHARED_OWNER));
+        }
+
+        private MailboxSession session(Username username) {
+            return sharingMailboxManager.createSystemSession(username);
+        }
+
+        @Test
+        void aNewAccountOfTheSameNameShouldNotInheritTheMailboxesTheUserHid() throws Exception {
+            sharingSubscriptionManager.unsubscribe(session(reader), TEMPLATES);
+
+            Mono.from(sharingTestee.deleteUserData(reader)).block();
+
+            assertThat(sharingSubscriptionManager.subscriptions(session(reader))).containsOnly(TEMPLATES);
+        }
+
+        @Test
+        void aNewAccountOfTheSameNameShouldNotInheritAMailboxHiddenByTheDeletion() throws Exception {
+            MailboxSession ownerSession = session(DomainSharedMailboxesFixture.SHARED_OWNER);
+            sharingMailboxManager.applyRightsCommand(TEMPLATES,
+                MailboxACL.command().forUser(reader).rights(MailboxACL.Right.Lookup, MailboxACL.Right.Read).asAddition(),
+                ownerSession);
+
+            Mono.from(sharingTestee.deleteUserData(reader)).block();
+
+            assertThat(sharingSubscriptionManager.subscriptions(session(reader))).containsOnly(TEMPLATES);
+        }
     }
 }
