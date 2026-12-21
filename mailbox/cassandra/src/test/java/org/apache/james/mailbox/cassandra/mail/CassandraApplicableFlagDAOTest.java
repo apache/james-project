@@ -37,8 +37,8 @@ import com.google.common.collect.ImmutableSet;
 
 class CassandraApplicableFlagDAOTest {
 
-    private static final String USER_FLAG = "User Flag";
-    private static final String USER_FLAG2 = "User Flag 2";
+    private static final String USER_FLAG = "UserFlag";
+    private static final String USER_FLAG2 = "UserFlag2";
     private static final CassandraId CASSANDRA_ID = CassandraId.timeBased();
 
     @RegisterExtension
