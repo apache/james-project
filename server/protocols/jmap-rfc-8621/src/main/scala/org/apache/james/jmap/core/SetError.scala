@@ -73,9 +73,11 @@ object SetError {
   def forbiddenFrom(description: SetErrorDescription): SetError =
     SetError(SetError.forbiddenFromValue, description, None)
 
-  def tooLarge(description: SetErrorDescription): SetError = {
-    SetError(SetError.tooLargeValue, description, None)
-  }
+  def tooLarge(description: SetErrorDescription): SetError =
+    tooLarge(description, None)
+
+  def tooLarge(description: SetErrorDescription, properties: Option[Properties]): SetError =
+    SetError(SetError.tooLargeValue, description, properties)
 
   def tooManyKeywords(description: SetErrorDescription): SetError =
     SetError(SetError.tooManyKeywordsValue, description, None)

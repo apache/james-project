@@ -117,7 +117,7 @@ class IdentitySetAddressLimitTest {
   private def addresses(count: Int): JsArray = JsArray((0 until count).map(i => Json.obj("email" -> s"user$i@domain.tld")))
 
   private def tooManyAddresses(property: String): SetError =
-    SetError.invalidArguments(SetError.SetErrorDescription("An identity can not have more than 256 addresses in a property"),
+    SetError.tooLarge(SetError.SetErrorDescription("An identity can not have more than 256 addresses in a property"),
       Some(Properties.toProperties(Set(property))))
 
   private def id(value: String): Id = Id.validate(value).toOption.get
