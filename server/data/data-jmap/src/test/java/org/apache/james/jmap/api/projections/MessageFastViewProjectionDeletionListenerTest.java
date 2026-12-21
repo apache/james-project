@@ -69,6 +69,13 @@ class MessageFastViewProjectionDeletionListenerTest {
     }
 
     @Test
+    void previewOfAnUnreferencedMessageShouldBeDeletedByTheFirstContentDeletionEvent() {
+        Mono.from(testee.reactiveEvent(contentDeletionEvent(true))).block();
+
+        verify(messageFastViewProjection, times(1)).delete(MESSAGE_ID);
+    }
+
+    @Test
     void previewOfAnUnreferencedMessageShouldBeDeletedOnceWhenBothContentDeletionEventsAreHandled() {
         Mono.from(testee.reactiveEvent(contentDeletionEvent(true))).block();
         Mono.from(testee.reactiveEvent(contentDeletionEvent(false))).block();
