@@ -75,6 +75,11 @@ public class CassandraDeletedMessageMetadataVault implements DeletedMessageMetad
     }
 
     @Override
+    public Publisher<StorageInformation> retrieveStorageInformationToDelete(Username username, MessageId messageId) {
+        return storageInformationDAO.retrieveStorageInformation(username, messageId);
+    }
+
+    @Override
     public Publisher<DeletedMessageWithStorageInformation> listMessages(BucketName bucketName, Username username) {
         return metadataDAO.retrieveMetadata(bucketName, username);
     }

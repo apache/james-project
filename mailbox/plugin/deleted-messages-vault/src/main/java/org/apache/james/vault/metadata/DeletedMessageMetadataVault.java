@@ -37,6 +37,14 @@ public interface DeletedMessageMetadataVault {
      */
     Publisher<StorageInformation> retrieveStorageInformation(Username username, MessageId messageId);
 
+    /**
+     * Also returns a half-written entry, which {@link #retrieveStorageInformation(Username, MessageId)} hides: deleting a
+     * message must delete its blob whether or not its metadata was fully written.
+     */
+    default Publisher<StorageInformation> retrieveStorageInformationToDelete(Username username, MessageId messageId) {
+        return retrieveStorageInformation(username, messageId);
+    }
+
     Publisher<DeletedMessageWithStorageInformation> listMessages(BucketName bucketName, Username username);
 
     Publisher<BucketName> listRelatedBuckets();
