@@ -29,7 +29,7 @@ import reactor.core.scala.publisher.SMono
 
 /**
  * Rejects submissions carrying more recipients than `send.max.rcpt`, with the `tooManyRecipients` SetError
- * defined by RFC 8621 section 7.5.
+ * defined by RFC 8621 section 7.5. 0 means no limit, as for `maxRcpt` of the SMTP `MaxRcptHandler`.
  *
  * The JMAP counterpart of the SMTP `MaxRcptHandler`.
  */
@@ -38,7 +38,7 @@ class MaxRcptEmailSubmissionSetValidation @Inject()(configuration: JmapRfc8621Co
 
   override def validate(mail: Mail, mailboxSession: MailboxSession): SMono[Option[SetError]] =
     SMono.just(Some(mail.getRecipients.size())
-      .filter(_ > maxRecipients)
+      .filter(count => maxRecipients > 0 && count > maxRecipients)
       .map(count => SetError.tooManyRecipients(
         SetErrorDescription(s"Attempt to send a mail to $count recipients while the maximum is $maxRecipients"),
         maxRecipients,

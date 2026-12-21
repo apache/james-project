@@ -94,7 +94,7 @@ class JmapRfc8621ConfigurationTest {
     assertThat(configurationWith(property -> value).requestMaxTokens).isEqualTo(expected)
 
   @ParameterizedTest
-  @CsvSource(Array("request.object.max.keys,0", "request.object.max.keys,-1", "request.max.tokens,0", "request.max.tokens,-1", "send.max.rcpt,0", "send.max.rcpt,-1"))
+  @CsvSource(Array("request.object.max.keys,0", "request.object.max.keys,-1", "request.max.tokens,0", "request.max.tokens,-1"))
   def requestLimitsShouldBePositive(property: String, value: String): Unit =
     assertThatThrownBy(() => configurationWith(property -> value))
       .hasMessage(s"`$property` must be positive")
@@ -103,9 +103,15 @@ class JmapRfc8621ConfigurationTest {
   def maxRecipientsOnSendShouldBe1000ByDefault(): Unit =
     assertThat(configurationWith().maxRecipientsOnSend).isEqualTo(1000)
 
+  @ParameterizedTest
+  @CsvSource(Array("0", "50"))
+  def maxRecipientsOnSendShouldBeReadWhenConfigured(value: String): Unit =
+    assertThat(configurationWith("send.max.rcpt" -> value).maxRecipientsOnSend).isEqualTo(value.toInt)
+
   @Test
-  def maxRecipientsOnSendShouldBeReadWhenConfigured(): Unit =
-    assertThat(configurationWith("send.max.rcpt" -> "50").maxRecipientsOnSend).isEqualTo(50)
+  def maxRecipientsOnSendShouldNotBeNegative(): Unit =
+    assertThatThrownBy(() => configurationWith("send.max.rcpt" -> "-1"))
+      .hasMessage("`send.max.rcpt` must be positive, or 0")
 
   @ParameterizedTest
   @CsvSource(Array("0", "50"))
