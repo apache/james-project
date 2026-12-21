@@ -41,12 +41,12 @@ object IdentitySet {
       case _ => scala.Right(jsObject)
     }
 
-  /** Counts the addresses before they are read. 0 means no limit. */
+  /** Counts the addresses before they are read. 0 means no limit. Beyond it, `tooLarge` as RFC 8620 section 5.3 defines it. */
   def validateAddressCounts(maximum: Int, jsObject: JsObject): Either[IdentitySetParseException, JsObject] =
     Seq("replyTo", "bcc")
       .filter(name => maximum > 0 && (jsObject \ name).asOpt[JsArray].exists(_.value.size > maximum)) match {
       case Seq() => scala.Right(jsObject)
-      case tooLong => Left(IdentitySetParseException(SetError.invalidArguments(
+      case tooLong => Left(IdentitySetParseException(SetError.tooLarge(
         SetErrorDescription(s"An identity can not have more than $maximum addresses in a property"),
         Some(Properties.toProperties(tooLong.toSet)))))
     }

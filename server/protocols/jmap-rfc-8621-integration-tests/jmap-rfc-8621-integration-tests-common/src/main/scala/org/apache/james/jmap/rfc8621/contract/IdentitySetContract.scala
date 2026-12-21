@@ -3157,7 +3157,7 @@ trait IdentitySetContract {
       |}""".stripMargin)
 
     def error(property: String): String =
-      s"""{"type": "invalidArguments", "description": "An identity can not have more than 256 addresses in a property", "properties": ["$property"]}"""
+      s"""{"type": "tooLarge", "description": "An identity can not have more than 256 addresses in a property", "properties": ["$property"]}"""
 
     assertThatJson(response.body.asString)
       .inPath("methodResponses[0][1].created.valid.id")
