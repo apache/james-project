@@ -40,4 +40,10 @@ public class JpaAuthenticatedStateTest extends AuthenticatedState {
     @Override
     public void rightsCommandsShouldBeSupported() {
     }
+
+    @Disabled("Jpa does not implement right storing for mailboxes: the ACL entries set are not counted")
+    @Test
+    @Override
+    public void aclEntriesShouldBeLimited() {
+    }
 }
