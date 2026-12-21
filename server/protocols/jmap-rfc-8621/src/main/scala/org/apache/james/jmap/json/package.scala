@@ -30,7 +30,6 @@ import org.apache.james.jmap.core.{AccountId, Properties, SetError, UTCDate, Uui
 import org.apache.james.jmap.mail.HasMoreChanges
 import play.api.libs.json._
 
-import scala.annotation.nowarn
 import scala.util.{Failure, Success, Try}
 
 package object json {
@@ -92,14 +91,9 @@ package object json {
   implicit def accumulatingImmutableSeqReads[A](implicit elementReads: Reads[A]): Reads[Seq[A]] = accumulatingSeqReads[A].map(values => values)
   implicit def accumulatingSetReads[A](implicit elementReads: Reads[A]): Reads[Set[A]] = accumulatingSeqReads[A].map(_.toSet)
 
-  @nowarn
+  // Builds the object at once: adding the entries one by one to a JsObject copies it for every entry
   def mapWrites[K, V](keyWriter: K => String, valueWriter: Writes[V]): OWrites[Map[K, V]] =
-    (ids: Map[K, V]) => {
-      ids.foldLeft(JsObject.empty)((jsObject, kv) => {
-        val (key: K, value: V) = kv
-        jsObject.+(keyWriter.apply(key), valueWriter.writes(value))
-      })
-    }
+    (ids: Map[K, V]) => JsObject(ids.toSeq.map { case (key, value) => keyWriter(key) -> valueWriter.writes(value) })
 
   // code copied from https://github.com/avdv/play-json-refined/blob/master/src/main/scala/de.cbley.refined.play.json/package.scala
   implicit def writeRefined[T, P, F[_, _]](
