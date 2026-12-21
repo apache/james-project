@@ -103,6 +103,8 @@ public class SubscribeAllTask implements Task {
 
             subscriptions.stream()
                 .filter(subscription -> !names.contains(subscription))
+                // Unsubscribing from a mailbox the user is subscribed to by default would hide it
+                .filter(subscription -> !subscriptionManager.isSubscribedByDefault(session, subscription))
                 .forEach(Throwing.consumer(subscription -> {
                     subscriptionManager.unsubscribe(session, subscription);
                     unsubscribedCount.incrementAndGet();
