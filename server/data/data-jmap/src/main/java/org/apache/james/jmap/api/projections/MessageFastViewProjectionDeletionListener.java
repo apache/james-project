@@ -68,7 +68,8 @@ public class MessageFastViewProjectionDeletionListener implements EventListener.
 
     @Override
     public Publisher<Void> reactiveEvent(Event event) {
-        if (event instanceof MailboxEvents.MessageContentDeletionEvent contentDeletionEvent) {
+        // The event sent once the mailbox deleted the message metadata repeats the first one: the first one already deleted the preview
+        if (event instanceof MailboxEvents.MessageContentDeletionEvent contentDeletionEvent && contentDeletionEvent.hasAdditionalReferences()) {
             return isUnreferenced(contentDeletionEvent.messageId(), contentDeletionEvent.mailboxId())
                 .filter(Boolean::booleanValue)
                 .flatMap(any -> Mono.from(messageFastViewProjection.delete(contentDeletionEvent.messageId())));
