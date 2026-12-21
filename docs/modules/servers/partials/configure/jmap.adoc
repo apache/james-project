@@ -176,7 +176,7 @@ for the validations the {server-name} ships. The shipped configuration enables `
 
 | send.max.rcpt
 | Optional positive integer, defaults to 1000. Maximum number of recipients of a mail submitted through
-`EmailSubmission/set`. Only applies when `send.extra.validations` lists `MaxRcptEmailSubmissionSetValidation`.
+`EmailSubmission/set`. 0 disables the limit. Only applies when `send.extra.validations` lists `MaxRcptEmailSubmissionSetValidation`.
 
 | identity.max.addresses
 | Optional positive integer, defaults to 256. Maximum number of addresses of `replyTo`, and of `bcc`, that `Identity/set` accepts

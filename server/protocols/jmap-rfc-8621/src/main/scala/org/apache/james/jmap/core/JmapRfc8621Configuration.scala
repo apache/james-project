@@ -139,7 +139,7 @@ object JmapRfc8621Configuration {
       recipientValidationPolicy = RecipientValidator.Policy.from(configuration.subset(SEND_VALIDATE_RCPT_PROPERTY)),
       extraEmailSubmissionValidations = Optional.ofNullable(configuration.getList(classOf[String], SEND_EXTRA_VALIDATIONS_PROPERTY, null))
         .orElse(ImmutableList.of()),
-      maxRecipientsOnSend = positiveInt(configuration, SEND_MAX_RCPT_PROPERTY, SEND_MAX_RCPT_DEFAULT),
+      maxRecipientsOnSend = positiveOrZeroInt(configuration, SEND_MAX_RCPT_PROPERTY, SEND_MAX_RCPT_DEFAULT),
       maxAddressesInIdentity = positiveOrZeroInt(configuration, IDENTITY_MAX_ADDRESSES_PROPERTY, IDENTITY_MAX_ADDRESSES_DEFAULT),
       webPushEnabled = configuration.getBoolean(WEB_PUSH_ENABLED_PROPERTY, true),
       maxTimeoutSeconds = Optional.ofNullable(configuration.getInteger(WEB_PUSH_MAX_TIMEOUT_SECONDS_PROPERTY, null)).map(Integer2int).toScala,

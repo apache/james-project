@@ -27,13 +27,13 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
 class MaxRcptEmailSubmissionSetValidationTest {
-  private def validate(recipients: Int): Option[SetError] = {
+  private def validate(recipients: Int, configuration: JmapRfc8621Configuration = JmapRfc8621Configuration.LOCALHOST_CONFIGURATION): Option[SetError] = {
     val mail = MailImpl.builder()
       .name("mail")
       .sender("bob@domain.tld")
       .addRecipients((1 to recipients).map(i => s"rcpt$i@domain.tld"): _*)
       .build()
-    new MaxRcptEmailSubmissionSetValidation(JmapRfc8621Configuration.LOCALHOST_CONFIGURATION)
+    new MaxRcptEmailSubmissionSetValidation(configuration)
       .validate(mail, MailboxSessionUtil.create(Username.of("bob@domain.tld")))
       .block()
   }
@@ -49,4 +49,8 @@ class MaxRcptEmailSubmissionSetValidationTest {
     assertThat(setError.`type`.value).isEqualTo("tooManyRecipients")
     assertThat(setError.maxRecipients.get).isEqualTo(1000)
   }
+
+  @Test
+  def shouldAcceptAnyNumberOfRecipientsWhenTheMaximumIsZero(): Unit =
+    assertThat(validate(2001, JmapRfc8621Configuration.LOCALHOST_CONFIGURATION.copy(maxRecipientsOnSend = 0)).isEmpty).isTrue
 }
