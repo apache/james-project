@@ -41,6 +41,25 @@ class EmailBodyPartDepthTest {
       .build()
   }
 
+  // A chain of multiparts nested `depth` levels, holding two parts at its bottom, followed by an attachment
+  private def nestedThenAttachment(depth: Int): Message = {
+    var part = BodyPartBuilder.create()
+      .setBody(MultipartBuilder.create("mixed")
+        .addBodyPart(BodyPartBuilder.create().setBody("first", StandardCharsets.UTF_8))
+        .addBodyPart(BodyPartBuilder.create().setBody("second", StandardCharsets.UTF_8))
+        .build())
+    (1 until depth).foreach(_ => part = BodyPartBuilder.create()
+      .setBody(MultipartBuilder.create("mixed").addBodyPart(part).build()))
+    Message.Builder.of()
+      .setBody(MultipartBuilder.create("mixed")
+        .addBodyPart(part)
+        .addBodyPart(BodyPartBuilder.create()
+          .setBody("attachment", StandardCharsets.UTF_8)
+          .setContentDisposition("attachment", "file.txt"))
+        .build())
+      .build()
+  }
+
   private def depth(part: EmailBodyPart): Int = 1 + part.subParts.getOrElse(List()).map(depth).maxOption.getOrElse(0)
 
   private def deepest(part: EmailBodyPart): EmailBodyPart = part.subParts.flatMap(_.headOption).map(deepest).getOrElse(part)
@@ -68,5 +87,32 @@ class EmailBodyPartDepthTest {
     assertThat(part.attachments.isEmpty).isTrue
     assertThat(partIds(part).asJava)
       .isEqualTo(partIds(MinimalEmailBodyPart.of(None, ZoneId.of("UTC"), BLOB_ID, message).get).asJava)
+  }
+
+  @Test
+  def thePartsFollowingPartsNestedPastTheBoundShouldKeepTheirPartIds(): Unit = {
+    val levels = EmailBodyPart.MAX_MIME_DEPTH + 8
+    val message = nestedThenAttachment(levels)
+    // The root, the nested multiparts and the two parts at their bottom come before the attachment
+    val attachmentPartId = 1 + levels + 2 + 1
+
+    val part = EmailBodyPart.of(None, ZoneId.of("UTC"), BLOB_ID, message).get
+    val minimalPart = MinimalEmailBodyPart.of(None, ZoneId.of("UTC"), BLOB_ID, message).get
+
+    assertThat(part.subParts.get.last.partId.serialize).isEqualTo(attachmentPartId.toString)
+    assertThat(part.attachments.map(_.blobId.get.value.value).asJava).containsExactly(s"1_$attachmentPartId")
+    assertThat(minimalPart.subParts.get.last.partId.serialize).isEqualTo(attachmentPartId.toString)
+    assertThat(minimalPart.subParts.get.last.blobId.get.value.value).isEqualTo(s"1_$attachmentPartId")
+  }
+
+  @Test
+  def thePartsFollowingPartsNestedWithinTheBoundShouldKeepTheirPartIds(): Unit = {
+    val levels = 10
+    val message = nestedThenAttachment(levels)
+    val attachmentPartId = 1 + levels + 2 + 1
+
+    val part = EmailBodyPart.of(None, ZoneId.of("UTC"), BLOB_ID, message).get
+
+    assertThat(part.subParts.get.last.partId.serialize).isEqualTo(attachmentPartId.toString)
   }
 }
