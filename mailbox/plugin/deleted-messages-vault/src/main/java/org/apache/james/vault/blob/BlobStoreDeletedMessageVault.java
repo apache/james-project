@@ -23,16 +23,20 @@ import static org.apache.james.blob.api.BlobStore.StoragePolicy.LOW_COST;
 import static org.apache.james.util.ReactorUtils.DEFAULT_CONCURRENCY;
 
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.ZonedDateTime;
 import java.util.Optional;
+import java.util.UUID;
 
 import jakarta.inject.Inject;
 
+import org.apache.james.blob.api.BlobId;
 import org.apache.james.blob.api.BlobStore;
 import org.apache.james.blob.api.BlobStoreDAO;
 import org.apache.james.blob.api.BucketName;
 import org.apache.james.blob.api.ObjectNotFoundException;
+import org.apache.james.blob.api.PlainBlobId;
 import org.apache.james.core.Username;
 import org.apache.james.mailbox.model.MessageId;
 import org.apache.james.metrics.api.MetricFactory;
@@ -54,6 +58,7 @@ import com.google.common.base.Preconditions;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.util.function.Tuples;
 
 public class BlobStoreDeletedMessageVault implements DeletedMessageVault {
     private static final Logger LOGGER = LoggerFactory.getLogger(BlobStoreDeletedMessageVault.class);
@@ -101,13 +106,19 @@ public class BlobStoreDeletedMessageVault implements DeletedMessageVault {
     }
 
     private Mono<Void> appendMessage(DeletedMessage deletedMessage, InputStream mimeMessage, BucketName bucketName) {
-        return Mono.from(blobStore.save(bucketName, mimeMessage, LOW_COST))
+        return Mono.from(blobStore.save(bucketName, mimeMessage, data -> Mono.just(Tuples.of(blobId(deletedMessage), data)), LOW_COST))
             .map(blobId -> StorageInformation.builder()
                 .bucketName(bucketName)
                 .blobId(blobId))
             .map(storageInformation -> new DeletedMessageWithStorageInformation(deletedMessage, storageInformation))
             .flatMap(message -> Mono.from(messageMetadataVault.store(message)))
             .then();
+    }
+
+    // Derived from the owner and the message id: a second copy of the same message, or a retried one, overwrites the same blob
+    private static BlobId blobId(DeletedMessage deletedMessage) {
+        String ownerAndMessage = deletedMessage.getOwner().asString() + "/" + deletedMessage.getMessageId().serialize();
+        return new PlainBlobId(UUID.nameUUIDFromBytes(ownerAndMessage.getBytes(StandardCharsets.UTF_8)).toString());
     }
 
     @Override
