@@ -59,7 +59,9 @@ object PartId {
 case class PartId(value: PartIdValue) {
   def serialize: String = value.toString
 
-  def next: PartId = refineV[NonNegative](value + 1) match {
+  def next: PartId = after(1)
+
+  def after(count: Int): PartId = refineV[NonNegative](value + count) match {
     case scala.Right(incrementedValue) => PartId(incrementedValue)
     case Left(e) => throw new IllegalArgumentException(e)
   }
@@ -73,6 +75,26 @@ object EmailBodyPart {
   val FILENAME_PREFIX = "name"
   // As Converter7Bit does: the multiparts nested deeper are presented without their parts
   val MAX_MIME_DEPTH = 32
+
+  /**
+   * The highest part id of a multipart presented without its parts: its parts, and the ones of the multiparts it holds, keep
+   * their part ids, so that the parts following it have the same part ids, hence blob ids, as when it is presented whole.
+   * The parts are counted with an explicit stack, as their nesting is not bounded.
+   */
+  def highestPartIdOfHiddenParts(partId: PartId, multipart: Multipart): PartId = {
+    var count = 0
+    val multiparts = new java.util.ArrayDeque[Multipart]()
+    multiparts.push(multipart)
+    while (!multiparts.isEmpty) {
+      val parts = multiparts.pop().getBodyParts
+      count += parts.size()
+      parts.forEach(part => part.getBody match {
+        case nested: Multipart => multiparts.push(nested)
+        case _ => ()
+      })
+    }
+    partId.after(count)
+  }
 
   val defaultProperties: Properties = Properties("partId", "blobId", "size", "name", "type", "charset", "disposition", "cid", "language", "location")
   val allowedProperties: Properties = defaultProperties ++ Properties("subParts", "headers")
@@ -121,8 +143,8 @@ object EmailBodyPart {
               case (children, highestPartId) => of(properties, zoneId, None, partId, entity, Some(children))
                 .map(part => (part, highestPartId))
             }
-      case _: Multipart => of(properties, zoneId, None, partId, entity, Some(Nil))
-          .map(part => (part, partId))
+      case multipart: Multipart => of(properties, zoneId, None, partId, entity, Some(Nil))
+          .map(part => (part, EmailBodyPart.highestPartIdOfHiddenParts(partId, multipart)))
       case _ => BlobId.of(blobId, partId)
           .flatMap(blobId => of(properties, zoneId, Some(blobId), partId, entity, None))
           .map(part => (part, partId))
