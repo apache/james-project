@@ -65,7 +65,6 @@
         <delayTime>6 hours</delayTime>
         <maxRetries>6</maxRetries>
         <maxDnsProblemRetries>0</maxDnsProblemRetries>
-        <deliveryThreads>10</deliveryThreads>
         <sendpartial>true</sendpartial>
         <bounceProcessor>bounces</bounceProcessor>
       </mailet>

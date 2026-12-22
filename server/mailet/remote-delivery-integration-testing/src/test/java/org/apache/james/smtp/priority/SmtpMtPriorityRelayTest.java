@@ -137,7 +137,6 @@ class SmtpMtPriorityRelayTest {
                 .addProperty("outgoing", "outgoing")
                 .addProperty("delayTime", "3 * 10 ms")
                 .addProperty("maxRetries", "3")
-                .addProperty("deliveryThreads", "2")
                 .addProperty("sendpartial", "true"));
     }
 
