@@ -48,15 +48,15 @@ class EmailSubmissionSetSerializer @Inject()(messageIdFactory: MessageId.Factory
   private implicit val notCreatedWrites: Writes[Map[EmailSubmissionCreationId, SetError]] = mapWrites[EmailSubmissionCreationId, SetError](_.id.value, setErrorWrites)
   private implicit val notUpdatedWrites: Writes[Map[UnparsedEmailSubmissionId, SetError]] = mapWrites[UnparsedEmailSubmissionId, SetError](_.id.value, setErrorWrites)
   private implicit val unparsedEmailSubmissionIdReads: Reads[UnparsedEmailSubmissionId] = {
-    case JsString(string) => refineV[IdConstraint](string)
-      .fold(e => JsError(s"email submission id needs to match id constraints: $e"),
-        id => JsSuccess(UnparsedEmailSubmissionId(id)))
+    case JsString(string) => UnparsedEmailSubmissionId.validate(string)
+      .fold(e => JsError(s"email submission id needs to match id constraints: ${e.getMessage}"),
+        id => JsSuccess(id))
     case _ => JsError("email submission id needs to be represented by a JsString")
   }
   private implicit val emailSubmissionUpdatesMapReads: Reads[Map[UnparsedEmailSubmissionId, JsObject]] =
-    accumulatingMapReads[UnparsedEmailSubmissionId, JsObject] {string => refineV[IdConstraint](string)
-      .fold(e => JsError(s"email submission id needs to match id constraints: $e"),
-        id => JsSuccess(UnparsedEmailSubmissionId(id))) }
+    accumulatingMapReads[UnparsedEmailSubmissionId, JsObject] {string => UnparsedEmailSubmissionId.validate(string)
+      .fold(e => JsError(s"email submission id needs to match id constraints: ${e.getMessage}"),
+        id => JsSuccess(id)) }
 
   private implicit val mailAddressReads: Reads[MailAddress] = {
     case JsString(value) => Try(JsSuccess(new MailAddress(value)))
