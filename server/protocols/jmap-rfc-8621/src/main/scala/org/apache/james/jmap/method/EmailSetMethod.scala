@@ -27,7 +27,7 @@ import org.apache.james.jmap.core.Invocation.{Arguments, MethodName}
 import org.apache.james.jmap.core.{ClientId, Id, Invocation, JmapRfc8621Configuration, ServerId, SessionTranslator, UuidState}
 import org.apache.james.jmap.json.EmailSetSerializer
 import org.apache.james.jmap.mail.{EmailSetRequest, EmailSetResponse}
-import org.apache.james.jmap.routes.SessionSupplier
+import org.apache.james.jmap.routes.{ProcessingContext, SessionSupplier}
 import org.apache.james.mailbox.MailboxSession
 import org.apache.james.mailbox.model.MessageId
 import org.apache.james.metrics.api.MetricFactory
@@ -43,16 +43,19 @@ class EmailSetMethod @Inject()(serializer: EmailSetSerializer,
                                createPerformer: EmailSetCreatePerformer,
                                deletePerformer: EmailSetDeletePerformer,
                                updatePerformer: EmailSetUpdatePerformer,
-                               emailChangeRepository: EmailChangeRepository) extends MethodRequiringAccountId[EmailSetRequest] with SameCallCreationTargets {
+                               emailChangeRepository: EmailChangeRepository) extends MethodRequiringAccountId[EmailSetRequest] with PostCreateTargets {
   override val methodName: MethodName = MethodName("Email/set")
   override val requiredCapabilities: Set[CapabilityIdentifier] = Set(JMAP_CORE, JMAP_MAIL)
 
   override def doProcess(capabilities: Set[CapabilityIdentifier], invocation: InvocationWithContext, mailboxSession: MailboxSession, request: EmailSetRequest): SMono[InvocationWithContext] = {
     for {
+      _ <- EmailTargets.conflictingUpdateTargets(request, invocation.processingContext)
+        .fold(error => SMono.error[Unit](error), _ => SMono.just(()))
       oldState <- retrieveState(capabilities, mailboxSession)
       created <- createPerformer.create(request, mailboxSession)
-      updateResults <- updatePerformer.update(request, mailboxSession)
-      destroyResults <- deletePerformer.destroy(request, mailboxSession)
+      contextAfterCreate = recordCreatedIds(invocation.processingContext, created)
+      updateResults <- updatePerformer.update(request, mailboxSession, contextAfterCreate)
+      destroyResults <- deletePerformer.destroy(request, mailboxSession, contextAfterCreate)
       newState <- retrieveState(capabilities, mailboxSession)
     } yield InvocationWithContext(
       invocation = Invocation(
@@ -68,14 +71,17 @@ class EmailSetMethod @Inject()(serializer: EmailSetSerializer,
           destroyed = destroyResults.destroyed,
           notDestroyed = destroyResults.notDestroyed))),
         methodCallId = invocation.invocation.methodCallId),
-      processingContext = created.created.getOrElse(Map())
-        .foldLeft(invocation.processingContext)({
-          case (processingContext, (clientId, response)) =>
-            Id.validate(response.id.serialize)
-              .fold(_ => processingContext,
-                serverId => processingContext.recordCreatedId(ClientId(clientId.id), ServerId(serverId)))
-        }))
+      processingContext = contextAfterCreate)
   }
+
+  private def recordCreatedIds(processingContext: ProcessingContext, creationResults: EmailSetCreatePerformer.CreationResults): ProcessingContext =
+    creationResults.created.getOrElse(Map())
+      .foldLeft(processingContext)({
+        case (processingContext, (clientId, response)) =>
+          Id.validate(response.id.serialize)
+            .fold(_ => processingContext,
+              serverId => processingContext.recordCreatedId(ClientId(clientId.id), ServerId(serverId)))
+      })
 
   override def getRequest(mailboxSession: MailboxSession, invocation: Invocation): Either[Exception, EmailSetRequest] =
     serializer.deserialize(invocation.arguments.value).asEitherRequest

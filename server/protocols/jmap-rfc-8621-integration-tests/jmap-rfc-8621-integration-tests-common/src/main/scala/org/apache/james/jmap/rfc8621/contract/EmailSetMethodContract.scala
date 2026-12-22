@@ -31,6 +31,7 @@ import io.netty.handler.codec.http.HttpHeaderNames.ACCEPT
 import io.restassured.RestAssured.{`given`, `with`, requestSpecification}
 import io.restassured.builder.ResponseSpecBuilder
 import io.restassured.http.ContentType.JSON
+import io.restassured.path.json.JsonPath
 import jakarta.mail.Flags
 import net.javacrumbs.jsonunit.JsonMatchers.jsonEquals
 import net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson
@@ -9899,6 +9900,289 @@ trait EmailSetMethodContract {
           |        "description": "/to: Invalid email address `invalid1`"
           |    }
           |}""".stripMargin)
+  }
+
+  private def createBobInbox(server: GuiceJamesServer): MailboxId =
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+
+  private def appendEmailInAPreviousRequest(server: GuiceJamesServer, subject: String): MessageId =
+    server.getProbe(classOf[MailboxProbeImpl]).appendMessage(bobUsername.asString(), MailboxPath.inbox(bobUsername),
+        AppendCommand.from(Message.Builder
+          .of.setSubject(subject)
+          .setBody("testmail", StandardCharsets.UTF_8)
+          .build))
+      .getMessageId
+
+  private def postEmailRequest(request: String): String =
+    `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(request)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+  @Test
+  def updateShouldTargetTheEmailCreatedByTheSameCall(server: GuiceJamesServer): Unit = {
+    val inboxId = createBobInbox(server)
+    val previousId = appendEmailInAPreviousRequest(server, "previous")
+
+    val response = postEmailRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+      |  "createdIds": {"x": "${previousId.serialize}"},
+      |  "methodCalls": [
+      |    ["Email/set", {
+      |      "accountId": "$bobAccountId",
+      |      "create": {"x": {"mailboxIds": {"${inboxId.serialize}": true}, "subject": "created"}},
+      |      "update": {"#x": {"keywords/$$seen": true}}
+      |    }, "c1"],
+      |    ["Email/get", {"accountId": "$bobAccountId", "ids": ["#x", "${previousId.serialize}"], "properties": ["subject", "keywords"]}, "c2"]
+      |  ]
+      |}""".stripMargin)
+    val createdId = JsonPath.from(response).getString("methodResponses[0][1].created.x.id")
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].updated")
+      .isEqualTo(s"""{"$createdId": null}""")
+    assertThatJson(response)
+      .withOptions(Option.IGNORING_ARRAY_ORDER)
+      .inPath("methodResponses[1][1].list")
+      .isEqualTo(s"""[
+        |  {"id": "$createdId", "subject": "created", "keywords": {"$$seen": true}},
+        |  {"id": "${previousId.serialize}", "subject": "previous", "keywords": {}}
+        |]""".stripMargin)
+  }
+
+  @Test
+  def updateShouldTargetThePreviousMappingWhenTheSameCallCreationFails(server: GuiceJamesServer): Unit = {
+    createBobInbox(server)
+    val previousId = appendEmailInAPreviousRequest(server, "previous")
+
+    val response = postEmailRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+      |  "createdIds": {"x": "${previousId.serialize}"},
+      |  "methodCalls": [
+      |    ["Email/set", {
+      |      "accountId": "$bobAccountId",
+      |      "create": {"x": {"mailboxIds": {}, "subject": "created"}},
+      |      "update": {"#x": {"keywords/$$seen": true}}
+      |    }, "c1"],
+      |    ["Email/get", {"accountId": "$bobAccountId", "ids": ["${previousId.serialize}"], "properties": ["keywords"]}, "c2"]
+      |  ]
+      |}""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{
+        |  "accountId": "$bobAccountId",
+        |  "oldState": "$${json-unit.ignore}",
+        |  "newState": "$${json-unit.ignore}",
+        |  "notCreated": {"x": {"type": "invalidArguments", "description": "mailboxIds need to have size 1"}},
+        |  "updated": {"${previousId.serialize}": null}
+        |}""".stripMargin)
+    assertThatJson(response)
+      .inPath("methodResponses[1][1].list")
+      .isEqualTo(s"""[{"id": "${previousId.serialize}", "keywords": {"$$seen": true}}]""")
+  }
+
+  @Test
+  def destroyShouldTargetThePreviousMappingWhenTheSameCallCreationFails(server: GuiceJamesServer): Unit = {
+    createBobInbox(server)
+    val previousId = appendEmailInAPreviousRequest(server, "previous")
+
+    val response = postEmailRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+      |  "createdIds": {"x": "${previousId.serialize}"},
+      |  "methodCalls": [
+      |    ["Email/set", {
+      |      "accountId": "$bobAccountId",
+      |      "create": {"x": {"mailboxIds": {}, "subject": "created"}},
+      |      "destroy": ["#x"]
+      |    }, "c1"],
+      |    ["Email/get", {"accountId": "$bobAccountId", "ids": ["${previousId.serialize}"], "properties": ["id"]}, "c2"]
+      |  ]
+      |}""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{
+        |  "accountId": "$bobAccountId",
+        |  "oldState": "$${json-unit.ignore}",
+        |  "newState": "$${json-unit.ignore}",
+        |  "notCreated": {"x": {"type": "invalidArguments", "description": "mailboxIds need to have size 1"}},
+        |  "destroyed": ["${previousId.serialize}"]
+        |}""".stripMargin)
+    assertThatJson(response)
+      .inPath("methodResponses[1][1].notFound")
+      .isEqualTo(s"""["${previousId.serialize}"]""")
+  }
+
+  @Test
+  def updateShouldRejectAConflictBetweenAReferenceAndItsResolvedId(server: GuiceJamesServer): Unit = {
+    val inboxId = createBobInbox(server)
+    val previousId = appendEmailInAPreviousRequest(server, "previous")
+    val otherId = appendEmailInAPreviousRequest(server, "other")
+
+    val response = postEmailRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+      |  "createdIds": {"x": "${previousId.serialize}"},
+      |  "methodCalls": [
+      |    ["Email/set", {
+      |      "accountId": "$bobAccountId",
+      |      "create": {"y": {"mailboxIds": {"${inboxId.serialize}": true}, "subject": "untouched"}},
+      |      "update": {
+      |        "#x": {"keywords/$$seen": true},
+      |        "${previousId.serialize}": {"keywords/$$flagged": true},
+      |        "${otherId.serialize}": {"keywords/$$seen": true}
+      |      }
+      |    }, "c1"],
+      |    ["Email/get", {"accountId": "$bobAccountId", "ids": ["${previousId.serialize}", "${otherId.serialize}"], "properties": ["keywords"]}, "c2"],
+      |    ["Mailbox/get", {"accountId": "$bobAccountId", "ids": ["${inboxId.serialize}"], "properties": ["totalEmails"]}, "c3"]
+      |  ]
+      |}""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0]")
+      .isEqualTo(s"""[
+        |  "error", {
+        |    "type": "invalidArguments",
+        |    "description": "Multiple update keys resolve to the same email: '#x', '${previousId.serialize}'"
+        |  }, "c1"
+        |]""".stripMargin)
+    assertThatJson(response)
+      .withOptions(Option.IGNORING_ARRAY_ORDER)
+      .inPath("methodResponses[1][1].list")
+      .isEqualTo(s"""[
+        |  {"id": "${previousId.serialize}", "keywords": {}},
+        |  {"id": "${otherId.serialize}", "keywords": {}}
+        |]""".stripMargin)
+    assertThatJson(response)
+      .inPath("methodResponses[2][1].list")
+      .isEqualTo(s"""[{"id": "${inboxId.serialize}", "totalEmails": 2}]""")
+  }
+
+  @Test
+  def updateShouldIsolateAConflictWithThePreviousMappingOfAFailedCreation(server: GuiceJamesServer): Unit = {
+    createBobInbox(server)
+    val previousId = appendEmailInAPreviousRequest(server, "previous")
+    val otherId = appendEmailInAPreviousRequest(server, "other")
+
+    val response = postEmailRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+      |  "createdIds": {"x": "${previousId.serialize}"},
+      |  "methodCalls": [
+      |    ["Email/set", {
+      |      "accountId": "$bobAccountId",
+      |      "create": {"x": {"mailboxIds": {}, "subject": "created"}},
+      |      "update": {
+      |        "#x": {"keywords/$$seen": true},
+      |        "${previousId.serialize}": {"keywords/$$flagged": true},
+      |        "${otherId.serialize}": {"keywords/$$seen": true}
+      |      }
+      |    }, "c1"],
+      |    ["Email/get", {"accountId": "$bobAccountId", "ids": ["${previousId.serialize}", "${otherId.serialize}"], "properties": ["keywords"]}, "c2"]
+      |  ]
+      |}""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{
+        |  "accountId": "$bobAccountId",
+        |  "oldState": "$${json-unit.ignore}",
+        |  "newState": "$${json-unit.ignore}",
+        |  "notCreated": {"x": {"type": "invalidArguments", "description": "mailboxIds need to have size 1"}},
+        |  "updated": {"${otherId.serialize}": null},
+        |  "notUpdated": {"${previousId.serialize}": {"type": "invalidArguments", "description": "$${json-unit.any-string}"}}
+        |}""".stripMargin)
+    assertThatJson(response)
+      .withOptions(Option.IGNORING_ARRAY_ORDER)
+      .inPath("methodResponses[1][1].list")
+      .isEqualTo(s"""[
+        |  {"id": "${previousId.serialize}", "keywords": {}},
+        |  {"id": "${otherId.serialize}", "keywords": {"$$seen": true}}
+        |]""".stripMargin)
+  }
+
+  @Test
+  def destroyShouldReportAnUnresolvedReferenceAsInvalidArguments(): Unit = {
+    val response = postEmailRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+      |  "methodCalls": [
+      |    ["Email/set", {
+      |      "accountId": "$bobAccountId",
+      |      "create": {"x": {"mailboxIds": {}, "subject": "created"}},
+      |      "destroy": ["#x"]
+      |    }, "c1"]
+      |  ]
+      |}""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].notDestroyed")
+      .isEqualTo(s"""{"#x": {"type": "invalidArguments", "description": "Unable to resolve email reference '#x': no successful creation is recorded for creation ID 'x'"}}""")
+  }
+
+  @Test
+  def updateShouldReportAnUnresolvedReferenceAsInvalidArguments(): Unit = {
+    val response = postEmailRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+      |  "methodCalls": [
+      |    ["Email/set", {
+      |      "accountId": "$bobAccountId",
+      |      "create": {"x": {"mailboxIds": {}, "subject": "created"}},
+      |      "update": {"#x": {"keywords/$$seen": true}}
+      |    }, "c1"]
+      |  ]
+      |}""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].notUpdated")
+      .isEqualTo(s"""{"#x": {"type": "invalidArguments", "description": "Unable to resolve email reference '#x': no successful creation is recorded for creation ID 'x'"}}""")
+  }
+
+  @Test
+  def updateShouldResolveACreationReferenceOfMaximalLength(server: GuiceJamesServer): Unit = {
+    createBobInbox(server)
+    val previousId = appendEmailInAPreviousRequest(server, "previous")
+    val creationId = "x" * 255
+
+    val response = postEmailRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+      |  "createdIds": {"$creationId": "${previousId.serialize}"},
+      |  "methodCalls": [
+      |    ["Email/set", {"accountId": "$bobAccountId", "update": {"#$creationId": {"keywords/$$seen": true}}}, "c1"],
+      |    ["Email/get", {"accountId": "$bobAccountId", "ids": ["${previousId.serialize}"], "properties": ["keywords"]}, "c2"]
+      |  ]
+      |}""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].updated")
+      .isEqualTo(s"""{"${previousId.serialize}": null}""")
+    assertThatJson(response)
+      .inPath("methodResponses[1][1].list")
+      .isEqualTo(s"""[{"id": "${previousId.serialize}", "keywords": {"$$seen": true}}]""")
+  }
+
+  @Test
+  def destroyShouldResolveACreationReferenceOfMaximalLength(server: GuiceJamesServer): Unit = {
+    createBobInbox(server)
+    val previousId = appendEmailInAPreviousRequest(server, "previous")
+    val creationId = "x" * 255
+
+    val response = postEmailRequest(s"""{
+      |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+      |  "createdIds": {"$creationId": "${previousId.serialize}"},
+      |  "methodCalls": [
+      |    ["Email/set", {"accountId": "$bobAccountId", "destroy": ["#$creationId"]}, "c1"]
+      |  ]
+      |}""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].destroyed")
+      .isEqualTo(s"""["${previousId.serialize}"]""")
   }
 
   private def buildTestMessage = {
