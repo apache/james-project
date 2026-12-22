@@ -19,10 +19,12 @@
 
 package org.apache.james.mailbox.cassandra.mail.eventsourcing.acl;
 
+import org.apache.james.event.acl.ACLPatched;
 import org.apache.james.event.acl.ACLUpdated;
 import org.apache.james.eventsourcing.Event;
 import org.apache.james.eventsourcing.EventWithState;
 import org.apache.james.eventsourcing.ReactiveSubscriber;
+import org.apache.james.mailbox.acl.ACLDiff;
 import org.apache.james.mailbox.cassandra.ids.CassandraId;
 import org.apache.james.mailbox.cassandra.mail.CassandraACLDAOV2;
 
@@ -39,15 +41,18 @@ public class AclV2DAOSubscriber implements ReactiveSubscriber {
     @Override
     public Mono<Void> handleReactive(EventWithState eventWithState) {
         Event event = eventWithState.event();
-        if (event instanceof ACLUpdated) {
-            ACLUpdated aclUpdated = (ACLUpdated) event;
-
-            return Flux.fromStream(
-                aclUpdated.getAclDiff()
-                    .commands())
-                .flatMap(command -> acldaov2.updateACL((CassandraId) aclUpdated.mailboxId(), command))
-                .then();
+        if (event instanceof ACLUpdated aclUpdated) {
+            return update((CassandraId) aclUpdated.mailboxId(), aclUpdated.getAclDiff());
+        }
+        if (event instanceof ACLPatched aclPatched) {
+            return update((CassandraId) aclPatched.mailboxId(), aclPatched.getPatch());
         }
         return Mono.empty();
+    }
+
+    private Mono<Void> update(CassandraId mailboxId, ACLDiff diff) {
+        return Flux.fromStream(diff.commands())
+            .flatMap(command -> acldaov2.updateACL(mailboxId, command))
+            .then();
     }
 }

@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Optional;
 
 import org.apache.james.event.MailboxAggregateId;
+import org.apache.james.event.acl.ACLPatched;
 import org.apache.james.event.acl.ACLUpdated;
 import org.apache.james.eventsourcing.Event;
 import org.apache.james.eventsourcing.EventWithState;
@@ -84,17 +85,19 @@ public class MailboxACLAggregate {
 
     public List<EventWithState> update(UpdateACLCommand command) throws UnsupportedRightException {
         MailboxACL oldACL = state.acl.orElse(MailboxACL.EMPTY);
-        ACLUpdated event = new ACLUpdated(command.getId(), history.getNextEventId(),
-            ACLDiff.computeDiff(oldACL,
-                oldACL.apply(command.getAclCommand())));
+        ACLDiff diff = ACLDiff.computeDiff(oldACL, oldACL.apply(command.getAclCommand()));
+        // Only the entry it changes: the ACL is rebuilt from the history at each update
+        Event event = ACLPatched.of(command.getId(), history.getNextEventId(), diff, command.getAclCommand().getEntryKey());
         apply(event);
         return ImmutableList.of(EventWithState.noState(event));
     }
 
     private void apply(Event event) {
-        if (event instanceof ACLUpdated) {
-            ACLUpdated aclUpdated = (ACLUpdated) event;
+        if (event instanceof ACLUpdated aclUpdated) {
             state = State.forAcl(aclUpdated.getAclDiff().getNewACL());
+        }
+        if (event instanceof ACLPatched aclPatched) {
+            state = State.forAcl(aclPatched.applyTo(state.acl.orElse(MailboxACL.EMPTY)));
         }
     }
 }
