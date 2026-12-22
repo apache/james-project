@@ -26,7 +26,7 @@ import org.apache.james.core.MailAddress
 import org.apache.james.jmap.core.Id.Id
 import org.apache.james.jmap.core.Properties.toProperties
 import org.apache.james.jmap.core.SetError.SetErrorDescription
-import org.apache.james.jmap.core.{AccountId, Id, IdOrCreationReference, JmapRfc8621Configuration, SetError, UTCDate, UuidState}
+import org.apache.james.jmap.core.{AccountId, Id, IdOrCreationReference, JmapRfc8621Configuration, SetError, TargetIdCompanion, UTCDate, UuidState}
 import org.apache.james.jmap.method.{EmailSubmissionCreationParseException, ValidableRequest, WithAccountId}
 import org.apache.james.mailbox.model.MessageId
 import play.api.libs.json.JsObject
@@ -40,7 +40,11 @@ object ParameterName {
   val holdUntil: ParameterName = ParameterName("holdUntil")
 }
 case class EmailSubmissionCreationId(id: Id)
-case class UnparsedEmailSubmissionId(id: Id)
+object UnparsedEmailSubmissionId extends TargetIdCompanion[UnparsedEmailSubmissionId]("UnparsedEmailSubmissionId", new UnparsedEmailSubmissionId(_), _.id) {
+  def apply(id: Id): UnparsedEmailSubmissionId = fromId(id)
+}
+
+case class UnparsedEmailSubmissionId(id: IdOrCreationReference)
 
 case class EmailSubmissionSetRequest(accountId: AccountId,
                                      create: Option[Map[EmailSubmissionCreationId, JsObject]],
