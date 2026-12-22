@@ -255,8 +255,9 @@ public class CassandraMailboxModule extends AbstractModule {
 
         bind(MailboxManager.class).annotatedWith(Names.named(MAILBOXMANAGER_NAME)).to(MailboxManager.class);
 
-        Multibinder.newSetBinder(binder(), new TypeLiteral<EventDTOModule<? extends Event, ? extends EventDTO>>() {})
-            .addBinding().toInstance(ACLModule.ACL_UPDATE);
+        Multibinder<EventDTOModule<? extends Event, ? extends EventDTO>> aclEventModules = Multibinder.newSetBinder(binder(), new TypeLiteral<EventDTOModule<? extends Event, ? extends EventDTO>>() {});
+        aclEventModules.addBinding().toInstance(ACLModule.ACL_UPDATE);
+        aclEventModules.addBinding().toInstance(ACLModule.ACL_PATCH);
 
         Multibinder.newSetBinder(binder(), BlobReferenceSource.class)
             .addBinding().to(AttachmentBlobReferenceSource.class);
@@ -280,7 +281,7 @@ public class CassandraMailboxModule extends AbstractModule {
                                  CassandraConfiguration cassandraConfiguration) {
         return new CassandraACLMapper(
             new CassandraACLMapper.StoreV2(userMailboxRightsDAO, cassandraACLDAOV2,
-                new CassandraEventStore(new EventStoreDao(session, JsonEventSerializer.forModules(ACLModule.ACL_UPDATE).withoutNestedType()))),
+                new CassandraEventStore(new EventStoreDao(session, JsonEventSerializer.forModules(ACLModule.ACL_UPDATE, ACLModule.ACL_PATCH).withoutNestedType()))),
             cassandraConfiguration);
     }
     

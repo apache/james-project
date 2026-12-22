@@ -19,6 +19,7 @@
 
 package org.apache.james.mailbox.cassandra.mail.eventsourcing.acl;
 
+import org.apache.james.event.acl.ACLPatched;
 import org.apache.james.event.acl.ACLUpdated;
 import org.apache.james.eventsourcing.Event;
 import org.apache.james.eventsourcing.EventWithState;
@@ -39,9 +40,11 @@ public class UserRightsDAOSubscriber implements ReactiveSubscriber {
     @Override
     public Publisher<Void> handleReactive(EventWithState eventWithState) {
         Event event = eventWithState.event();
-        if (event instanceof ACLUpdated) {
-            ACLUpdated aclUpdated = (ACLUpdated) event;
+        if (event instanceof ACLUpdated aclUpdated) {
             return userRightsDAO.update((CassandraId) aclUpdated.mailboxId(), aclUpdated.getAclDiff());
+        }
+        if (event instanceof ACLPatched aclPatched) {
+            return userRightsDAO.update((CassandraId) aclPatched.mailboxId(), aclPatched.getPatch());
         }
         return Mono.empty();
     }

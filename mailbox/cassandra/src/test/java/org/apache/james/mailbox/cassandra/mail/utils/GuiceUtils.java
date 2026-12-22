@@ -92,8 +92,11 @@ public class GuiceUtils {
             binder -> binder.bind(BlobId.Factory.class).toInstance(new PlainBlobId.Factory()),
             binder -> binder.bind(BlobStore.class).toProvider(() -> CassandraBlobStoreFactory.forTesting(session, new RecordingMetricFactory()).passthrough()),
             binder -> binder.bind(CqlSession.class).toInstance(session),
-            binder -> Multibinder.newSetBinder(binder, new TypeLiteral<EventDTOModule<? extends Event, ? extends EventDTO>>() {})
-                .addBinding().toInstance(ACLModule.ACL_UPDATE),
+            binder -> {
+                Multibinder<EventDTOModule<? extends Event, ? extends EventDTO>> aclEventModules = Multibinder.newSetBinder(binder, new TypeLiteral<EventDTOModule<? extends Event, ? extends EventDTO>>() {});
+                aclEventModules.addBinding().toInstance(ACLModule.ACL_UPDATE);
+                aclEventModules.addBinding().toInstance(ACLModule.ACL_PATCH);
+            },
             binder -> binder.bind(new TypeLiteral<Set<DTOModule<?, ? extends DTO>>>() {}).annotatedWith(Names.named(EventNestedTypes.EVENT_NESTED_TYPES_INJECTION_NAME))
                 .toInstance(ImmutableSet.of()),
             binder -> Multibinder.newSetBinder(binder, new TypeLiteral<EventDTOModule<? extends Event, ? extends EventDTO>>() {}),

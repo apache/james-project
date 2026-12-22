@@ -19,6 +19,8 @@
 
 package org.apache.james.mailbox.cassandra.mail.eventsourcing.acl;
 
+import org.apache.james.event.acl.ACLPatched;
+import org.apache.james.event.acl.ACLPatchedDTO;
 import org.apache.james.event.acl.ACLUpdated;
 import org.apache.james.event.acl.ACLUpdatedDTO;
 import org.apache.james.eventsourcing.eventstore.dto.EventDTOModule;
@@ -28,6 +30,7 @@ import org.apache.james.mailbox.model.MailboxId;
 
 public interface ACLModule {
     String UPDATE_TYPE_NAME = "acl-updated";
+    String PATCH_TYPE_NAME = "acl-patched";
     MailboxId.Factory mailboxIdFactory = new CassandraId.Factory();
 
     EventDTOModule<ACLUpdated, ACLUpdatedDTO> ACL_UPDATE =
@@ -36,5 +39,13 @@ public interface ACLModule {
             .toDomainObjectConverter(dto -> dto.toEvent(mailboxIdFactory))
             .toDTOConverter(ACLUpdatedDTO::from)
             .typeName(UPDATE_TYPE_NAME)
+            .withFactory(EventDTOModule::new);
+
+    EventDTOModule<ACLPatched, ACLPatchedDTO> ACL_PATCH =
+        new DTOModule.Builder<>(ACLPatched.class)
+            .convertToDTO(ACLPatchedDTO.class)
+            .toDomainObjectConverter(dto -> dto.toEvent(mailboxIdFactory))
+            .toDTOConverter(ACLPatchedDTO::from)
+            .typeName(PATCH_TYPE_NAME)
             .withFactory(EventDTOModule::new);
 }

@@ -26,6 +26,7 @@ import jakarta.inject.Inject;
 import org.apache.commons.lang3.NotImplementedException;
 import org.apache.james.backends.cassandra.init.configuration.CassandraConfiguration;
 import org.apache.james.event.MailboxAggregateId;
+import org.apache.james.event.acl.ACLPatched;
 import org.apache.james.event.acl.ACLUpdated;
 import org.apache.james.eventsourcing.Command;
 import org.apache.james.eventsourcing.CommandHandler;
@@ -84,9 +85,14 @@ public class CassandraACLMapper implements ACLMapper {
         public Mono<ACLDiff> updateACL(CassandraId cassandraId, MailboxACL.ACLCommand command) {
             return Mono.from(eventSourcingSystem.dispatch(new UpdateACLCommand(new MailboxAggregateId(cassandraId), command)))
                 .flatMapIterable(events -> events)
-                .filter(ACLUpdated.class::isInstance)
-                .map(ACLUpdated.class::cast)
-                .map(ACLUpdated::getAclDiff)
+                .<ACLDiff>handle((event, sink) -> {
+                    if (event instanceof ACLUpdated aclUpdated) {
+                        sink.next(aclUpdated.getAclDiff());
+                    }
+                    if (event instanceof ACLPatched aclPatched) {
+                        aclPatched.getFullDiff().ifPresent(sink::next);
+                    }
+                })
                 .next()
                 .switchIfEmpty(Mono.error(() -> new MailboxException("Unable to update ACL")));
         }
