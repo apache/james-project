@@ -38,6 +38,7 @@ import org.apache.james.eventsourcing.eventstore.JsonEventSerializer;
 import org.apache.james.eventsourcing.eventstore.cassandra.CassandraEventStore;
 import org.apache.james.eventsourcing.eventstore.cassandra.CassandraEventStoreDataDefinition;
 import org.apache.james.eventsourcing.eventstore.cassandra.EventStoreDao;
+import org.apache.james.mailbox.acl.ACLDiff;
 import org.apache.james.mailbox.cassandra.mail.eventsourcing.acl.ACLModule;
 import org.apache.james.mailbox.cassandra.modules.CassandraAclDataDefinition;
 import org.apache.james.mailbox.model.MailboxACL;
@@ -58,7 +59,7 @@ class CassandraACLMapperV2Test extends CassandraACLMapperContract {
         schemaVersionDAO.truncateVersion().block();
         CassandraACLDAOV2 aclDAOv2 = new CassandraACLDAOV2(cassandra.getConf());
         JsonEventSerializer jsonEventSerializer = JsonEventSerializer
-            .forModules(ACLModule.ACL_UPDATE)
+            .forModules(ACLModule.ACL_UPDATE, ACLModule.ACL_PATCH)
             .withoutNestedType();
         CassandraUserMailboxRightsDAO usersRightDAO = new CassandraUserMailboxRightsDAO(cassandra.getConf());
         CassandraEventStore eventStore = new CassandraEventStore(new EventStoreDao(cassandra.getConf(), jsonEventSerializer));
@@ -70,6 +71,22 @@ class CassandraACLMapperV2Test extends CassandraACLMapperContract {
     @Override
     CassandraACLMapper cassandraACLMapper() {
         return cassandraACLMapper;
+    }
+
+    @Test
+    void updateShouldReturnTheDiffOfTheWholeACL() throws Exception {
+        MailboxACL.Rfc4314Rights rights = new MailboxACL.Rfc4314Rights(MailboxACL.Right.Read);
+        MailboxACL acl = MailboxACL.EMPTY;
+        for (int i = 0; i < 100; i++) {
+            MailboxACL.EntryKey key = new MailboxACL.EntryKey("user" + i, MailboxACL.NameType.user, false);
+            cassandraACLMapper.updateACL(MAILBOX_ID, MailboxACL.command().key(key).rights(rights).asAddition()).block();
+            acl = acl.union(key, rights);
+        }
+        MailboxACL.EntryKey removed = new MailboxACL.EntryKey("user7", MailboxACL.NameType.user, false);
+
+        ACLDiff diff = cassandraACLMapper.updateACL(MAILBOX_ID, MailboxACL.command().key(removed).rights(rights).asRemoval()).block();
+
+        assertThat(diff).isEqualTo(ACLDiff.computeDiff(acl, acl.except(removed, rights)));
     }
 
     @Test
