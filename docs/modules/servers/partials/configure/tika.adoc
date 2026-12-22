@@ -3,8 +3,9 @@ Thus you can significantly improve user experience upon text searches.
 
 Note: You can launch a tika server using this command line:
 
+[subs=attributes+]
 ....
-docker run --name tika linagora/docker-tikaserver:1.24
+docker run --name tika apache/tika:{tika-version}
 ....
 
 Here are the different properties:
