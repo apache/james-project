@@ -3733,6 +3733,66 @@ trait EmailSubmissionSetMethodContract {
   }
 
   @Test
+  def onSuccessDestroyEmailShouldTargetTheEmailOfTheSubmissionCreatedByTheSameCall(server: GuiceJamesServer): Unit = {
+    val previousMessageId = appendDraft(server)
+    val messageId = appendAnotherDraft(server, "created")
+    val previousSubmission = submitInAPreviousRequest(previousMessageId)
+
+    val response = post(
+      s"""{
+         |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission"],
+         |  "createdIds": {"x": "$previousSubmission"},
+         |  "methodCalls": [
+         |    ["EmailSubmission/set", {
+         |      "accountId": "$bobAccountId",
+         |      "create": {"x": ${submissionCreation(messageId)}},
+         |      "onSuccessDestroyEmail": ["#x"]
+         |    }, "c1"],
+         |    ["Email/get", {"accountId": "$bobAccountId", "ids": ["${previousMessageId.serialize}", "${messageId.serialize}"], "properties": ["id"]}, "c2"]
+         |  ]
+         |}""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[1][1].destroyed")
+      .isEqualTo(s"""["${messageId.serialize}"]""")
+    assertThatJson(response)
+      .inPath("methodResponses[2][1]")
+      .isEqualTo(s"""{
+                    |  "accountId": "$bobAccountId",
+                    |  "state": "$${json-unit.ignore}",
+                    |  "list": [{"id": "${previousMessageId.serialize}"}],
+                    |  "notFound": ["${messageId.serialize}"]
+                    |}""".stripMargin)
+  }
+
+  @Test
+  def onSuccessUpdateEmailShouldNotTouchTheEmailOfThePreviousMappingWhenTheSameCallCreationFails(server: GuiceJamesServer): Unit = {
+    val previousMessageId = appendDraft(server)
+    val previousSubmission = submitInAPreviousRequest(previousMessageId)
+
+    val response = post(
+      s"""{
+         |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission"],
+         |  "createdIds": {"x": "$previousSubmission"},
+         |  "methodCalls": [
+         |    ["EmailSubmission/set", {
+         |      "accountId": "$bobAccountId",
+         |      "create": {"x": ${submissionCreation(randomMessageId)}},
+         |      "onSuccessUpdateEmail": {"#x": {"keywords/$$seen": true}}
+         |    }, "c1"],
+         |    ["Email/get", {"accountId": "$bobAccountId", "ids": ["${previousMessageId.serialize}"], "properties": ["keywords"]}, "c2"]
+         |  ]
+         |}""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[*][0]")
+      .isEqualTo("""["EmailSubmission/set", "Email/get"]""")
+    assertThatJson(response)
+      .inPath("methodResponses[1][1].list")
+      .isEqualTo(s"""[{"id": "${previousMessageId.serialize}", "keywords": {}}]""")
+  }
+
+  @Test
   def destroyShouldResolveACreationReferenceOfMaximalLength(server: GuiceJamesServer): Unit = {
     val messageId = appendDraft(server)
     val creationId = "x" * 255
