@@ -11,6 +11,8 @@
         <enableIdle>true</enableIdle>
         <auth>
             <plainAuthEnabled>true</plainAuthEnabled>
+            <!-- Demo only: this example has no TLS -->
+            <requireSSL>false</requireSSL>
             <oidc>
                 <oidcConfigurationURL>http://sso.example.com:8080/auth/realms/oidc/.well-known/openid-configuration</oidcConfigurationURL>
                 <jwksURL>http://sso.example.com:8080/auth/realms/oidc/protocol/openid-connect/certs</jwksURL>

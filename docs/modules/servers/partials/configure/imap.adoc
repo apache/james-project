@@ -168,15 +168,15 @@ endif::[]
 
 | `auth.requireSSL`
 ifndef::no-kerberos[]
-| Configures whether the authentication mechanisms `PLAIN`, `LOGIN`, and optional `GSSAPI` require a secure connection (TLS or STARTTLS).
+| Configures whether the authentication mechanisms `PLAIN`, `LOGIN`, `OAUTHBEARER`, `XOAUTH2`, and optional `GSSAPI` require a secure connection (TLS or STARTTLS).
 endif::[]
 ifdef::no-kerberos[]
-| Configures whether the authentication mechanisms `PLAIN` and `LOGIN` require a secure connection (TLS or STARTTLS).
+| Configures whether the authentication mechanisms `PLAIN`, `LOGIN`, `OAUTHBEARER` and `XOAUTH2` require a secure connection (TLS or STARTTLS).
 endif::[]
 It has no effect on other authentication mechanisms.
 For `PLAIN` and `LOGIN`, it has no effect if `plainAuthEnabled` is `false`.
 The value is optional.
-For `PLAIN` and `LOGIN`, if not configured, it uses the value of `plainAuthDisallowed` (which defaults to `true`) as fallback.
+For `PLAIN`, `LOGIN`, `OAUTHBEARER` and `XOAUTH2`, if not configured, it uses the value of `plainAuthDisallowed` (which defaults to `true`) as fallback.
 ifndef::no-kerberos[]
 For `GSSAPI`, if not configured, it defaults to `true`.
 endif::[]

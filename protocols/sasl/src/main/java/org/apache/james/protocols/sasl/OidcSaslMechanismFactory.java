@@ -31,20 +31,39 @@ import org.apache.james.jwt.OidcSASLConfiguration;
 import org.apache.james.protocols.api.sasl.SaslMechanismFactory;
 
 abstract class OidcSaslMechanismFactory implements SaslMechanismFactory {
-    private static final boolean REQUIRE_SSL_DEFAULT = false;
+    private static final boolean REQUIRE_SSL_DEFAULT = true;
 
     private final boolean requireSslDefault;
+    private final boolean honorPlainAuthDisallowed;
 
+    /**
+     * IMAP policy, the same as PLAIN: auth.requireSSL, else the deprecated plainAuthDisallowed, else TLS is required.
+     */
     OidcSaslMechanismFactory() {
-        this(REQUIRE_SSL_DEFAULT);
+        this(REQUIRE_SSL_DEFAULT, true);
     }
 
+    /**
+     * Policy of the servers that do not know plainAuthDisallowed, an IMAP setting: auth.requireSSL, else the given default.
+     */
     OidcSaslMechanismFactory(boolean requireSslDefault) {
+        this(requireSslDefault, false);
+    }
+
+    private OidcSaslMechanismFactory(boolean requireSslDefault, boolean honorPlainAuthDisallowed) {
         this.requireSslDefault = requireSslDefault;
+        this.honorPlainAuthDisallowed = honorPlainAuthDisallowed;
     }
 
     protected boolean requiresSsl(HierarchicalConfiguration<ImmutableNode> serverConfiguration) {
-        return serverConfiguration.getBoolean("auth.requireSSL", requireSslDefault);
+        return serverConfiguration.getBoolean("auth.requireSSL", defaultRequireSsl(serverConfiguration));
+    }
+
+    private boolean defaultRequireSsl(HierarchicalConfiguration<ImmutableNode> serverConfiguration) {
+        if (honorPlainAuthDisallowed) {
+            return serverConfiguration.getBoolean("plainAuthDisallowed", requireSslDefault);
+        }
+        return requireSslDefault;
     }
 
     protected byte[] invalidTokenResponse(OidcSASLConfiguration configuration) {

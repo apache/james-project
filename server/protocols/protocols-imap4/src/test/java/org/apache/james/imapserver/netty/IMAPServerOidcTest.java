@@ -27,6 +27,7 @@ import java.util.Base64;
 
 import org.apache.commons.configuration2.HierarchicalConfiguration;
 import org.apache.commons.configuration2.tree.ImmutableNode;
+import org.apache.commons.net.imap.IMAPClient;
 import org.apache.commons.net.imap.IMAPSClient;
 import org.apache.james.imap.processor.fetch.FetchProcessor;
 import org.apache.james.jwt.OidcTokenFixture;
@@ -40,6 +41,8 @@ import org.apache.james.utils.TestIMAPClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockserver.integration.ClientAndServer;
 import org.mockserver.model.HttpRequest;
 import org.mockserver.model.HttpResponse;
@@ -84,13 +87,7 @@ class IMAPServerOidcTest extends AbstractIMAPServerTest {
             .storeQuotaManager()
             .build();
 
-        HierarchicalConfiguration<ImmutableNode> config = ConfigLoader.getConfig(ClassLoaderUtils.getSystemResourceAsSharedStream("oauth.xml"));
-        config.addProperty("auth.oidc.jwksURL", String.format("http://127.0.0.1:%s%s", authServer.getLocalPort(), JWKS_URI_PATH));
-        config.addProperty("auth.oidc.claim", OidcTokenFixture.CLAIM);
-        config.addProperty("auth.oidc.oidcConfigurationURL", OIDC_CONFIGURATION_URL);
-        config.addProperty("auth.oidc.scope", OIDC_SCOPE);
-
-        imapServer = createImapServer(config, integrationResources, FetchProcessor.LocalCacheConfiguration.DEFAULT);
+        imapServer = createImapServer(oidcConfiguration(), integrationResources, FetchProcessor.LocalCacheConfiguration.DEFAULT);
         port = imapServer.getListenAddresses().get(0).getPort();
     }
 
@@ -361,5 +358,71 @@ class IMAPServerOidcTest extends AbstractIMAPServerTest {
             assertThat(client.select("INBOX")
                 .readFirstMessage()).contains(SMALL_MESSAGE);
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"OAUTHBEARER", "XOAUTH2"})
+    void oauthShouldBeRefusedOnClearTextWhenRequireSSLIsNotConfigured(String mechanism) throws Exception {
+        IMAPClient client = clearTextClient(restartWithoutRequireSSL(oidcConfiguration()));
+
+        client.capability();
+        assertThat(client.getReplyString()).doesNotContain("AUTH=" + mechanism);
+
+        client.sendCommand("AUTHENTICATE " + mechanism + " " + initialClientResponse(mechanism));
+        assertThat(client.getReplyString()).contains("NO AUTHENTICATE failed. Authentication mechanism is unsupported.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"OAUTHBEARER", "XOAUTH2"})
+    void oauthShouldBeAcceptedOverTlsWhenRequireSSLIsNotConfigured(String mechanism) throws Exception {
+        IMAPSClient client = imapsClient(restartWithoutRequireSSL(oidcConfiguration()));
+
+        client.sendCommand("AUTHENTICATE " + mechanism + " " + initialClientResponse(mechanism));
+        assertThat(client.getReplyString()).contains("OK AUTHENTICATE completed.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"auth.requireSSL", "plainAuthDisallowed"})
+    void oauthShouldBeAcceptedOnClearTextWhenExplicitlyAllowed(String property) throws Exception {
+        HierarchicalConfiguration<ImmutableNode> config = oidcConfiguration();
+        config.clearProperty("auth.requireSSL");
+        config.addProperty(property, false);
+        IMAPClient client = clearTextClient(restart(config));
+
+        client.sendCommand("AUTHENTICATE OAUTHBEARER " + initialClientResponse("OAUTHBEARER"));
+        assertThat(client.getReplyString()).contains("OK AUTHENTICATE completed.");
+    }
+
+    private String initialClientResponse(String mechanism) {
+        if (mechanism.equals("XOAUTH2")) {
+            return OIDCSASLHelper.generateEncodedXOauth2InitialClientResponse(USER.asString(), OidcTokenFixture.VALID_TOKEN);
+        }
+        return OIDCSASLHelper.generateEncodedOauthbearerInitialClientResponse(USER.asString(), OidcTokenFixture.VALID_TOKEN);
+    }
+
+    private HierarchicalConfiguration<ImmutableNode> oidcConfiguration() throws Exception {
+        HierarchicalConfiguration<ImmutableNode> config = ConfigLoader.getConfig(ClassLoaderUtils.getSystemResourceAsSharedStream("oauth.xml"));
+        config.addProperty("auth.oidc.jwksURL", String.format("http://127.0.0.1:%s%s", authServer.getLocalPort(), JWKS_URI_PATH));
+        config.addProperty("auth.oidc.claim", OidcTokenFixture.CLAIM);
+        config.addProperty("auth.oidc.oidcConfigurationURL", OIDC_CONFIGURATION_URL);
+        config.addProperty("auth.oidc.scope", OIDC_SCOPE);
+        return config;
+    }
+
+    private int restartWithoutRequireSSL(HierarchicalConfiguration<ImmutableNode> config) throws Exception {
+        config.clearProperty("auth.requireSSL");
+        return restart(config);
+    }
+
+    private int restart(HierarchicalConfiguration<ImmutableNode> config) throws Exception {
+        imapServer.destroy();
+        imapServer = createImapServer(config);
+        return imapServer.getListenAddresses().get(0).getPort();
+    }
+
+    private IMAPClient clearTextClient(int port) throws Exception {
+        IMAPClient client = new IMAPClient();
+        client.connect("127.0.0.1", port);
+        return client;
     }
 }
