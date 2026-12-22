@@ -131,7 +131,9 @@ public class IMAPCommandsThrottler extends ChannelInboundHandlerAdapter {
 
     private void resetDelaysIfNeeded(String key, ImapSession session) {
         configuration.resetTriggers.get(key).forEach(keyToReset -> {
-            session.setAttribute("imap-applicative-traffic-shaper-counter-" + keyToReset, new AtomicLong(0));
+            if (session.getAttribute("imap-applicative-traffic-shaper-counter-" + keyToReset) instanceof AtomicLong counter) {
+                counter.set(0);
+            }
             structuredLogger(session).log(logger -> logger.info("Reseting delay for {} upon {} on an IMAP session.", keyToReset, key));
         });
     }
@@ -170,7 +172,8 @@ public class IMAPCommandsThrottler extends ChannelInboundHandlerAdapter {
             .orElseGet(() -> {
                 AtomicLong res = new AtomicLong(0);
                 session.setAttribute(key, res);
-                session.schedule(() -> session.setAttribute(key, new AtomicLong(0)), entry.observationPeriod());
+                // Removing the counter lets the next command start a new observation period
+                session.schedule(() -> session.setAttribute(key, null), entry.observationPeriod());
                 return res;
             });
     }
