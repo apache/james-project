@@ -30,7 +30,7 @@ import org.apache.james.core.MailAddress
 import org.apache.james.jmap.api.model.Size.Size
 import org.apache.james.jmap.api.model.{EmailAddress, EmailerName}
 import org.apache.james.jmap.core.Id.{Id, IdConstraint}
-import org.apache.james.jmap.core.{AccountId, SetError, UTCDate, UuidState}
+import org.apache.james.jmap.core.{AccountId, IdOrCreationReference, SetError, TargetIdCompanion, UTCDate, UuidState}
 import org.apache.james.jmap.mail.Disposition.INLINE
 import org.apache.james.jmap.mail.EmailCreationRequest.KEYWORD_DRAFT
 import org.apache.james.jmap.method.{SetRequest, WithAccountId}
@@ -105,7 +105,11 @@ object EmailSet {
 }
 
 case class EmailCreationId(id: Id)
-case class UnparsedMessageId(id: Id)
+object UnparsedMessageId extends TargetIdCompanion[UnparsedMessageId]("UnparsedMessageId", new UnparsedMessageId(_), _.id) {
+  def apply(id: Id): UnparsedMessageId = fromId(id)
+}
+
+case class UnparsedMessageId(id: IdOrCreationReference)
 
 object SubType {
   val HTML_SUBTYPE = "html"

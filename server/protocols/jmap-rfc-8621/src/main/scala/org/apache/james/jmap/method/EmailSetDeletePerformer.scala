@@ -26,6 +26,8 @@ import org.apache.james.jmap.core.SetError
 import org.apache.james.jmap.core.SetError.SetErrorDescription
 import org.apache.james.jmap.mail.{DestroyIds, EmailSet, EmailSetRequest, UnparsedMessageId}
 import org.apache.james.jmap.method.EmailSetDeletePerformer.{DestroyFailure, DestroyResult, DestroyResults}
+import org.apache.james.jmap.method.SetTargetResolver.UnresolvedReferenceException
+import org.apache.james.jmap.routes.ProcessingContext
 import org.apache.james.mailbox.model.{DeleteResult, MessageId}
 import org.apache.james.mailbox.{MailboxSession, MessageIdManager}
 import org.apache.james.util.{AuditTrail, ReactorUtils}
@@ -67,6 +69,9 @@ object EmailSetDeletePerformer {
   case class DestroySuccess(messageId: MessageId) extends DestroyResult
   case class DestroyFailure(unparsedMessageId: UnparsedMessageId, e: Throwable) extends DestroyResult {
     def asMessageSetError: SetError = e match {
+      case e: UnresolvedReferenceException =>
+        LOGGER.info("Email/set destroy failed: {}", e.getMessage)
+        e.asSetError
       case e: IllegalArgumentException =>
         LOGGER.info("Illegal arguments while deleting email", e)
         SetError.invalidArguments(SetErrorDescription(s"$unparsedMessageId is not a messageId: ${e.getMessage}"))
@@ -82,11 +87,13 @@ object EmailSetDeletePerformer {
 
 class EmailSetDeletePerformer @Inject()(messageIdManager: MessageIdManager,
                                         messageIdFactory: MessageId.Factory) {
-  def destroy(emailSetRequest: EmailSetRequest, mailboxSession: MailboxSession): SMono[DestroyResults] = {
+  def destroy(emailSetRequest: EmailSetRequest, mailboxSession: MailboxSession, processingContext: ProcessingContext): SMono[DestroyResults] = {
     if (emailSetRequest.destroy.isDefined) {
-      val messageIdsValidation: Seq[Either[DestroyFailure, MessageId]] = emailSetRequest.destroy.get.value
-        .map(unparsedId => EmailSet.parse(messageIdFactory)(unparsedId).toEither
-          .left.map(e => DestroyFailure(unparsedId, e)))
+      val messageIdsValidation: Seq[Either[DestroyFailure, MessageId]] =
+        SetTargetResolver.destroys(emailSetRequest.destroy.get.value, EmailTargets.keys, processingContext)
+          .map(target => target.resolution
+            .flatMap(_ => EmailSet.parse(messageIdFactory)(target.errorKey).toEither)
+            .left.map(e => DestroyFailure(target.errorKey, e)))
       val messageIds: Seq[MessageId] = messageIdsValidation.flatMap {
         case Right(messageId) => Some(messageId)
         case _ => None

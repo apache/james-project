@@ -24,11 +24,13 @@ import eu.timepit.refined.auto._
 import jakarta.inject.Inject
 import jakarta.mail.Flags
 import org.apache.james.jmap.core.SetError.SetErrorDescription
-import org.apache.james.jmap.core.{Properties, SetError}
+import org.apache.james.jmap.core.{ClientId, Properties, SetError}
 import org.apache.james.jmap.json.EmailSetSerializer
 import org.apache.james.jmap.mail.KeywordsFactory.LENIENT_KEYWORDS_FACTORY
 import org.apache.james.jmap.mail.{EmailSet, EmailSetRequest, EmailWithoutMailboxException, Keyword, Keywords, MailboxIds, UnparsedMessageId, ValidatedEmailSetUpdate}
 import org.apache.james.jmap.method.EmailSetUpdatePerformer.{EmailUpdateFailure, EmailUpdateResult, EmailUpdateResults, EmailUpdateSuccess, RANGE_THRESHOLD}
+import org.apache.james.jmap.method.SetTargetResolver.{ConflictingUpdateTargetsException, UnresolvedReferenceException}
+import org.apache.james.jmap.routes.ProcessingContext
 import org.apache.james.mailbox.MessageManager.FlagsUpdateMode
 import org.apache.james.mailbox.exception.{MailboxNotFoundException, OverQuotaException, TooManyUserFlagsException}
 import org.apache.james.mailbox.model.{ComposedMessageIdWithMetaData, MailboxId, MessageId, MessageRange}
@@ -47,6 +49,12 @@ object EmailSetUpdatePerformer {
   case class EmailUpdateSuccess(messageId: MessageId) extends EmailUpdateResult
   case class EmailUpdateFailure(unparsedMessageId: UnparsedMessageId, e: Throwable) extends EmailUpdateResult {
     def asMessageSetError: SetError = e match {
+      case e: UnresolvedReferenceException =>
+        LOGGER.info("Email/set update failed: {}", e.getMessage)
+        e.asSetError
+      case e: ConflictingUpdateTargetsException =>
+        LOGGER.info("Email/set update failed: {}", e.getMessage)
+        SetError.invalidArguments(SetErrorDescription(e.getMessage))
       case e: EmailWithoutMailboxException =>
         LOGGER.info("Email/set update would leave an email in no mailbox")
         SetError.invalidProperties(SetErrorDescription(e.getMessage), Some(Properties("mailboxIds")))
@@ -154,26 +162,32 @@ class EmailSetUpdatePerformer @Inject() (serializer: EmailSetSerializer,
                               mailboxManager: MailboxManager,
                               messageIdFactory: MessageId.Factory) {
 
-  def update(emailSetRequest: EmailSetRequest, mailboxSession: MailboxSession): SMono[EmailUpdateResults] = {
+  def update(emailSetRequest: EmailSetRequest, mailboxSession: MailboxSession, processingContext: ProcessingContext): SMono[EmailUpdateResults] = {
     emailSetRequest.update
       .filter(_.nonEmpty)
-      .map(update(_, mailboxSession))
+      .map(update(_, mailboxSession, processingContext))
       .getOrElse(SMono.just(EmailUpdateResults(Seq())))
   }
 
-  private def update(updates: Map[UnparsedMessageId, JsObject], session: MailboxSession): SMono[EmailUpdateResults] = {
-    val validatedUpdates: List[Either[EmailUpdateFailure, (MessageId, ValidatedEmailSetUpdate)]] = updates
-      .map({
-        case (unparsedMessageId, json) => EmailSet.parse(messageIdFactory)(unparsedMessageId)
-          .toEither
-          .left.map(e => EmailUpdateFailure(unparsedMessageId, e))
-          .flatMap(id => serializer.deserializeEmailSetUpdate(json)
-            .asEither.left.map(e => new IllegalArgumentException(e.toString))
-            .flatMap(_.validate)
-            .fold(e => Left(EmailUpdateFailure(unparsedMessageId, e)),
-              emailSetUpdate => Right((id, emailSetUpdate))))
-      })
-      .toList
+  private def update(updates: Map[UnparsedMessageId, JsObject], session: MailboxSession, processingContext: ProcessingContext): SMono[EmailUpdateResults] = {
+    // Targets are resolved, and update keys resolving to the same email rejected, before updates are grouped by email
+    val validatedUpdates: List[Either[EmailUpdateFailure, (MessageId, ValidatedEmailSetUpdate)]] =
+      SetTargetResolver.updates(updates.toSeq, EmailTargets.keys, processingContext)
+        .map(target => {
+          val unparsedMessageId = target.errorKey
+          target.resolution
+            .left.map(e => EmailUpdateFailure(unparsedMessageId, e))
+            .flatMap { case (_, json) => EmailSet.parse(messageIdFactory)(unparsedMessageId)
+              .toEither
+              .left.map(e => EmailUpdateFailure(unparsedMessageId, e))
+              .flatMap(id => serializer.deserializeEmailSetUpdate(json)
+                .asEither.left.map(e => new IllegalArgumentException(e.toString))
+                .flatMap(_.validate)
+                .fold(e => Left(EmailUpdateFailure(unparsedMessageId, e)),
+                  emailSetUpdate => Right((id, emailSetUpdate))))
+            }
+        })
+        .toList
     val failures: List[EmailUpdateFailure] = validatedUpdates.flatMap({
       case Left(e) => Some(e)
       case _ => None
@@ -361,4 +375,16 @@ class EmailSetUpdatePerformer @Inject() (serializer: EmailSetSerializer,
     } else {
       SMono(messageIdManager.setFlagsReactive(flags, updateMode, messageId, mailboxIds, session)).`then`()
     }
+}
+
+private[method] object EmailTargets {
+  val keys: SetTargetResolver.TargetKeys[UnparsedMessageId] =
+    SetTargetResolver.TargetKeys("email", _.id.value, serverId => UnparsedMessageId(serverId.value))
+
+  def conflictingUpdateTargets(request: EmailSetRequest, context: ProcessingContext): Either[IllegalArgumentException, Unit] =
+    SetTargetResolver.conflictingUpdateTargets(
+      targets = request.update.toSeq.flatMap(_.keys),
+      localCreationIds = request.create.toSeq.flatMap(_.keys).map(id => ClientId(id.id)).toSet,
+      keys = keys,
+      context = context)
 }

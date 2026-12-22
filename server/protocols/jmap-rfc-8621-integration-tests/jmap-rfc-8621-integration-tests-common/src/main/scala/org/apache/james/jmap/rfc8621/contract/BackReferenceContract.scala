@@ -241,7 +241,7 @@ trait BackReferenceContract {
   }
 
   @Test
-  def destroyShouldNotTargetAnInitialMappingReplacedByTheSameCall(server: GuiceJamesServer): Unit = {
+  def destroyShouldTargetTheEmailCreatedByTheSameCall(server: GuiceJamesServer): Unit = {
     val (inboxId, existingId) = appendEmail(server, "existing")
     val request = s"""{
       |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
@@ -262,13 +262,11 @@ trait BackReferenceContract {
 
     val response = execute(request).extract()
     val createdId = response.path[String](s"${responseArgumentsPath("setEmails")}.created.x.id")
-    val destroyed = response.path[Object](s"${responseArgumentsPath("setEmails")}.destroyed")
-    val notDestroyedType = response.path[String](s"${responseArgumentsPath("setEmails")}.notDestroyed.'#x'.type")
+    val destroyResults = response.path[java.util.Map[String, Object]](s"${responseArgumentsPath("setEmails")}.subMap(['destroyed', 'notDestroyed'])")
     val existingEmails = response.path[java.util.List[Object]](s"${responseArgumentsPath("getExisting")}.list")
     val createdIds = response.path[java.util.Map[String, String]]("createdIds")
 
-    assertThat(destroyed).isNull()
-    assertThat(notDestroyedType).isEqualTo("invalidArguments")
+    assertThatJson(destroyResults).isEqualTo(s"""{"destroyed": [${Json.toJson(createdId)}]}""")
     assertThatJson(existingEmails).isEqualTo(s"""[
       |  {"id": ${Json.toJson(existingId.serialize)}, "subject": "existing"}
       |]""".stripMargin)
