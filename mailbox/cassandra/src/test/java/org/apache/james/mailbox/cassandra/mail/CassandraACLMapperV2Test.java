@@ -34,6 +34,7 @@ import org.apache.james.backends.cassandra.components.CassandraDataDefinition;
 import org.apache.james.backends.cassandra.init.configuration.CassandraConfiguration;
 import org.apache.james.backends.cassandra.versions.CassandraSchemaVersionDAO;
 import org.apache.james.backends.cassandra.versions.CassandraSchemaVersionDataDefinition;
+import org.apache.james.event.MailboxAggregateId;
 import org.apache.james.eventsourcing.eventstore.JsonEventSerializer;
 import org.apache.james.eventsourcing.eventstore.cassandra.CassandraEventStore;
 import org.apache.james.eventsourcing.eventstore.cassandra.CassandraEventStoreDataDefinition;
@@ -46,12 +47,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import reactor.core.publisher.Mono;
+
 class CassandraACLMapperV2Test extends CassandraACLMapperContract {
     @RegisterExtension
     static CassandraClusterExtension cassandraCluster = new CassandraClusterExtension(
         CassandraDataDefinition.aggregateModules(CassandraAclDataDefinition.MODULE, CassandraSchemaVersionDataDefinition.MODULE, CassandraEventStoreDataDefinition.MODULE()));
 
     private CassandraACLMapper cassandraACLMapper;
+    private CassandraEventStore eventStore;
 
     @BeforeEach
     void setUp(CassandraCluster cassandra) {
@@ -62,7 +66,7 @@ class CassandraACLMapperV2Test extends CassandraACLMapperContract {
             .forModules(ACLModule.ACL_UPDATE, ACLModule.ACL_PATCH)
             .withoutNestedType();
         CassandraUserMailboxRightsDAO usersRightDAO = new CassandraUserMailboxRightsDAO(cassandra.getConf());
-        CassandraEventStore eventStore = new CassandraEventStore(new EventStoreDao(cassandra.getConf(), jsonEventSerializer));
+        eventStore = new CassandraEventStore(new EventStoreDao(cassandra.getConf(), jsonEventSerializer));
         cassandraACLMapper = new CassandraACLMapper(
             new CassandraACLMapper.StoreV2(usersRightDAO, aclDAOv2, eventStore),
             CassandraConfiguration.DEFAULT_CONFIGURATION);
@@ -74,9 +78,26 @@ class CassandraACLMapperV2Test extends CassandraACLMapperContract {
     }
 
     @Test
+    void updatesShouldReadTheHistoryOfTheACLFromItsLastSnapshot() throws Exception {
+        MailboxACL.Rfc4314Rights rights = new MailboxACL.Rfc4314Rights(MailboxACL.Right.Read);
+        MailboxACL expected = MailboxACL.EMPTY;
+        for (int i = 0; i < 200; i++) {
+            MailboxACL.EntryKey key = new MailboxACL.EntryKey("user" + i, MailboxACL.NameType.user, false);
+            cassandraACLMapper.updateACL(MAILBOX_ID, MailboxACL.command().key(key).rights(rights).asAddition()).block();
+            expected = expected.union(key, rights);
+        }
+
+        assertThat(Mono.from(eventStore.getEventsOfAggregate(new MailboxAggregateId(MAILBOX_ID))).block().getEvents().size())
+            .isLessThanOrEqualTo(64);
+        assertThat(cassandraACLMapper.getACL(MAILBOX_ID).block())
+            .isEqualTo(expected);
+    }
+
+    @Test
     void updateShouldReturnTheDiffOfTheWholeACL() throws Exception {
         MailboxACL.Rfc4314Rights rights = new MailboxACL.Rfc4314Rights(MailboxACL.Right.Read);
         MailboxACL acl = MailboxACL.EMPTY;
+        // Past a snapshot: the ACL is read back from the snapshot and the patches following it
         for (int i = 0; i < 100; i++) {
             MailboxACL.EntryKey key = new MailboxACL.EntryKey("user" + i, MailboxACL.NameType.user, false);
             cassandraACLMapper.updateACL(MAILBOX_ID, MailboxACL.command().key(key).rights(rights).asAddition()).block();

@@ -35,6 +35,9 @@ import org.apache.james.mailbox.model.MailboxACL;
 import com.google.common.collect.ImmutableList;
 
 public class MailboxACLAggregate {
+    // An update is stored as the entry it changes, then the whole ACL once the history read reaches this size: the
+    // history of the ACL is read from the last whole ACL (a snapshot)
+    static final int SNAPSHOT_INTERVAL = 64;
 
     private static class State {
         static State initial() {
@@ -86,8 +89,12 @@ public class MailboxACLAggregate {
     public List<EventWithState> update(UpdateACLCommand command) throws UnsupportedRightException {
         MailboxACL oldACL = state.acl.orElse(MailboxACL.EMPTY);
         ACLDiff diff = ACLDiff.computeDiff(oldACL, oldACL.apply(command.getAclCommand()));
-        // Only the entry it changes: the ACL is rebuilt from the history at each update
-        Event event = ACLPatched.of(command.getId(), history.getNextEventId(), diff, command.getAclCommand().getEntryKey());
+        Event event;
+        if (history.getEvents().size() + 1 >= SNAPSHOT_INTERVAL) {
+            event = new ACLUpdated(command.getId(), history.getNextEventId(), diff);
+        } else {
+            event = ACLPatched.of(command.getId(), history.getNextEventId(), diff, command.getAclCommand().getEntryKey());
+        }
         apply(event);
         return ImmutableList.of(EventWithState.noState(event));
     }
