@@ -24,7 +24,7 @@ import org.apache.james.jmap.core.CapabilityIdentifier.{CapabilityIdentifier, JM
 import org.apache.james.jmap.core.Invocation.{Arguments, MethodCallId, MethodName}
 import org.apache.james.jmap.core.{ClientId, Id, Invocation, JmapRfc8621Configuration, ResponseObject, ServerId}
 import org.apache.james.jmap.json.ResponseSerializer
-import org.apache.james.jmap.method.{CoreEchoMethod, InvocationWithContext, Method, SameCallCreationTargets}
+import org.apache.james.jmap.method.{CoreEchoMethod, InvocationWithContext, Method, PostCreateTargets}
 import org.apache.james.mailbox.MailboxSession
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.{Nested, Test}
@@ -605,7 +605,7 @@ class ProcessingContextTest {
       }
     }
 
-    private val readMethod = new Method with SameCallCreationTargets {
+    private val readMethod = new Method with PostCreateTargets {
       override val methodName: MethodName = MethodName("Test/read")
       override val requiredCapabilities: Set[CapabilityIdentifier] = Set(JMAP_CORE)
 
@@ -689,7 +689,7 @@ class ProcessingContextTest {
     }
 
     @Test
-    def shouldDeferSameCallTargetsAfterExpandingResultReferences(): Unit = {
+    def shouldDeferEveryTargetAfterExpandingResultReferences(): Unit = {
       val response = process(
         """{
           |  "using": ["urn:ietf:params:jmap:core"],
@@ -708,7 +708,7 @@ class ProcessingContextTest {
         """{
           |  "create": {"x": {}},
           |  "update": {"#x": {}},
-          |  "destroy": ["#x", "old-y"]
+          |  "destroy": ["#x", "#y"]
           |}""".stripMargin))
     }
 
