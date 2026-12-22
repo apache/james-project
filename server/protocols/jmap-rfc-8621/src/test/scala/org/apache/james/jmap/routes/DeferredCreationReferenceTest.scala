@@ -126,16 +126,21 @@ class DeferredCreationReferenceTest {
     assertThat(resolved).isEqualTo(Right(invocation.copy(arguments = expectedArguments)))
   }
 
-  private def sameCallTargetPaths(json: String): Set[JsPath] =
-    DeferredCreationReferences.sameCallTargetPaths(Arguments(Json.parse(json).as[JsObject]), ProcessingContext(Map.empty, Map.empty))
-
   @Test
-  def sameCallTargetPathsShouldSelectTargetsCreatedByTheSameCall(): Unit =
-    assertThat(sameCallTargetPaths(
+  def allTargetPathsShouldSelectEveryUpdateKeyAndDestroyEntry(): Unit = {
+    val arguments = Arguments(Json.parse(
       """{
         |  "create": {"x": {"parentId": "#x"}},
-        |  "update": {"#x": {}, "#y": {}, "x": {}, "other": {"parentId": "#x"}},
-        |  "destroy": ["#y", "#x", "x"]
-        |}""".stripMargin))
-      .isEqualTo(Set(JsPath \ "update" \ "#x", (JsPath \ "destroy")(1)))
+        |  "update": {"#x": {}, "#y": {}, "other": {"parentId": "#x"}},
+        |  "destroy": ["#y", "x"]
+        |}""".stripMargin).as[JsObject])
+
+    assertThat(DeferredCreationReferences.allTargetPaths(arguments))
+      .isEqualTo(Set(
+        JsPath \ "update" \ "#x",
+        JsPath \ "update" \ "#y",
+        JsPath \ "update" \ "other",
+        (JsPath \ "destroy")(0),
+        (JsPath \ "destroy")(1)))
+  }
 }
