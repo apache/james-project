@@ -57,6 +57,14 @@ public class ACLUpdated implements Event {
         return aclDiff;
     }
 
+    /**
+     * It holds the whole ACL: the history of the ACL is read from the last one.
+     */
+    @Override
+    public boolean isASnapshot() {
+        return true;
+    }
+
     @Override
     public final boolean equals(Object o) {
         if (o instanceof ACLUpdated) {
