@@ -104,8 +104,9 @@ public class ReplaceProcessor extends AbstractMailboxProcessor<ReplaceRequest> i
         }
         // Checked upfront so that the replacement is not appended when the base message can not be removed
         return assertCanRemoveMessagesInSelectedMailbox(session)
-            .then(append(session, responder, messageIn, datetime, flags, mailboxPath, mailboxManager))
-            .then(deleteBaseMessage(request, session))
+            .then(Mono.fromCallable(() -> baseMessageUid(request, session.getSelected())))
+            .flatMap(baseMessageUid -> append(session, responder, messageIn, datetime, flags, mailboxPath, mailboxManager)
+                .then(deleteBaseMessage(baseMessageUid, session)))
             .then(Mono.defer(() -> unsolicitedResponses(session, responder, request.isUseUid())))
             .then(Mono.fromRunnable(() -> okComplete(request, responder))).then()
             .doOnEach(logOnError(MailboxNotFoundException.class, e -> LOGGER.debug("Append failed for mailbox {}", mailboxPath, e)))
@@ -157,25 +158,18 @@ public class ReplaceProcessor extends AbstractMailboxProcessor<ReplaceRequest> i
             .then();
     }
 
-    private Mono<Void> deleteBaseMessage(ReplaceRequest request, ImapSession session) {
-        try {
-            MessageUid uid = baseMessageUid(request, session.getSelected());
-
-            return getSelectedMailboxReactive(session)
-                .flatMap(messageManager -> messageManager.deleteReactive(ImmutableList.of(uid), session.getMailboxSession()))
-                .then(Mono.fromRunnable(() -> session.getSelected().removeRecent(uid)));
-        } catch (MessageRangeException e) {
-            return Mono.error(e);
-        }
+    private Mono<Void> deleteBaseMessage(MessageUid uid, ImapSession session) {
+        return getSelectedMailboxReactive(session)
+            .flatMap(messageManager -> messageManager.deleteReactive(ImmutableList.of(uid), session.getMailboxSession()))
+            .then(Mono.fromRunnable(() -> session.getSelected().removeRecent(uid)));
     }
 
     // Not resolved as a range: REPLACE targets a single message, for which Long.MAX_VALUE does not stand for '*'
     private MessageUid baseMessageUid(ReplaceRequest request, SelectedMailbox selected) throws MessageRangeException {
         long id = request.getId();
-        if (selected.existsCount() <= 0) {
-            throw new MessageRangeException("Mailbox is empty");
-        }
         if (request.isUseUid()) {
+            // https://datatracker.ietf.org/doc/html/rfc3501#section-6.4.8
+            //      A non-existent unique identifier is ignored without any error message generated.
             return MessageUid.of(id);
         }
         if (id > selected.existsCount()) {
