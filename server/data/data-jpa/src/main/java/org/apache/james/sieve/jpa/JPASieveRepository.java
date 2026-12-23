@@ -103,6 +103,9 @@ public class JPASieveRepository implements SieveRepository {
 
     @Override
     public void putScript(Username username, ScriptName name, ScriptContent content) throws StorageException, QuotaExceededException {
+        if (name.getValue().isBlank()) {
+            throw new StorageException(new IllegalArgumentException("The script name is blank"));
+        }
         transactionRunner.runAndHandleException(Throwing.<EntityManager>consumer(entityManager -> {
             try {
                 haveSpace(username, name, content.length());

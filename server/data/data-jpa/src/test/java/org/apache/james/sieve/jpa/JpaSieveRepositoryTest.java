@@ -20,6 +20,7 @@
 package org.apache.james.sieve.jpa;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import jakarta.persistence.EntityManager;
 
@@ -31,6 +32,7 @@ import org.apache.james.sieverepository.api.ScriptSummary;
 import org.apache.james.sieverepository.api.SieveRepository;
 import org.apache.james.sieverepository.api.SieveUserDeletionTaskStep;
 import org.apache.james.sieverepository.api.SieveUsernameChangeTaskStep;
+import org.apache.james.sieverepository.api.exception.StorageException;
 import org.apache.james.sieverepository.lib.SieveRepositoryContract;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -86,5 +88,11 @@ class JpaSieveRepositoryTest implements SieveRepositoryContract {
         assertThat(sieveRepository.listScripts(USERNAME)).isEmpty();
         assertThat(sieveRepository.listScripts(NEW_USERNAME))
             .containsExactly(new ScriptSummary(new ScriptName("unnamed"), true, SCRIPT_CONTENT.length()));
+    }
+
+    @Test
+    void putScriptShouldRejectBlankNames() {
+        assertThatThrownBy(() -> sieveRepository.putScript(USERNAME, new ScriptName(" "), SCRIPT_CONTENT))
+            .isInstanceOf(StorageException.class);
     }
 }
