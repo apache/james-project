@@ -73,6 +73,11 @@ class BodyMatcherTest {
     }
 
     @Test
+    void rawSearchShouldReadTheContentAsUtf8() throws Exception {
+        assertThat(new BodyMatcher(ImmutableList.of("éTé")).matchesRaw(stream("un été à la mer"))).isTrue();
+    }
+
+    @Test
     void shouldOnlySearchThePartsOfTheContentTypes() throws Exception {
         assertThat(new BodyMatcher(ImmutableList.of("markup")).matchesParts(stream(MULTIPART), TEXT_PLAIN)).isFalse();
         assertThat(new BodyMatcher(ImmutableList.of("markup")).matchesParts(stream(MULTIPART), ImmutableList.of("text/html"))).isTrue();

@@ -121,7 +121,7 @@ class BodyMatcher {
      * Searches the content as it is, MIME structure and encodings included.
      */
     boolean matchesRaw(InputStream content) throws IOException {
-        return matches(new InputStreamReader(content));
+        return matches(new InputStreamReader(content, StandardCharsets.UTF_8));
     }
 
     /**
