@@ -22,7 +22,7 @@ package org.apache.james.jmap.routes
 import org.apache.james.jmap.core.CapabilityIdentifier.{CapabilityIdentifier, JMAP_CORE}
 import org.apache.james.jmap.core.JmapRfc8621Configuration.LOCALHOST_CONFIGURATION
 import org.apache.james.jmap.json.ResponseSerializer
-import org.apache.james.jmap.method.CoreEchoMethod
+import org.apache.james.jmap.method.{CoreEchoMethod, Method}
 import org.apache.james.mailbox.MailboxSession
 import org.mockito.Mockito.mock
 import org.scalatest.matchers.should.Matchers
@@ -83,7 +83,7 @@ class JMAPApiMaxDepthTest extends AnyWordSpec with Matchers {
       "description" -> s"The objects and arrays of the arguments are nested over more than $MAX_DEPTH levels"), callId)
 
   private def process(calls: JsArray*): Seq[JsValue] = {
-    val api = new JMAPApi(Set(new CoreEchoMethod), Set[CapabilityIdentifier](JMAP_CORE), LOCALHOST_CONFIGURATION)
+    val api = new JMAPApi(Set[Method](new CoreEchoMethod), Set[CapabilityIdentifier](JMAP_CORE), LOCALHOST_CONFIGURATION)
     val request = ResponseSerializer.deserializeRequestObject(Json.obj("using" -> Json.arr(JMAP_CORE.value), "methodCalls" -> calls)).get
     (ResponseSerializer.serialize(api.process(request, mock(classOf[MailboxSession])).block()) \ "methodResponses").as[Seq[JsValue]]
   }

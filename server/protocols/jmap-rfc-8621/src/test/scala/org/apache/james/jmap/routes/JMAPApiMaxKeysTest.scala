@@ -25,7 +25,7 @@ import org.apache.james.jmap.core.Invocation.{Arguments, MethodName}
 import org.apache.james.jmap.core.JmapRfc8621Configuration.LOCALHOST_CONFIGURATION
 import org.apache.james.jmap.core.{Invocation, JmapRfc8621Configuration, MaxObjectsInSet, UnsignedInt}
 import org.apache.james.jmap.json.ResponseSerializer
-import org.apache.james.jmap.method.{CoreEchoMethod, InvocationWithContext}
+import org.apache.james.jmap.method.{CoreEchoMethod, InvocationWithContext, Method}
 import org.apache.james.mailbox.MailboxSession
 import org.mockito.Mockito.mock
 import org.scalatest.matchers.should.Matchers
@@ -108,7 +108,7 @@ class JMAPApiMaxKeysTest extends AnyWordSpec with Matchers {
     Json.arr("error", Json.obj("type" -> "requestTooLarge", "description" -> description), callId)
 
   private def process(configuration: JmapRfc8621Configuration, calls: JsArray*): Seq[JsValue] = {
-    val api = new JMAPApi(Set(new CoreEchoMethod, setMethod, getMethod), Set[CapabilityIdentifier](JMAP_CORE), configuration)
+    val api = new JMAPApi(Set[Method](new CoreEchoMethod, setMethod, getMethod), Set[CapabilityIdentifier](JMAP_CORE), configuration)
     val request = ResponseSerializer.deserializeRequestObject(Json.obj("using" -> Json.arr(JMAP_CORE.value), "methodCalls" -> calls)).get
     (ResponseSerializer.serialize(api.process(request, mock(classOf[MailboxSession])).block()) \ "methodResponses").as[Seq[JsValue]]
   }

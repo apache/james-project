@@ -20,8 +20,6 @@
 package org.apache.james.jmap.method
 
 import org.apache.james.core.{MailAddress, Username}
-import org.apache.james.events.delivery.InVmEventDelivery
-import org.apache.james.events.{InVMEventBus, MemoryEventDeadLetters, RetryBackoffConfiguration}
 import org.apache.james.jmap.api.identity.{DefaultIdentitySupplier, IdentityCreationRequest, IdentityRepository}
 import org.apache.james.jmap.api.model.{EmailAddress, Identity, IdentityId, IdentityName}
 import org.apache.james.jmap.core.Id.Id
@@ -29,9 +27,7 @@ import org.apache.james.jmap.core.JmapRfc8621Configuration.LOCALHOST_CONFIGURATI
 import org.apache.james.jmap.core.{AccountId, Id, JmapRfc8621Configuration, Properties, SetError}
 import org.apache.james.jmap.mail.{IdentityCreationId, IdentitySetRequest, UnparsedIdentityId}
 import org.apache.james.jmap.memory.identity.MemoryCustomIdentityDAO
-import org.apache.james.jmap.routes.ProcessingContext
 import org.apache.james.mailbox.{MailboxSession, MailboxSessionUtil}
-import org.apache.james.metrics.tests.RecordingMetricFactory
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.{BeforeEach, Test}
 import org.junit.jupiter.params.ParameterizedTest
@@ -54,7 +50,7 @@ class IdentitySetAddressLimitTest {
     val supplier = mock(classOf[DefaultIdentitySupplier])
     when(supplier.userCanSendFrom(any(), any())).thenReturn(SMono.just(true))
     when(supplier.listIdentities(any())).thenReturn(SFlux.empty[Identity])
-    dao = new MemoryCustomIdentityDAO(new InVMEventBus(new InVmEventDelivery(new RecordingMetricFactory()), RetryBackoffConfiguration.FAST, new MemoryEventDeadLetters()))
+    dao = new MemoryCustomIdentityDAO()
     repository = new IdentityRepository(dao, supplier)
   }
 
@@ -106,7 +102,7 @@ class IdentitySetAddressLimitTest {
 
   private def update(id: IdentityId, patch: JsObject): IdentitySetUpdatePerformer.IdentitySetUpdateResults =
     new IdentitySetUpdatePerformer(repository, LOCALHOST_CONFIGURATION)
-      .update(request(update = Some(Map(unparsed(id) -> patch))), session, ProcessingContext(Map(), Map()))
+      .update(request(update = Some(Map(unparsed(id) -> patch))), session)
       .block()
 
   private def request(create: Option[Map[IdentityCreationId, JsObject]] = None, update: Option[Map[UnparsedIdentityId, JsObject]] = None): IdentitySetRequest =

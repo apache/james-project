@@ -26,7 +26,7 @@ import org.apache.james.jmap.api.model.TypeName
 import org.apache.james.jmap.core.CapabilityIdentifier.{CapabilityIdentifier, JMAP_CORE}
 import org.apache.james.jmap.core.JmapRfc8621Configuration.LOCALHOST_CONFIGURATION
 import org.apache.james.jmap.json.SharedHashCodes.MAX_KEYS_PER_HASH_CODE
-import org.apache.james.jmap.method.CoreEchoMethod
+import org.apache.james.jmap.method.{CoreEchoMethod, Method}
 import org.apache.james.jmap.routes.JMAPApi
 import org.apache.james.mailbox.MailboxSession
 import org.apache.james.mailbox.model.{TestId, TestMessageId}
@@ -209,7 +209,7 @@ class SharedHashCodesTest extends AnyWordSpec with Matchers {
       "description" -> "An object of the arguments has more than 1024 keys, or more than 32 keys sharing a hash code"), callId)
 
   private def process(calls: JsArray*): Seq[JsValue] = {
-    val api = new JMAPApi(Set(new CoreEchoMethod), Set[CapabilityIdentifier](JMAP_CORE), LOCALHOST_CONFIGURATION)
+    val api = new JMAPApi(Set[Method](new CoreEchoMethod), Set[CapabilityIdentifier](JMAP_CORE), LOCALHOST_CONFIGURATION)
     val request = ResponseSerializer.deserializeRequestObject(Json.obj("using" -> Json.arr(JMAP_CORE.value), "methodCalls" -> calls)).get
     (ResponseSerializer.serialize(api.process(request, mock(classOf[MailboxSession])).block()) \ "methodResponses").as[Seq[JsValue]]
   }

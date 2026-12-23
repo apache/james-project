@@ -21,7 +21,7 @@ package org.apache.james.jmap.mail
 
 import org.apache.james.jmap.core.Id.Id
 import org.apache.james.jmap.core.JmapRfc8621Configuration.LOCALHOST_CONFIGURATION
-import org.apache.james.jmap.core.{AccountId, Id, IdOrCreationReference}
+import org.apache.james.jmap.core.{AccountId, Id}
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 import play.api.libs.json.{JsObject, Json}
@@ -34,10 +34,8 @@ class EmailSubmissionSetRequestTest extends AnyWordSpec with Matchers {
   private def request(createCount: Int, updateReferences: Seq[String] = Seq(), destroyReferences: Seq[String] = Seq()): EmailSubmissionSetRequest =
     EmailSubmissionSetRequest(accountId = AccountId(id("account")),
       create = Some((0 until createCount).map(i => EmailSubmissionCreationId(id(s"k$i")) -> Json.obj()).toMap),
-      update = None,
-      destroy = None,
-      onSuccessUpdateEmail = Some(updateReferences.map(reference => IdOrCreationReference.validate(reference).toOption.get -> (Json.obj(): JsObject)).toMap),
-      onSuccessDestroyEmail = Some(destroyReferences.map(reference => IdOrCreationReference.validate(reference).toOption.get).toList))
+      onSuccessUpdateEmail = Some(updateReferences.map(reference => EmailSubmissionCreationId(id(reference)) -> (Json.obj(): JsObject)).toMap),
+      onSuccessDestroyEmail = Some(destroyReferences.map(reference => EmailSubmissionCreationId(id(reference))).toList))
 
   "EmailSubmissionSetRequest validation" should {
     "accept references to the creations of the call" in {

@@ -20,7 +20,7 @@
 package org.apache.james.jmap.method
 
 import org.apache.james.jmap.core.Id.Id
-import org.apache.james.jmap.core.{Id, IdOrCreationReference, UTCDate}
+import org.apache.james.jmap.core.{Id, UTCDate}
 import org.apache.james.jmap.mail.{EmailSubmissionCreationId, EmailSubmissionCreationResponse, EmailSubmissionId}
 import org.apache.james.jmap.method.EmailSubmissionSetMethod.{CreationFailure, CreationResults, CreationSuccess}
 import org.apache.james.mailbox.model.TestMessageId
@@ -30,7 +30,7 @@ import org.scalatest.wordspec.AnyWordSpec
 class EmailSubmissionCreationResultsTest extends AnyWordSpec with Matchers {
   private def id(value: String): Id = Id.validate(value).toOption.get
 
-  private def reference(value: String): IdOrCreationReference = IdOrCreationReference.validate(value).toOption.get
+  private def reference(value: String): EmailSubmissionCreationId = EmailSubmissionCreationId(id(value))
 
   private def success(creationId: String, messageId: Long): CreationSuccess = CreationSuccess(
     emailSubmissionCreationId = EmailSubmissionCreationId(id(creationId)),
