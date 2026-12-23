@@ -263,6 +263,6 @@ public class PostgresSieveRepository implements SieveRepository {
 
     @Override
     public Mono<Void> resetSpaceUsedReactive(Username username, long spaceUsed) {
-        return Mono.error(new UnsupportedOperationException());
+        return postgresSieveQuotaDAO.resetSpaceUsed(username, spaceUsed);
     }
 }

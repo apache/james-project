@@ -138,6 +138,7 @@ public class CassandraSieveRepository implements SieveRepository {
            if (e.getCause() instanceof QuotaExceededException) {
                throw (QuotaExceededException) e.getCause();
            }
+           throw e;
        }
     }
 

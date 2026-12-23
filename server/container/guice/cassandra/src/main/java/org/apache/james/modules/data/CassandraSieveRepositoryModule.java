@@ -24,6 +24,10 @@ import org.apache.james.sieve.cassandra.CassandraSieveRepository;
 import org.apache.james.sieve.cassandra.CassandraSieveRepositoryDataDefinition;
 import org.apache.james.sieverepository.api.SieveQuotaRepository;
 import org.apache.james.sieverepository.api.SieveRepository;
+import org.apache.james.sieverepository.api.SieveUserDeletionTaskStep;
+import org.apache.james.sieverepository.api.SieveUsernameChangeTaskStep;
+import org.apache.james.user.api.DeleteUserDataTaskStep;
+import org.apache.james.user.api.UsernameChangeTaskStep;
 
 import com.google.inject.AbstractModule;
 import com.google.inject.Scopes;
@@ -38,5 +42,8 @@ public class CassandraSieveRepositoryModule extends AbstractModule {
 
         Multibinder<CassandraDataDefinition> cassandraDataDefinitions = Multibinder.newSetBinder(binder(), CassandraDataDefinition.class);
         cassandraDataDefinitions.addBinding().toInstance(CassandraSieveRepositoryDataDefinition.MODULE);
+
+        Multibinder.newSetBinder(binder(), DeleteUserDataTaskStep.class).addBinding().to(SieveUserDeletionTaskStep.class);
+        Multibinder.newSetBinder(binder(), UsernameChangeTaskStep.class).addBinding().to(SieveUsernameChangeTaskStep.class);
     }
 }

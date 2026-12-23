@@ -22,9 +22,14 @@ package org.apache.james.modules.data;
 import org.apache.james.sieve.jpa.JPASieveRepository;
 import org.apache.james.sieverepository.api.SieveQuotaRepository;
 import org.apache.james.sieverepository.api.SieveRepository;
+import org.apache.james.sieverepository.api.SieveUserDeletionTaskStep;
+import org.apache.james.sieverepository.api.SieveUsernameChangeTaskStep;
+import org.apache.james.user.api.DeleteUserDataTaskStep;
+import org.apache.james.user.api.UsernameChangeTaskStep;
 
 import com.google.inject.AbstractModule;
 import com.google.inject.Scopes;
+import com.google.inject.multibindings.Multibinder;
 
 public class SieveJPARepositoryModules extends AbstractModule {
     @Override
@@ -33,5 +38,8 @@ public class SieveJPARepositoryModules extends AbstractModule {
 
         bind(SieveRepository.class).to(JPASieveRepository.class);
         bind(SieveQuotaRepository.class).to(JPASieveRepository.class);
+
+        Multibinder.newSetBinder(binder(), DeleteUserDataTaskStep.class).addBinding().to(SieveUserDeletionTaskStep.class);
+        Multibinder.newSetBinder(binder(), UsernameChangeTaskStep.class).addBinding().to(SieveUsernameChangeTaskStep.class);
     }
 }

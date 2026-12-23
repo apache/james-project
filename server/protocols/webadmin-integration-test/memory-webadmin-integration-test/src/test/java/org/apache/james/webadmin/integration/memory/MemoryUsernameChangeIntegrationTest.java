@@ -67,6 +67,10 @@ import org.apache.james.modules.MailboxProbeImpl;
 import org.apache.james.modules.QuotaProbesImpl;
 import org.apache.james.modules.TestJMAPServerModule;
 import org.apache.james.probe.DataProbe;
+import org.apache.james.sieverepository.api.ScriptContent;
+import org.apache.james.sieverepository.api.ScriptName;
+import org.apache.james.sieverepository.api.ScriptSummary;
+import org.apache.james.sieverepository.api.SieveRepository;
 import org.apache.james.util.Port;
 import org.apache.james.utils.DataProbeImpl;
 import org.apache.james.utils.GuiceProbe;
@@ -105,6 +109,19 @@ class MemoryUsernameChangeIntegrationTest {
         }
     }
 
+    public static final class SieveRepositoryProbe implements GuiceProbe {
+        private final SieveRepository sieveRepository;
+
+        @Inject
+        public SieveRepositoryProbe(SieveRepository sieveRepository) {
+            this.sieveRepository = sieveRepository;
+        }
+
+        public SieveRepository sieveRepository() {
+            return sieveRepository;
+        }
+    }
+
     private static final String NAME = "a name";
     private static final Rule.Condition CONDITION = Rule.Condition.of(Rule.Condition.FixedField.CC, Rule.Condition.Comparator.CONTAINS, "something");
     private static final Rule.Action ACTION = Rule.Action.of(Rule.Action.AppendInMailboxes.withMailboxIds("id-01"));
@@ -121,8 +138,11 @@ class MemoryUsernameChangeIntegrationTest {
             .usersRepository(DEFAULT)
             .build())
         .server(configuration -> MemoryJamesServerMain.createServer(configuration)
-            .overrideWith(binder -> Multibinder.newSetBinder(binder, GuiceProbe.class)
-                .addBinding().to(FilterProbe.class))
+            .overrideWith(binder -> {
+                Multibinder<GuiceProbe> probes = Multibinder.newSetBinder(binder, GuiceProbe.class);
+                probes.addBinding().to(FilterProbe.class);
+                probes.addBinding().to(SieveRepositoryProbe.class);
+            })
             .overrideWith(new TestJMAPServerModule()))
         .build();
 
@@ -292,5 +312,26 @@ class MemoryUsernameChangeIntegrationTest {
             softly.assertThat(Throwing.supplier(() -> quotaProbes.getStorageQuota(aliceQuotaRoot)).get())
                 .isEqualTo(Quota.<QuotaSizeLimit, QuotaSizeUsage>builder().used(QuotaSizeUsage.size(85)).computedLimit(QuotaSizeLimit.size(1000)).build());
         });
+    }
+
+    @Test
+    void shouldAdaptSieveScripts(GuiceJamesServer server) throws Exception {
+        SieveRepository sieveRepository = server.getProbe(SieveRepositoryProbe.class).sieveRepository();
+        ScriptName scriptName = new ScriptName("script");
+        sieveRepository.putScript(ALICE, scriptName, new ScriptContent("keep;"));
+        sieveRepository.setActive(ALICE, scriptName);
+
+        String taskId = webAdminApi
+            .queryParam("action", "rename")
+            .post("/users/" + ALICE.asString() + "/rename/" + BOB.asString())
+            .jsonPath()
+            .get("taskId");
+
+        webAdminApi.get("/tasks/" + taskId + "/await");
+
+        assertThat(sieveRepository.listScripts(ALICE)).isEmpty();
+        assertThat(sieveRepository.listScripts(BOB))
+            .containsExactly(new ScriptSummary(scriptName, true, 5L));
+        assertThat(sieveRepository.getActive(BOB)).hasContent("keep;");
     }
 }

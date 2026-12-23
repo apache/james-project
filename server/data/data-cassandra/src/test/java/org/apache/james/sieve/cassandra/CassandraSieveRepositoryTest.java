@@ -19,7 +19,9 @@
 
 package org.apache.james.sieve.cassandra;
 
+import static org.apache.james.backends.cassandra.Scenario.Builder.fail;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.apache.james.backends.cassandra.CassandraCluster;
 import org.apache.james.backends.cassandra.CassandraClusterExtension;
@@ -28,6 +30,7 @@ import org.apache.james.backends.cassandra.components.CassandraMutualizedQuotaDa
 import org.apache.james.backends.cassandra.components.CassandraQuotaCurrentValueDao;
 import org.apache.james.backends.cassandra.components.CassandraQuotaLimitDao;
 import org.apache.james.sieverepository.api.SieveRepository;
+import org.apache.james.sieverepository.api.SieveUsernameChangeTaskStep;
 import org.apache.james.sieverepository.lib.SieveRepositoryContract;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -61,5 +64,26 @@ class CassandraSieveRepositoryTest implements SieveRepositoryContract {
         sieveRepository.resetSpaceUsedReactive(USERNAME, 1L).block();
 
         assertThat(cassandraSieveQuotaDAO.spaceUsedBy(USERNAME).block()).isEqualTo(1L);
+    }
+
+    @Test
+    void putScriptShouldPropagateStorageFailures(CassandraCluster cassandra) {
+        cassandra.getConf().registerScenario(fail()
+            .forever()
+            .whenQueryStartsWith("INSERT INTO sieve "));
+
+        assertThatThrownBy(() -> sieveRepository.putScript(USERNAME, SCRIPT_NAME, SCRIPT_CONTENT))
+            .isInstanceOf(RuntimeException.class);
+    }
+
+    @Test
+    void usernameChangeShouldMigrateTheActiveScriptWhenListedAsInactive(CassandraCluster cassandra) throws Exception {
+        sieveRepository.putScript(USERNAME, SCRIPT_NAME, SCRIPT_CONTENT);
+        sieveRepository.setActive(USERNAME, SCRIPT_NAME);
+        new CassandraSieveDAO(cassandra.getConf()).updateScriptActivation(USERNAME, SCRIPT_NAME, false).block();
+
+        new SieveUsernameChangeTaskStep(sieveRepository).changeUsername(USERNAME, NEW_USERNAME).block();
+
+        assertThat(sieveRepository.getActive(NEW_USERNAME)).hasContent(SCRIPT_CONTENT.getValue());
     }
 }
