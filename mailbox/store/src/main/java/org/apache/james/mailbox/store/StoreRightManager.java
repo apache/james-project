@@ -51,6 +51,7 @@ import org.apache.james.mailbox.model.MailboxACL.Rfc4314Rights;
 import org.apache.james.mailbox.model.MailboxACL.Right;
 import org.apache.james.mailbox.model.MailboxId;
 import org.apache.james.mailbox.model.MailboxPath;
+import org.apache.james.mailbox.model.search.MailboxQuery;
 import org.apache.james.mailbox.store.event.EventFactory;
 import org.apache.james.mailbox.store.mail.MailboxMapper;
 
@@ -59,6 +60,7 @@ import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 public class StoreRightManager implements RightManager {
@@ -68,14 +70,23 @@ public class StoreRightManager implements RightManager {
     private final EventBus eventBus;
     private final MailboxSessionMapperFactory mailboxSessionMapperFactory;
     private final MailboxACLResolver aclResolver;
+    private final ImplicitRightsProviderAggregate rightsProviders;
 
     @Inject
     public StoreRightManager(MailboxSessionMapperFactory mailboxSessionMapperFactory,
                              MailboxACLResolver aclResolver,
-                             EventBus eventBus) {
+                             EventBus eventBus,
+                             ImplicitRightsProviderAggregate rightsProviders) {
         this.mailboxSessionMapperFactory = mailboxSessionMapperFactory;
         this.aclResolver = aclResolver;
         this.eventBus = eventBus;
+        this.rightsProviders = rightsProviders;
+    }
+
+    public StoreRightManager(MailboxSessionMapperFactory mailboxSessionMapperFactory,
+                             MailboxACLResolver aclResolver,
+                             EventBus eventBus) {
+        this(mailboxSessionMapperFactory, aclResolver, eventBus, ImplicitRightsProviderAggregate.withDefaults(aclResolver));
     }
 
     @Override
@@ -130,13 +141,18 @@ public class StoreRightManager implements RightManager {
         Username username = session.getUser();
 
         return Optional.ofNullable(username)
-            .map(Throwing.function(value ->
-                aclResolver.resolveRights(
-                    username,
-                    mailbox.getACL(),
-                    mailbox.getUser()))
+            .map(Throwing.<Username, Rfc4314Rights>function(value -> rightsProviders.rights(value, mailbox))
                 .sneakyThrow())
             .orElse(MailboxACL.NO_RIGHTS);
+    }
+
+    /**
+     * The mailboxes of the user, and the ones they hold the right on. The caller still applies the query on them.
+     */
+    public Flux<Mailbox> findMailboxes(MailboxQuery query, Right right, MailboxSession session) {
+        // The rights are checked whatever the providers find, but for the owner: a negative ACL entry does not hide their mailboxes
+        return rightsProviders.findMailboxes(mailboxSessionMapperFactory.getMailboxMapper(session), query, right, session)
+            .filter(mailbox -> mailbox.getUser().equals(session.getUser()) || hasRight(mailbox, right, session));
     }
 
     @Override
