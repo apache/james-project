@@ -19,6 +19,8 @@
 
 package org.apache.james.mailbox.store;
 
+import java.util.List;
+
 import org.apache.james.core.Username;
 import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.exception.UnsupportedRightException;
@@ -28,11 +30,13 @@ import org.apache.james.mailbox.model.MailboxACL.Right;
 import org.apache.james.mailbox.model.search.MailboxQuery;
 import org.apache.james.mailbox.store.mail.MailboxMapper;
 
+import com.google.common.collect.ImmutableList;
+
 import reactor.core.publisher.Flux;
 
 /**
  * A reason why a user holds rights on a mailbox: owning it ({@link PersonalImplicitRightsProvider}), an entry of its ACL
- * ({@link SharedImplicitRightsProvider})...
+ * ({@link SharedImplicitRightsProvider}), being a user of its domain ({@link DomainImplicitRightsProvider})...
  *
  * An extension adds its own way to share mailboxes by binding a provider in the injected set of ImplicitRightsProvider, on
  * top of the personal and shared ones that are always there. A user holds the rights all the providers grant.
@@ -53,4 +57,15 @@ public interface ImplicitRightsProvider {
      * matches is fine. Nothing but the mailboxes of the user are expected when {@link MailboxQuery#isPrivateMailboxes}.
      */
     Flux<Mailbox> findMailboxes(MailboxMapper mailboxMapper, MailboxQuery query, Right right, MailboxSession session);
+
+    /**
+     * Where the mailboxes the user is subscribed to by default are, without storing any subscription. None unless overridden.
+     *
+     * On a path these queries match, a stored subscription means that the user hid the mailbox. Thus they should only cover
+     * mailboxes this provider grants rights on, in a namespace of their own: adding or removing the provider reverses the
+     * meaning of the subscriptions already stored there.
+     */
+    default List<MailboxQuery.UserBound> subscribedByDefault(Username user) {
+        return ImmutableList.of();
+    }
 }

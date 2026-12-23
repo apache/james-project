@@ -94,4 +94,9 @@ class ImplicitRightsProviderAggregateTest {
                 .block())
             .containsExactly(ofAlice, ofBob);
     }
+
+    @Test
+    void theDefaultsShouldSubscribeToNothing() {
+        assertThat(ImplicitRightsProviderAggregate.withDefaults(new UnionMailboxACLResolver()).subscribedByDefault(ALICE)).isEmpty();
+    }
 }

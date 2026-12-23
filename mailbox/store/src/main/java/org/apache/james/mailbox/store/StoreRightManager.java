@@ -155,6 +155,20 @@ public class StoreRightManager implements RightManager {
             .filter(mailbox -> mailbox.getUser().equals(session.getUser()) || hasRight(mailbox, right, session));
     }
 
+    /**
+     * See {@link ImplicitRightsProvider#subscribedByDefault}
+     */
+    public List<MailboxQuery.UserBound> subscribedByDefault(MailboxSession session) {
+        return Optional.ofNullable(session.getUser())
+            .map(rightsProviders::subscribedByDefault)
+            .orElse(ImmutableList.of());
+    }
+
+    public boolean isSubscribedByDefault(MailboxPath mailboxPath, MailboxSession session) {
+        return subscribedByDefault(session).stream()
+            .anyMatch(query -> query.isPathMatch(mailboxPath));
+    }
+
     @Override
     public List<Rfc4314Rights> listRights(MailboxPath mailboxPath, EntryKey key, MailboxSession session) throws MailboxException {
         MailboxMapper mapper = mailboxSessionMapperFactory.getMailboxMapper(session);
@@ -408,7 +422,8 @@ public class StoreRightManager implements RightManager {
         MailboxACL.EntryKey userAsKey = MailboxACL.EntryKey.createUserEntryKey(mailboxSession.getUser());
         // Expose the full ACL only when the user effectively holds Administer (i.e. after applicable
         // negative ACL entries have been subtracted), not merely from their raw positive entry.
-        Rfc4314Rights effectiveRights = aclResolver.resolveRights(mailboxSession.getUser(), acl, mailbox.getUser());
+        Rfc4314Rights effectiveRights = aclResolver.resolveRights(mailboxSession.getUser(), acl, mailbox.getUser())
+            .union(rightsProviders.rights(mailboxSession.getUser(), mailbox));
         if (effectiveRights.contains(MailboxACL.Right.Administer)) {
             return acl;
         }

@@ -80,4 +80,11 @@ public class ImplicitRightsProviderAggregate implements ImplicitRightsProvider {
             .concatMap(provider -> provider.findMailboxes(mailboxMapper, query, right, session))
             .distinct(Mailbox::getMailboxId);
     }
+
+    @Override
+    public List<MailboxQuery.UserBound> subscribedByDefault(Username user) {
+        return providers.stream()
+            .flatMap(provider -> provider.subscribedByDefault(user).stream())
+            .collect(ImmutableList.toImmutableList());
+    }
 }

@@ -38,6 +38,7 @@ import org.apache.james.mailbox.Authorizator;
 import org.apache.james.mailbox.MessageIdManager;
 import org.apache.james.mailbox.ReadOnlyAnnotationPredicate;
 import org.apache.james.mailbox.SessionProvider;
+import org.apache.james.mailbox.acl.MailboxACLResolver;
 import org.apache.james.mailbox.acl.UnionMailboxACLResolver;
 import org.apache.james.mailbox.extension.PreDeletionHook;
 import org.apache.james.mailbox.inmemory.InMemoryMailboxManager;
@@ -54,6 +55,8 @@ import org.apache.james.mailbox.quota.QuotaRootResolver;
 import org.apache.james.mailbox.store.BatchSizes;
 import org.apache.james.mailbox.store.FakeAuthenticator;
 import org.apache.james.mailbox.store.FakeAuthorizator;
+import org.apache.james.mailbox.store.ImplicitRightsProvider;
+import org.apache.james.mailbox.store.ImplicitRightsProviderAggregate;
 import org.apache.james.mailbox.store.JVMMailboxPathLocker;
 import org.apache.james.mailbox.store.MailboxManagerConfiguration;
 import org.apache.james.mailbox.store.PreDeletionHooks;
@@ -187,6 +190,8 @@ public class InMemoryIntegrationResources implements IntegrationResources<StoreM
 
             FinalStage readOnlyAnnotations(ReadOnlyAnnotationPredicate readOnlyAnnotationPredicate);
 
+            FinalStage implicitRightsProviders(ImplicitRightsProvider... extensions);
+
             InMemoryIntegrationResources build();
         }
     }
@@ -226,6 +231,7 @@ public class InMemoryIntegrationResources implements IntegrationResources<StoreM
         private Optional<Function<MailboxManagerSearchIndexStage, MessageSearchIndex>> searchIndexFactory;
         private ImmutableSet.Builder<Function<MailboxManagerPreInstanciationStage, PreDeletionHook>> preDeletionHooksFactories;
         private ImmutableList.Builder<EventListener.GroupEventListener> listenersToBeRegistered;
+        private ImplicitRightsProvider[] implicitRightsProviders;
 
         private Builder() {
             this.authenticator = Optional.empty();
@@ -242,6 +248,13 @@ public class InMemoryIntegrationResources implements IntegrationResources<StoreM
             this.readOnlyAnnotationPredicate = ReadOnlyAnnotationPredicate.ALLOW_ALL;
             this.preDeletionHooksFactories = ImmutableSet.builder();
             this.listenersToBeRegistered = ImmutableList.builder();
+            this.implicitRightsProviders = new ImplicitRightsProvider[0];
+        }
+
+        @Override
+        public Builder implicitRightsProviders(ImplicitRightsProvider... extensions) {
+            this.implicitRightsProviders = extensions;
+            return this;
         }
 
         @Override
@@ -342,7 +355,9 @@ public class InMemoryIntegrationResources implements IntegrationResources<StoreM
             InMemoryMailboxSessionMapperFactory mailboxSessionMapperFactory = new InMemoryMailboxSessionMapperFactory(clock);
 
             EventBus eventBus = this.eventBus.get();
-            StoreRightManager storeRightManager = new StoreRightManager(mailboxSessionMapperFactory, new UnionMailboxACLResolver(), eventBus);
+            MailboxACLResolver aclResolver = new UnionMailboxACLResolver();
+            StoreRightManager storeRightManager = new StoreRightManager(mailboxSessionMapperFactory, aclResolver, eventBus,
+                ImplicitRightsProviderAggregate.withDefaults(aclResolver, implicitRightsProviders));
 
             StoreMailboxAnnotationManager annotationManager = new StoreMailboxAnnotationManager(mailboxSessionMapperFactory,
                 storeRightManager, limitAnnotationCount.get(), limitAnnotationSize.get(), readOnlyAnnotationPredicate);
