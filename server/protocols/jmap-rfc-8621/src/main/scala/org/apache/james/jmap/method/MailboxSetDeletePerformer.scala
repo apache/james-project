@@ -30,7 +30,7 @@ import org.apache.james.jmap.method.MailboxSetMethod.assertCapabilityIfSharedMai
 import org.apache.james.jmap.method.MailboxSetReferenceResolver.UnresolvedMailboxReferenceException
 import org.apache.james.jmap.routes.ProcessingContext
 import org.apache.james.mailbox.exception.{InsufficientRightsException, MailboxNotFoundException}
-import org.apache.james.mailbox.model.{FetchGroup, MailboxId, MessageRange}
+import org.apache.james.mailbox.model.{FetchGroup, Mailbox, MailboxId, MailboxPath, MessageRange}
 import org.apache.james.mailbox.{MailboxManager, MailboxSession, MessageManager, Role, SubscriptionManager}
 import org.apache.james.util.{AuditTrail, ReactorUtils}
 import org.slf4j.LoggerFactory
@@ -123,7 +123,7 @@ class MailboxSetDeletePerformer @Inject()(mailboxManager: MailboxManager,
 
             if (onDestroy.value) {
               SMono(mailboxManager.deleteMailboxReactive(id, mailboxSession))
-                .flatMap(deletedMailbox => SMono(subscriptionManager.unsubscribeReactive(deletedMailbox.generateAssociatedPath(), mailboxSession)))
+                .flatMap(deletedMailbox => deleteSubscription(deletedMailbox, mailboxSession))
                 .map(_ => ())
             } else {
               SMono(mailbox.getMessagesReactive(MessageRange.all(), FetchGroup.MINIMAL, mailboxSession)).hasElement
@@ -133,11 +133,21 @@ class MailboxSetDeletePerformer @Inject()(mailboxManager: MailboxManager,
                   }
                 })
                 .`then`(SMono(mailboxManager.deleteMailboxReactive(id, mailboxSession))
-                  .flatMap(deletedMailbox => SMono(subscriptionManager.unsubscribeReactive(deletedMailbox.generateAssociatedPath(), mailboxSession)))
+                  .flatMap(deletedMailbox => deleteSubscription(deletedMailbox, mailboxSession))
                   .map(_ => ()))
             }
           })
       })
+
+  private def deleteSubscription(deletedMailbox: Mailbox, mailboxSession: MailboxSession): SMono[Void] = {
+    val path: MailboxPath = deletedMailbox.generateAssociatedPath()
+    if (subscriptionManager.isSubscribedByDefault(mailboxSession, path)) {
+      // No subscription to delete. Unsubscribing would hide a mailbox created later with the same name
+      SMono.empty
+    } else {
+      SMono(subscriptionManager.unsubscribeReactive(path, mailboxSession))
+    }
+  }
 
   private def auditTrail(mailboxSession: MailboxSession, mailboxDeletionResults: MailboxDeletionResults): Unit = {
     if (mailboxDeletionResults.destroyed.nonEmpty) {
