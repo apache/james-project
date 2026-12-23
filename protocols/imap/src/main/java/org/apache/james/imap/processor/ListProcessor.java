@@ -435,8 +435,9 @@ public class ListProcessor<T extends ListRequest> extends AbstractMailboxProcess
         if (metaData.getPath().belongsTo(mailboxSession)) {
             return MailboxACL.FULL_RIGHTS;
         }
-        MailboxACL.EntryKey entryKey = MailboxACL.EntryKey.createUserEntryKey(mailboxSession.getUser());
-        return metaData.getResolvedAcls().getEntries().get(entryKey);
+        // The effective rights, like the MYRIGHTS command: the user may have no ACL entry of their own,
+        // e.g. on a mailbox shared through an ImplicitRightsProvider
+        return getMailboxManager().myRights(metaData.getMailbox(), mailboxSession);
     }
 
     /**
