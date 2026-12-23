@@ -33,6 +33,53 @@ Change list:
  - [IMAP literals are limited to 100 MiB by default](#imap-literals-are-limited-to-100-mib-by-default)
  - [The james.protocols.mdc.hostname option is removed](#the-jamesprotocolsmdchostname-option-is-removed)
  - [Shipped SMTP and LMTP configurations limit the message size to 50M](#shipped-smtp-and-lmtp-configurations-limit-the-message-size-to-50m)
+ - [Stricter limits against costly requests](#stricter-limits-against-costly-requests)
+ - [Mailbox ACL entries of a group named anyone no longer apply to everybody](#mailbox-acl-entries-of-a-group-named-anyone-no-longer-apply-to-everybody)
+ - [Cassandra mailbox ACL: upgrade all nodes together](#cassandra-mailbox-acl-upgrade-all-nodes-together)
+
+### Stricter limits against costly requests
+
+Date: 20/12/2026
+
+Concerned products: all
+
+James now enforces stricter limits on requests whose cost grows faster than their size. To raise them:
+
+| Limit | Where | Option | Default |
+|---|---|---|---|
+| User flags announced per IMAP mailbox | `jvm.properties` | `james.mailbox.max.applicable.user.flags` (`0`: unlimited) | 64 |
+| Entries users can give to the ACL of a mailbox | `jvm.properties` | `james.mailbox.max.acl.entries` (`-1`: unlimited) | 1000 |
+| Sections of body parts of an IMAP FETCH | `imapserver.xml` | `maxFetchedPartSections` (`0`: unlimited) | 256 |
+| Recipients of a SMTP or LMTP mail | `smtpserver.xml`, `lmtpserver.xml` | `maxRcpt` of `MaxRcptHandler` (`0`: unlimited) | 1000 in the shipped configurations |
+| Reply-to and bcc addresses of a JMAP identity | `jmap.properties` | `identity.max.addresses` (`0`: unlimited) | 256 |
+| Keys of a JSON object of a JMAP request | `jmap.properties` | `request.object.max.keys` | 1024 |
+| JSON tokens of a JMAP request | `jmap.properties` | `request.max.tokens` | derived from `get.max.size` and `set.max.size` |
+| `onSuccessUpdateEmail` and `onSuccessDestroyEmail` entries of EmailSubmission/set | `jmap.properties` | `set.max.size` | 500 |
+
+The arguments of a JMAP method call can not be nested deeper than 64 levels, nor hold many keys sharing a hash code.
+
+Existing `smtpserver.xml` and `lmtpserver.xml` are not changed. For the servers already configuring `MaxRcptHandler`, `0`
+now means no limit and a missing `maxRcpt` means 1000, instead of refusing all the recipients. Negative values prevent the
+startup.
+
+### Mailbox ACL entries of a group named anyone no longer apply to everybody
+
+Date: 20/12/2026
+
+Concerned products: all
+
+An ACL entry of a group named `anyone` (`$anyone`) was read as the special `anyone` entry, granting its rights to everybody.
+As the entries of the other groups, it now applies to no user. The special `anyone` entry is unchanged.
+
+### Cassandra mailbox ACL: upgrade all nodes together
+
+Date: 20/12/2026
+
+Concerned products: Cassandra and Distributed James
+
+An update of a mailbox ACL now stores the entry it changes (`ACLPatched` event) rather than the whole ACL, and the ACL is
+snapshotted every 64 events. Nodes on the previous version can not read these events: upgrade all nodes together, and do
+not roll back once an ACL was updated.
 
 ### TLS client authentication requires a truststore
 
