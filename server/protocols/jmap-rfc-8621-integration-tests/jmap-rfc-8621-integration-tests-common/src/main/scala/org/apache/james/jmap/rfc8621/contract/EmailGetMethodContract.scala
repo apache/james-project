@@ -41,7 +41,7 @@ import org.apache.james.jmap.core.ResponseObject.SESSION_STATE
 import org.apache.james.jmap.core.UuidState.INSTANCE
 import org.apache.james.jmap.http.UserCredential
 import org.apache.james.jmap.rfc8621.contract.EmailGetMethodContract.createTestMessage
-import org.apache.james.jmap.rfc8621.contract.Fixture.{ACCEPT_RFC8621_VERSION_HEADER, ALICE, ANDRE, ANDRE_ACCOUNT_ID, ANDRE_PASSWORD, BOB, BOB_PASSWORD, DOMAIN, authScheme, baseRequestSpecBuilder}
+import org.apache.james.jmap.rfc8621.contract.Fixture.{ACCEPT_RFC8621_VERSION_HEADER, ACCOUNT_ID, ALICE, ANDRE, ANDRE_ACCOUNT_ID, ANDRE_PASSWORD, BOB, BOB_PASSWORD, DOMAIN, authScheme, baseRequestSpecBuilder}
 import org.apache.james.jmap.rfc8621.contract.probe.DelegationProbe
 import org.apache.james.mailbox.MessageManager.AppendCommand
 import org.apache.james.mailbox.model.MailboxACL.Right
@@ -2911,7 +2911,7 @@ trait EmailGetMethodContract {
          |  "methodCalls": [[
          |    "Email/get",
          |    {
-         |      "accountId": "$bobAccountId",
+         |      "accountId": "$ACCOUNT_ID",
          |      "ids": [],
          |      "$name": [$properties]
          |    },
@@ -3686,10 +3686,10 @@ trait EmailGetMethodContract {
 
   @Test
   def emptyBodyPropertiesShouldReturnEmptyAttachments(server: GuiceJamesServer): Unit = {
-    val path = MailboxPath.inbox(bobUsername)
+    val path = MailboxPath.inbox(BOB)
     server.getProbe(classOf[MailboxProbeImpl]).createMailbox(path)
     val messageId: MessageId = server.getProbe(classOf[MailboxProbeImpl])
-      .appendMessage(bobUsername.asString, path, AppendCommand.from(
+      .appendMessage(BOB.asString, path, AppendCommand.from(
         ClassLoaderUtils.getSystemResourceAsSharedStream("eml/inlined-mixed.eml")))
       .getMessageId
 
@@ -3701,7 +3701,7 @@ trait EmailGetMethodContract {
          |  "methodCalls": [[
          |    "Email/get",
          |    {
-         |      "accountId": "$bobAccountId",
+         |      "accountId": "$ACCOUNT_ID",
          |      "ids": ["${messageId.serialize}"],
          |      "properties":["attachments"],
          |      "bodyProperties":[]
@@ -3728,7 +3728,7 @@ trait EmailGetMethodContract {
          |    "methodResponses": [[
          |            "Email/get",
          |            {
-         |                "accountId": "$bobAccountId",
+         |                "accountId": "$ACCOUNT_ID",
          |                "list": [
          |                    {
          |                        "id": "${messageId.serialize}",
@@ -8686,11 +8686,11 @@ trait EmailGetMethodContract {
       .setSubject("test")
       .setBody("testmail", StandardCharsets.UTF_8)
       .build
-    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(BOB))
 
     val messageIds: String = List.range(0, 6)
       .map(_ => server.getProbe(classOf[MailboxProbeImpl])
-        .appendMessage(bobUsername.asString, MailboxPath.inbox(bobUsername), AppendCommand.from(message))
+        .appendMessage(BOB.asString, MailboxPath.inbox(BOB), AppendCommand.from(message))
         .getMessageId
         .serialize())
       .mkString("[\"", "\", \"", "\"]")
@@ -8705,7 +8705,7 @@ trait EmailGetMethodContract {
            |  "methodCalls": [[
            |    "Email/get",
            |    {
-           |      "accountId": "$bobAccountId",
+           |      "accountId": "$ACCOUNT_ID",
            |      "ids": $messageIds,
            |      "properties": ["attachments"]
            |    },
@@ -8740,11 +8740,11 @@ trait EmailGetMethodContract {
       .setSubject("test")
       .setBody("testmail", StandardCharsets.UTF_8)
       .build
-    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+    server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(BOB))
 
     val messageIds: String = List.range(0, 6)
       .map(_ => server.getProbe(classOf[MailboxProbeImpl])
-        .appendMessage(bobUsername.asString, MailboxPath.inbox(bobUsername), AppendCommand.from(message))
+        .appendMessage(BOB.asString, MailboxPath.inbox(BOB), AppendCommand.from(message))
         .getMessageId
         .serialize())
       .mkString("[\"", "\", \"", "\"]")
@@ -8759,7 +8759,7 @@ trait EmailGetMethodContract {
            |  "methodCalls": [[
            |    "Email/get",
            |    {
-           |      "accountId": "$bobAccountId",
+           |      "accountId": "$ACCOUNT_ID",
            |      "ids": $messageIds,
            |      "properties": ["attachments"],
            |      "bodyProperties": ["blobId", "size", "name", "type", "charset", "disposition", "cid"]

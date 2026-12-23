@@ -526,7 +526,7 @@ trait EmailParseMethodContract {
          |  "methodCalls": [[
          |    "Email/parse",
          |    {
-         |      "accountId": "$bobAccountId",
+         |      "accountId": "$ACCOUNT_ID",
          |      "blobIds": [],
          |      "$name": [$properties]
          |    },

@@ -141,7 +141,7 @@ trait SearchSnippetGetMethodContract {
         s"""{
            |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
            |  "methodCalls": [["SearchSnippet/get", {
-           |    "accountId": "$bobAccountId",
+           |    "accountId": "$ACCOUNT_ID",
            |    "filter": {"subject": "paradise"},
            |    "emailIds": [${(0 to 500).map(i => s""""$i"""").mkString(",")}]
            |  }, "c1"]]

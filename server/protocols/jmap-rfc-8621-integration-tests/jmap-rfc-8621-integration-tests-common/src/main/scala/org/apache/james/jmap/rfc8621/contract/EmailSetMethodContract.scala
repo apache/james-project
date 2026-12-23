@@ -6209,12 +6209,12 @@ trait EmailSetMethodContract {
 
   @Test
   def emailSetUpdateShouldApplyOtherUpdatesWhenTooManyKeywords(server: GuiceJamesServer): Unit = {
-    val bobPath = MailboxPath.inbox(bobUsername)
+    val bobPath = MailboxPath.inbox(BOB)
     server.getProbe(classOf[MailboxProbeImpl]).createMailbox(bobPath)
-    val messageId1: MessageId = server.getProbe(classOf[MailboxProbeImpl]).appendMessage(bobUsername.asString(), bobPath, AppendCommand.builder()
+    val messageId1: MessageId = server.getProbe(classOf[MailboxProbeImpl]).appendMessage(BOB.asString(), bobPath, AppendCommand.builder()
       .withFlags(new Flags("music"))
       .build(Fixture.createTestMessage)).getMessageId
-    val messageId2: MessageId = server.getProbe(classOf[MailboxProbeImpl]).appendMessage(bobUsername.asString(), bobPath, AppendCommand.builder()
+    val messageId2: MessageId = server.getProbe(classOf[MailboxProbeImpl]).appendMessage(BOB.asString(), bobPath, AppendCommand.builder()
       .withFlags(new Flags("music"))
       .build(Fixture.createTestMessage)).getMessageId
     val tooManyKeywords: String = (0 to TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE)
@@ -6228,7 +6228,7 @@ trait EmailSetMethodContract {
            |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
            |  "methodCalls": [
            |    ["Email/set", {
-           |      "accountId": "$bobAccountId",
+           |      "accountId": "$ACCOUNT_ID",
            |      "update": { "${messageId1.serialize}": {"keywords": { $tooManyKeywords }}, "${messageId2.serialize}": {"keywords/jazz": true} }
            |    }, "c1"]]
            |}""".stripMargin)
@@ -6251,9 +6251,9 @@ trait EmailSetMethodContract {
 
   @Test
   def rangeFlagsAdditionShouldRejectTooManyKeywords(server: GuiceJamesServer): Unit = {
-    val bobPath = MailboxPath.inbox(bobUsername)
+    val bobPath = MailboxPath.inbox(BOB)
     server.getProbe(classOf[MailboxProbeImpl]).createMailbox(bobPath)
-    val messageIds: Seq[MessageId] = (0 until 4).map(_ => server.getProbe(classOf[MailboxProbeImpl]).appendMessage(bobUsername.asString(), bobPath, AppendCommand.builder()
+    val messageIds: Seq[MessageId] = (0 until 4).map(_ => server.getProbe(classOf[MailboxProbeImpl]).appendMessage(BOB.asString(), bobPath, AppendCommand.builder()
       .withFlags(new Flags("music"))
       .build(Fixture.createTestMessage)).getMessageId)
     val patch: String = (0 to TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE)
@@ -6268,7 +6268,7 @@ trait EmailSetMethodContract {
            |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
            |  "methodCalls": [
            |    ["Email/set", {
-           |      "accountId": "$bobAccountId",
+           |      "accountId": "$ACCOUNT_ID",
            |      "update": { $updates }
            |    }, "c1"]]
            |}""".stripMargin)
@@ -6288,9 +6288,9 @@ trait EmailSetMethodContract {
 
   @Test
   def rangeFlagsRemovalShouldAcceptMoreKeywordsThanAMessageCanHave(server: GuiceJamesServer): Unit = {
-    val bobPath = MailboxPath.inbox(bobUsername)
+    val bobPath = MailboxPath.inbox(BOB)
     server.getProbe(classOf[MailboxProbeImpl]).createMailbox(bobPath)
-    val messageIds: Seq[MessageId] = (0 until 4).map(_ => server.getProbe(classOf[MailboxProbeImpl]).appendMessage(bobUsername.asString(), bobPath, AppendCommand.builder()
+    val messageIds: Seq[MessageId] = (0 until 4).map(_ => server.getProbe(classOf[MailboxProbeImpl]).appendMessage(BOB.asString(), bobPath, AppendCommand.builder()
       .withFlags(new Flags("music"))
       .build(Fixture.createTestMessage)).getMessageId)
     val patch: String = (0 to TooManyUserFlagsException.MAX_USER_FLAGS_PER_MESSAGE)
@@ -6306,7 +6306,7 @@ trait EmailSetMethodContract {
            |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
            |  "methodCalls": [
            |    ["Email/set", {
-           |      "accountId": "$bobAccountId",
+           |      "accountId": "$ACCOUNT_ID",
            |      "update": { $updates }
            |    }, "c1"]]
            |}""".stripMargin)
@@ -6322,7 +6322,7 @@ trait EmailSetMethodContract {
     assertThatJson(response)
       .inPath("methodResponses[0][1].updated")
       .isEqualTo(messageIds.map(id => s""""${id.serialize}": null""").mkString("{", ", ", "}"))
-    assertThat(server.getProbe(classOf[MessageIdProbe]).getMessages(messageIds.head, bobUsername).get(0).getFlags.getUserFlags)
+    assertThat(server.getProbe(classOf[MessageIdProbe]).getMessages(messageIds.head, BOB).get(0).getFlags.getUserFlags)
       .isEmpty()
   }
 

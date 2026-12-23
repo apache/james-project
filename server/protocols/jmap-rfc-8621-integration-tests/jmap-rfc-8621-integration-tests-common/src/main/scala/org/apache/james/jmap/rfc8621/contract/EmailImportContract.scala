@@ -145,12 +145,12 @@ trait EmailImportContract {
 
   @Test
   def tooManyKeywordsShouldOnlyFailTheEmailHoldingThem(server: GuiceJamesServer): Unit = {
-    val mailboxId: MailboxId = server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+    val mailboxId: MailboxId = server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(BOB))
     val blobId: String = `given`
       .basePath("")
       .body(ClassLoader.getSystemResourceAsStream("eml/alternative.eml"))
     .when
-      .post(s"/upload/$bobAccountId")
+      .post(s"/upload/$ACCOUNT_ID")
     .`then`
       .statusCode(SC_CREATED)
       .extract
@@ -163,14 +163,14 @@ trait EmailImportContract {
               |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
               |  "methodCalls": [
               |    ["Email/import", {
-              |      "accountId": "$bobAccountId",
+              |      "accountId": "$ACCOUNT_ID",
               |      "emails": {
               |        "valid": { "blobId": "$blobId", "mailboxIds": $mailboxIds },
               |        "invalid": { "blobId": "$blobId", "mailboxIds": $mailboxIds, "keywords": $keywords }
               |      }
               |    }, "c1"],
               |    ["Email/set", {
-              |      "accountId": "$bobAccountId",
+              |      "accountId": "$ACCOUNT_ID",
               |      "create": { "invalid": { "mailboxIds": $mailboxIds, "keywords": $keywords } },
               |      "update": { "#valid": { "keywords": $keywords } }
               |    }, "c2"]

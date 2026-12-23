@@ -300,7 +300,7 @@ trait WebSocketContract {
 
     HttpClient.create()
       .headers(headers => headers
-        .add("Authorization", s"Basic ${toBase64(s"${bobUsername.asString}:$BOB_PASSWORD")}")
+        .add("Authorization", s"Basic ${toBase64(s"${BOB.asString}:$BOB_PASSWORD")}")
         .add("Accept", ACCEPT_RFC8621_VERSION_HEADER))
       .websocket(WebsocketClientSpec.builder.protocols("jmap").build)
       .uri(s"ws://127.0.0.1:${server.getProbe(classOf[JmapGuiceProbe]).getJmapPort.getValue}/jmap/ws")
