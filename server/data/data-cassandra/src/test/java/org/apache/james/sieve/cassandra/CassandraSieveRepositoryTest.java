@@ -30,7 +30,9 @@ import org.apache.james.backends.cassandra.components.CassandraMutualizedQuotaDa
 import org.apache.james.backends.cassandra.components.CassandraQuotaCurrentValueDao;
 import org.apache.james.backends.cassandra.components.CassandraQuotaLimitDao;
 import org.apache.james.sieverepository.api.ScriptName;
+import org.apache.james.sieverepository.api.ScriptSummary;
 import org.apache.james.sieverepository.api.SieveRepository;
+import org.apache.james.sieverepository.api.SieveUserDeletionTaskStep;
 import org.apache.james.sieverepository.api.SieveUsernameChangeTaskStep;
 import org.apache.james.sieverepository.lib.SieveRepositoryContract;
 import org.junit.jupiter.api.BeforeEach;
@@ -102,5 +104,28 @@ class CassandraSieveRepositoryTest implements SieveRepositoryContract {
         new SieveUsernameChangeTaskStep(sieveRepository).changeUsername(USERNAME, NEW_USERNAME).block();
 
         assertThat(sieveRepository.getActive(NEW_USERNAME)).hasContent(SCRIPT_CONTENT.getValue());
+    }
+
+    @Test
+    void usernameChangeShouldMigrateScriptsWithAnEmptyName() throws Exception {
+        sieveRepository.putScript(USERNAME, SCRIPT_NAME, SCRIPT_CONTENT);
+        sieveRepository.setActive(USERNAME, SCRIPT_NAME);
+        sieveRepository.renameScript(USERNAME, SCRIPT_NAME, new ScriptName(""));
+
+        new SieveUsernameChangeTaskStep(sieveRepository).changeUsername(USERNAME, NEW_USERNAME).block();
+
+        assertThat(sieveRepository.listScripts(USERNAME)).isEmpty();
+        assertThat(sieveRepository.listScripts(NEW_USERNAME))
+            .containsExactly(new ScriptSummary(new ScriptName("unnamed"), true, SCRIPT_CONTENT.length()));
+    }
+
+    @Test
+    void userDeletionShouldRemoveTheActiveScriptEntry(CassandraCluster cassandra) throws Exception {
+        sieveRepository.putScript(USERNAME, SCRIPT_NAME, SCRIPT_CONTENT);
+        sieveRepository.setActive(USERNAME, SCRIPT_NAME);
+
+        new SieveUserDeletionTaskStep(sieveRepository).deleteUserData(USERNAME).block();
+
+        assertThat(new CassandraActiveScriptDAO(cassandra.getConf()).getActiveScriptInfo(USERNAME).blockOptional()).isEmpty();
     }
 }

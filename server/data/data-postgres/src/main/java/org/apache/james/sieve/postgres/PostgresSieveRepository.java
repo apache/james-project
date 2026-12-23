@@ -45,6 +45,8 @@ import org.apache.james.sieverepository.api.exception.QuotaExceededException;
 import org.apache.james.sieverepository.api.exception.QuotaNotFoundException;
 import org.apache.james.sieverepository.api.exception.ScriptNotFoundException;
 
+import com.google.common.base.Preconditions;
+
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -67,6 +69,7 @@ public class PostgresSieveRepository implements SieveRepository {
 
     @Override
     public void putScript(Username username, ScriptName name, ScriptContent content) throws QuotaExceededException {
+        Preconditions.checkState(!name.getValue().isBlank(), "'scriptName' is mandatory");
         long sizeDifference = spaceThatWillBeUsedByNewScript(username, name, content.length()).block();
         throwOnOverQuota(username, sizeDifference);
         postgresSieveScriptDAO.upsertScript(PostgresSieveScript.builder()

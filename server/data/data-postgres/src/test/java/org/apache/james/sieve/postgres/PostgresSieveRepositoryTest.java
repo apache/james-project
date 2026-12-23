@@ -19,14 +19,20 @@
 
 package org.apache.james.sieve.postgres;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import org.apache.james.backends.postgres.PostgresDataDefinition;
 import org.apache.james.backends.postgres.PostgresExtension;
 import org.apache.james.backends.postgres.quota.PostgresQuotaCurrentValueDAO;
 import org.apache.james.backends.postgres.quota.PostgresQuotaDataDefinition;
 import org.apache.james.backends.postgres.quota.PostgresQuotaLimitDAO;
+import org.apache.james.sieverepository.api.ScriptName;
+import org.apache.james.sieverepository.api.ScriptSummary;
 import org.apache.james.sieverepository.api.SieveRepository;
+import org.apache.james.sieverepository.api.SieveUsernameChangeTaskStep;
 import org.apache.james.sieverepository.lib.SieveRepositoryContract;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 class PostgresSieveRepositoryTest implements SieveRepositoryContract {
@@ -45,5 +51,18 @@ class PostgresSieveRepositoryTest implements SieveRepositoryContract {
     @Override
     public SieveRepository sieveRepository() {
         return sieveRepository;
+    }
+
+    @Test
+    void usernameChangeShouldMigrateScriptsWithAnEmptyName() throws Exception {
+        sieveRepository.putScript(USERNAME, SCRIPT_NAME, SCRIPT_CONTENT);
+        sieveRepository.setActive(USERNAME, SCRIPT_NAME);
+        sieveRepository.renameScript(USERNAME, SCRIPT_NAME, new ScriptName(""));
+
+        new SieveUsernameChangeTaskStep(sieveRepository).changeUsername(USERNAME, NEW_USERNAME).block();
+
+        assertThat(sieveRepository.listScripts(USERNAME)).isEmpty();
+        assertThat(sieveRepository.listScripts(NEW_USERNAME))
+            .containsExactly(new ScriptSummary(new ScriptName("unnamed"), true, SCRIPT_CONTENT.length()));
     }
 }

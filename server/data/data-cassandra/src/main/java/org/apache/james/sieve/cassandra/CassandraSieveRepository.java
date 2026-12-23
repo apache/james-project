@@ -181,11 +181,19 @@ public class CassandraSieveRepository implements SieveRepository {
             unActivateOldScript(username)
                 .then(updateScriptActivation(username, name, true))
                 .filter(FunctionalUtils.identityPredicate())
-                .flatMap(any -> cassandraActiveScriptDAO.activate(username, name).thenReturn(any));
+                .flatMap(any -> recordActiveScript(username, name).thenReturn(any));
 
         if (activateNewScript.blockOptional().isEmpty()) {
             throw new ScriptNotFoundException();
         }
+    }
+
+    private Mono<Void> recordActiveScript(Username username, ScriptName name) {
+        if (name.equals(SieveRepository.NO_SCRIPT_NAME)) {
+            // Already removed: recording an empty name would activate the script having an empty name, if any
+            return Mono.empty();
+        }
+        return cassandraActiveScriptDAO.activate(username, name);
     }
 
     /**
