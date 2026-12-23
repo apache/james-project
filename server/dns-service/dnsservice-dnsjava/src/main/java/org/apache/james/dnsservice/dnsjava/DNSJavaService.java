@@ -69,6 +69,8 @@ import com.google.common.collect.ImmutableList;
  */
 public class DNSJavaService implements DNSService, DNSServiceMBean, Configurable {
     private static final Logger LOGGER = LoggerFactory.getLogger(DNSJavaService.class);
+    // An address may have several names, each one costing a lookup
+    private static final int MAX_HOST_NAMES_TO_CONFIRM = 5;
 
     private static final int CACHE_TTL_DISABLE = -1;
 
@@ -515,8 +517,12 @@ public class DNSJavaService implements DNSService, DNSServiceMBean, Configurable
         TimeMetric timeMetric = metricFactory.timer("getConfirmedHostName");
         try {
             return Optional.ofNullable(lookupNoException(ReverseMap.fromAddress(addr).toString(), Type.PTR))
-                .map(records -> ((PTRRecord) records[0]).getTarget().toString())
-                .filter(hostName -> resolvesTo(hostName, addr));
+                .stream()
+                .flatMap(Arrays::stream)
+                .limit(MAX_HOST_NAMES_TO_CONFIRM)
+                .map(dnsRecord -> ((PTRRecord) dnsRecord).getTarget().toString())
+                .filter(hostName -> resolvesTo(hostName, addr))
+                .findFirst();
         } finally {
             timeMetric.stopAndPublish();
         }

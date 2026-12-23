@@ -41,6 +41,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.apache.james.metrics.tests.RecordingMetricFactory;
 import org.apache.james.server.core.configuration.FileConfigurationProvider;
@@ -310,6 +311,42 @@ class DNSJavaServiceTest {
             new ARecord(Name.fromString("mx.victim.tld."), DClass.IN, 300, InetAddress.getByName("198.51.100.1"))));
 
         assertThat(dnsServer.getConfirmedHostName(InetAddress.getByName("192.0.2.1"))).isEmpty();
+    }
+
+    @Test
+    void getConfirmedHostNameShouldSkipTheNamesThatDoNotResolveBackToTheAddress() throws Exception {
+        dnsServer.setCache(new Cache());
+        // The order of the records in the answer is not guaranteed: only one of the names is confirmed
+        dnsServer.setResolver(resolver(
+            ptr("192.0.2.1", "a.sender.tld."),
+            ptr("192.0.2.1", "mx.sender.tld."),
+            ptr("192.0.2.1", "z.sender.tld."),
+            new ARecord(Name.fromString("mx.sender.tld."), DClass.IN, 300, InetAddress.getByName("192.0.2.1"))));
+
+        assertThat(dnsServer.getConfirmedHostName(InetAddress.getByName("192.0.2.1"))).contains("mx.sender.tld.");
+    }
+
+    @Test
+    void getConfirmedHostNameShouldBoundTheNumberOfNamesLookedUp() throws Exception {
+        dnsServer.setCache(new Cache());
+        Record[] names = new Record[50];
+        for (int i = 0; i < names.length; i++) {
+            names[i] = ptr("192.0.2.1", "mx" + i + ".sender.tld.");
+        }
+        Resolver delegate = resolver(names);
+        AtomicInteger addressLookups = new AtomicInteger();
+        dnsServer.setResolver(new SimpleResolver() {
+            @Override
+            public CompletionStage<Message> sendAsync(Message query, Executor executor) {
+                if (query.getQuestion().getType() == Type.A) {
+                    addressLookups.incrementAndGet();
+                }
+                return delegate.sendAsync(query, executor);
+            }
+        });
+
+        assertThat(dnsServer.getConfirmedHostName(InetAddress.getByName("192.0.2.1"))).isEmpty();
+        assertThat(addressLookups).hasValue(5);
     }
 
     @Test

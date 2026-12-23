@@ -44,7 +44,8 @@ public class ClientHostNameResolver {
     private static final Logger LOGGER = LoggerFactory.getLogger(ClientHostNameResolver.class);
 
     // The name ends up in the headers of the message. At least a letter: an IP address is not a name.
-    private static final Pattern VALID_HOST_NAME = Pattern.compile("(?=.*[a-zA-Z])[a-zA-Z0-9._-]{1,255}");
+    private static final Pattern VALID_HOST_NAME = Pattern.compile("[0-9._-]*[a-zA-Z][a-zA-Z0-9._-]*");
+    private static final int MAX_HOST_NAME_LENGTH = 255;
 
     private final DNSService dns;
     private final ReverseDnsConfiguration configuration;
@@ -65,11 +66,15 @@ public class ClientHostNameResolver {
             .ifPresent(hostName -> hostName.cancel(true));
     }
 
+    private static boolean isValid(String hostName) {
+        return hostName.length() <= MAX_HOST_NAME_LENGTH && VALID_HOST_NAME.matcher(hostName).matches();
+    }
+
     private Mono<String> resolve(InetAddress address) {
         return Mono.fromCallable(() -> dns.getConfirmedHostName(address))
             .handle(publishIfPresent())
             .map(hostName -> Strings.CS.removeEnd(hostName, "."))
-            .filter(hostName -> VALID_HOST_NAME.matcher(hostName).matches())
+            .filter(ClientHostNameResolver::isValid)
             // Upon timeout, the thread doing the resolution is interrupted
             .subscribeOn(Schedulers.boundedElastic())
             .timeout(configuration.timeout(), Mono.fromRunnable(() -> LOGGER.info("Reverse DNS resolution of {} timed out", address.getHostAddress())))

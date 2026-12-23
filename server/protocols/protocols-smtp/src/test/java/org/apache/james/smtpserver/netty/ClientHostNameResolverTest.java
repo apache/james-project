@@ -103,6 +103,27 @@ class ClientHostNameResolverTest {
         assertThat(session.getRemoteHostName()).isEmpty();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"mx.sender.tld", "1-2-3-4.sender.tld", "192.0.2.a", "_mx.sender.tld"})
+    void shouldAcceptValidHostNames(String hostName) throws Exception {
+        when(dns.getConfirmedHostName(any())).thenReturn(Optional.of(hostName));
+
+        testee.resolveInBackground(session);
+        awaitResolution();
+
+        assertThat(session.getRemoteHostName()).contains(hostName);
+    }
+
+    @Test
+    void shouldIgnoreTooLongHostNames() throws Exception {
+        when(dns.getConfirmedHostName(any())).thenReturn(Optional.of("a".repeat(256)));
+
+        testee.resolveInBackground(session);
+        awaitResolution();
+
+        assertThat(session.getRemoteHostName()).isEmpty();
+    }
+
     @Test
     void shouldNeitherWaitForASlowDnsNorHoldItsThreadPastTheTimeout() throws Exception {
         CountDownLatch neverReleased = new CountDownLatch(1);
