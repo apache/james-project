@@ -29,12 +29,15 @@ import org.apache.james.backends.cassandra.components.CassandraDataDefinition;
 import org.apache.james.backends.cassandra.components.CassandraMutualizedQuotaDataDefinition;
 import org.apache.james.backends.cassandra.components.CassandraQuotaCurrentValueDao;
 import org.apache.james.backends.cassandra.components.CassandraQuotaLimitDao;
+import org.apache.james.sieverepository.api.ScriptName;
 import org.apache.james.sieverepository.api.SieveRepository;
 import org.apache.james.sieverepository.api.SieveUsernameChangeTaskStep;
 import org.apache.james.sieverepository.lib.SieveRepositoryContract;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class CassandraSieveRepositoryTest implements SieveRepositoryContract {
     @RegisterExtension
@@ -81,6 +84,20 @@ class CassandraSieveRepositoryTest implements SieveRepositoryContract {
         sieveRepository.putScript(USERNAME, SCRIPT_NAME, SCRIPT_CONTENT);
         sieveRepository.setActive(USERNAME, SCRIPT_NAME);
         new CassandraSieveDAO(cassandra.getConf()).updateScriptActivation(USERNAME, SCRIPT_NAME, false).block();
+
+        new SieveUsernameChangeTaskStep(sieveRepository).changeUsername(USERNAME, NEW_USERNAME).block();
+
+        assertThat(sieveRepository.getActive(NEW_USERNAME)).hasContent(SCRIPT_CONTENT.getValue());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a-stale", "z-stale"})
+    void usernameChangeShouldIgnoreOutdatedActiveFlags(String staleName, CassandraCluster cassandra) throws Exception {
+        ScriptName staleScript = new ScriptName(staleName);
+        sieveRepository.putScript(USERNAME, SCRIPT_NAME, SCRIPT_CONTENT);
+        sieveRepository.putScript(USERNAME, staleScript, OTHER_SCRIPT_CONTENT);
+        sieveRepository.setActive(USERNAME, SCRIPT_NAME);
+        new CassandraSieveDAO(cassandra.getConf()).updateScriptActivation(USERNAME, staleScript, true).block();
 
         new SieveUsernameChangeTaskStep(sieveRepository).changeUsername(USERNAME, NEW_USERNAME).block();
 

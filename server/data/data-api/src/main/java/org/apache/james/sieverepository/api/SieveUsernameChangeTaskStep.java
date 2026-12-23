@@ -83,7 +83,11 @@ public class SieveUsernameChangeTaskStep implements UsernameChangeTaskStep {
                     copyQuota(oldUsername, newUsername);
                     copyScripts(oldUsername, newUsername);
                 } catch (Exception e) {
-                    restoreQuota(newUsername, initialQuota);
+                    try {
+                        restoreQuota(newUsername, initialQuota);
+                    } catch (Exception restoreFailure) {
+                        e.addSuppressed(restoreFailure);
+                    }
                     throw e;
                 }
             }).sneakyThrow())
@@ -116,15 +120,19 @@ public class SieveUsernameChangeTaskStep implements UsernameChangeTaskStep {
 
     private void copyScripts(Username oldUsername, Username newUsername) throws SieveRepositoryException {
         // The active script is the one getActive returns, as it is the one being executed: the active flag of listed scripts
-        // can be outdated for Cassandra
+        // can be outdated for Cassandra, and only tells apart scripts with the same content
         Optional<ScriptContent> activeContent = findActiveScript(oldUsername);
         Optional<ScriptName> activeScript = Optional.empty();
         for (ScriptSummary script : sieveRepository.listScripts(oldUsername)) {
             ScriptContent content = readScript(sieveRepository.getScript(oldUsername, script.getName()));
             ScriptName copyName = copyScript(oldUsername, newUsername, script.getName(), content);
-            if (activeContent.isPresent() && (script.isActive() || (activeScript.isEmpty() && activeContent.get().equals(content)))) {
+            boolean hasActiveContent = activeContent.isPresent() && activeContent.get().equals(content);
+            if (hasActiveContent && (script.isActive() || activeScript.isEmpty())) {
                 activeScript = Optional.of(copyName);
             }
+        }
+        if (activeContent.isPresent() && activeScript.isEmpty()) {
+            throw new ScriptNotFoundException("Unable to find the active script of " + oldUsername.asString() + " among its scripts: it might have been modified concurrently");
         }
         if (activeScript.isPresent()) {
             sieveRepository.setActive(newUsername, activeScript.get());

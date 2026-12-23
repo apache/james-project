@@ -32,6 +32,11 @@ import com.github.fge.lambdas.Throwing;
 
 import reactor.core.publisher.Mono;
 
+/**
+ * Deletes the Sieve scripts, the active script and the Sieve quota of the user, and resets the space used by its scripts.
+ *
+ * Data already deleted is ignored: this step can be replayed upon failures.
+ */
 public class SieveUserDeletionTaskStep implements DeleteUserDataTaskStep {
     private static final long NO_SPACE_USED = 0L;
 

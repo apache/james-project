@@ -586,6 +586,21 @@ public interface SieveRepositoryContract {
     }
 
     @Test
+    default void usernameChangeShouldReportTheInitialFailureWhenRestoringTheQuotaFails() throws Exception {
+        sieveRepository().putScript(USERNAME, SCRIPT_NAME, SCRIPT_CONTENT);
+        sieveRepository().setQuota(USERNAME, QuotaSizeLimit.size(SCRIPT_CONTENT.length() - 1));
+        sieveRepository().setQuota(NEW_USERNAME, USER_QUOTA);
+
+        SieveRepository failingRepository = spy(sieveRepository());
+        doThrow(new RuntimeException("restore failure")).when(failingRepository).setQuota(NEW_USERNAME, USER_QUOTA);
+
+        assertThatThrownBy(() -> new SieveUsernameChangeTaskStep(failingRepository).changeUsername(USERNAME, NEW_USERNAME).block())
+            .cause()
+            .isInstanceOf(QuotaExceededException.class)
+            .hasSuppressedException(new RuntimeException("restore failure"));
+    }
+
+    @Test
     default void usernameChangeShouldBeResumableWhenActivationFails() throws Exception {
         sieveRepository().putScript(USERNAME, SCRIPT_NAME, SCRIPT_CONTENT);
         sieveRepository().putScript(USERNAME, OTHER_SCRIPT_NAME, OTHER_SCRIPT_CONTENT);
