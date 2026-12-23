@@ -28,7 +28,6 @@ import jakarta.mail.Flags;
 
 import org.apache.james.imap.api.display.HumanReadableText;
 import org.apache.james.imap.api.message.Capability;
-import org.apache.james.imap.api.message.IdRange;
 import org.apache.james.imap.api.message.UidRange;
 import org.apache.james.imap.api.message.response.StatusResponse.ResponseCode;
 import org.apache.james.imap.api.message.response.StatusResponseFactory;
@@ -53,7 +52,6 @@ import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.mailbox.model.UidValidity;
 import org.apache.james.metrics.api.MetricFactory;
 import org.apache.james.util.MDCBuilder;
-import org.apache.james.util.streams.Iterators;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -161,17 +159,30 @@ public class ReplaceProcessor extends AbstractMailboxProcessor<ReplaceRequest> i
 
     private Mono<Void> deleteBaseMessage(ReplaceRequest request, ImapSession session) {
         try {
-            ImmutableList<MessageUid> uids = Iterators.toStream(messageRange(session.getSelected(), new IdRange(request.getId()), request.isUseUid())
-                    .orElseThrow(() -> new MessageRangeException((request.getId() + " is an invalid range")))
-                    .iterator())
-                .collect(ImmutableList.toImmutableList());
+            MessageUid uid = baseMessageUid(request, session.getSelected());
 
             return getSelectedMailboxReactive(session)
-                .flatMap(messageManager -> messageManager.deleteReactive(uids, session.getMailboxSession()))
-                .then(Mono.fromRunnable(() -> uids.forEach(session.getSelected()::removeRecent)));
+                .flatMap(messageManager -> messageManager.deleteReactive(ImmutableList.of(uid), session.getMailboxSession()))
+                .then(Mono.fromRunnable(() -> session.getSelected().removeRecent(uid)));
         } catch (MessageRangeException e) {
             return Mono.error(e);
         }
+    }
+
+    // Not resolved as a range: REPLACE targets a single message, for which Long.MAX_VALUE does not stand for '*'
+    private MessageUid baseMessageUid(ReplaceRequest request, SelectedMailbox selected) throws MessageRangeException {
+        long id = request.getId();
+        if (selected.existsCount() <= 0) {
+            throw new MessageRangeException("Mailbox is empty");
+        }
+        if (request.isUseUid()) {
+            return MessageUid.of(id);
+        }
+        if (id > selected.existsCount()) {
+            throw new MessageRangeException("No message found with msn " + id);
+        }
+        return selected.uid((int) id)
+            .orElseThrow(() -> new MessageRangeException("No message found with msn " + id));
     }
 
     private Mono<Void> appendToMailbox(Content message, Date datetime, Flags flagsToBeSet, ImapSession session, MessageManager mailbox, Responder responder) {
