@@ -244,6 +244,15 @@ class StoreRightManagerTest {
     }
 
     @Test
+    void filteredForSessionShouldBeEmptyWhenTheUserHasNoEntry() throws UnsupportedRightException {
+        MailboxACL acl = new MailboxACL()
+            .apply(MailboxACL.command().rights(Right.Read, Right.Write, Right.Administer).forUser(CEDRIC).asAddition());
+        MailboxACL actual = storeRightManager.filteredForSession(
+            new Mailbox(INBOX_ALICE, UID_VALIDITY, MAILBOX_ID), acl, MailboxSessionUtil.create(BOB));
+        assertThat(actual).isEqualTo(MailboxACL.EMPTY);
+    }
+
+    @Test
     void filteredForSessionShouldBeIdentityWhenAProviderGrantsAdminister() throws UnsupportedRightException {
         StoreRightManager testee = new StoreRightManager(mock(MailboxSessionMapperFactory.class), mailboxAclResolver, eventBus,
             ImplicitRightsProviderAggregate.withDefaults(mailboxAclResolver,

@@ -201,6 +201,17 @@ class ImplicitRightsProviderTest {
             assertThat(listedPaths(cedricSession)).doesNotContain(TEMPLATES, TEMPLATES_SALES, OWNER_INBOX);
         }
 
+        // JMAP refuses an ACL entry without rights
+        @Test
+        void searchShouldExposeNoAclEntryToReaders() {
+            assertThat(mailboxManager.search(MailboxQuery.builder().matchesAllMailboxNames().build(), MailboxManager.MailboxSearchFetchType.Minimal, bobSession)
+                    .filter(metaData -> metaData.getPath().equals(TEMPLATES))
+                    .map(MailboxMetaData::getResolvedAcls)
+                    .collectList()
+                    .block())
+                .containsExactly(MailboxACL.EMPTY);
+        }
+
         @Test
         void searchShouldListAMailboxAlsoSharedExplicitlyOnce() throws Exception {
             mailboxManager.applyRightsCommand(TEMPLATES, MailboxACL.command().forUser(ALICE).rights(Right.Lookup, Right.Read, Right.Insert).asAddition(), ownerSession);
