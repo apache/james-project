@@ -51,7 +51,7 @@
             <plainAuthEnabled>true</plainAuthEnabled>
         </auth>
         <authorizedAddresses>127.0.0.0/8</authorizedAddresses>
-        <verifyIdentity>false</verifyIdentity>
+        <verifyIdentity>true</verifyIdentity>
         <maxmessagesize>50M</maxmessagesize>
         <addressBracketsEnforcement>true</addressBracketsEnforcement>
         <smtpGreeting>Apache JAMES awesome SMTP Server</smtpGreeting>
@@ -99,8 +99,7 @@
             -->
         </auth>
         <authorizedAddresses>127.0.0.0/8</authorizedAddresses>
-        <!-- Trust authenticated users -->
-        <verifyIdentity>false</verifyIdentity>
+        <verifyIdentity>true</verifyIdentity>
         <maxmessagesize>50M</maxmessagesize>
         <addressBracketsEnforcement>true</addressBracketsEnforcement>
         <smtpGreeting>Apache JAMES awesome SMTP Server</smtpGreeting>
@@ -148,8 +147,7 @@
             -->
         </auth>
         <authorizedAddresses>127.0.0.0/8</authorizedAddresses>
-        <!-- Trust authenticated users -->
-        <verifyIdentity>false</verifyIdentity>
+        <verifyIdentity>true</verifyIdentity>
         <maxmessagesize>50M</maxmessagesize>
         <addressBracketsEnforcement>true</addressBracketsEnforcement>
         <smtpGreeting>Apache JAMES awesome SMTP Server</smtpGreeting>
