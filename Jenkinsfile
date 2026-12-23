@@ -22,6 +22,17 @@
 def AGENT_LABEL = env.AGENT_LABEL ?: 'ubuntu && !ephemeral'
 def JDK_NAME = env.JDK_NAME ?: 'jdk_21_latest'
 
+// use james specific develocity key for branch builds
+def runMaven(String arguments) {
+    if (env.CHANGE_ID) {
+        sh 'mvn ' + arguments
+    } else {
+        withCredentials([string(credentialsId: 'JAMES_DEVELOCITY_ACCESS_KEY', variable: 'DEVELOCITY_ACCESS_KEY')]) {
+            sh 'mvn ' + arguments
+        }
+    }
+}
+
 pipeline {
 
     agent {
@@ -38,8 +49,6 @@ pipeline {
         MVN_SHOW_TIMESTAMPS="-Dorg.slf4j.simpleLogger.showDateTime=true -Dorg.slf4j.simpleLogger.dateTimeFormat=HH:mm:ss,SSS"
         CI = true
         LC_CTYPE = 'en_US.UTF-8'
-        // use james specific develocity key
-        DEVELOCITY_ACCESS_KEY = credentials('JAMES_DEVELOCITY_ACCESS_KEY')
     }
 
     tools {
@@ -89,14 +98,14 @@ pipeline {
         stage('Build') {
             steps {
                 echo 'Building'
-                sh 'mvn -U -B -e clean install -DskipTests -Djib.skip -T1C ${MVN_SHOW_TIMESTAMPS} ${MVN_LOCAL_REPO_OPT}'
+                runMaven '-U -B -e clean install -DskipTests -Djib.skip -T1C ${MVN_SHOW_TIMESTAMPS} ${MVN_LOCAL_REPO_OPT}'
             }
         }
 
         stage('Stable Tests') {
             steps {
                 echo 'Running tests'
-                sh 'mvn -B -e -fae clean test ${MVN_SHOW_TIMESTAMPS} -P ci-test ${MVN_LOCAL_REPO_OPT} -Dassembly.skipAssembly=true -Dapi.version=1.44 jacoco:report-aggregate@jacoco-report'
+                runMaven '-B -e -fae clean test ${MVN_SHOW_TIMESTAMPS} -P ci-test ${MVN_LOCAL_REPO_OPT} -Dassembly.skipAssembly=true -Dapi.version=1.44 jacoco:report-aggregate@jacoco-report'
             }
             post {
                 always {
@@ -117,7 +126,7 @@ pipeline {
             steps {
                 echo 'Running unstable tests'
                 catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
-                    sh 'mvn -B -e -fae clean test -Punstable-tests ${MVN_SHOW_TIMESTAMPS} -P ci-test ${MVN_LOCAL_REPO_OPT} -Dassembly.skipAssembly=true -Dapi.version=1.44'
+                    runMaven '-B -e -fae clean test -Punstable-tests ${MVN_SHOW_TIMESTAMPS} -P ci-test ${MVN_LOCAL_REPO_OPT} -Dassembly.skipAssembly=true -Dapi.version=1.44'
                 }
             }
             post {
@@ -136,7 +145,7 @@ pipeline {
             when { branch 'master' }
             steps {
                 echo 'Deploying'
-                sh 'mvn -B -e deploy -Pdeploy -DskipTests -T1C ${MVN_LOCAL_REPO_OPT}'
+                runMaven '-B -e deploy -Pdeploy -DskipTests -T1C ${MVN_LOCAL_REPO_OPT}'
             }
         }
    }
