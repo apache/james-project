@@ -366,8 +366,13 @@ public class StoreMailboxManager implements MailboxManager {
 
     private Mono<Void> createSubscriptionIfNeeded(MailboxPath mailboxPath, CreateOption createOption, MailboxSession session) {
         if (createOption.equals(CreateOption.CREATE_SUBSCRIPTION)) {
-            return mailboxSessionMapperFactory.getSubscriptionMapper(session)
-                .saveReactive(new Subscription(session.getUser(), mailboxPath.asEscapedString()));
+            SubscriptionMapper subscriptionMapper = mailboxSessionMapperFactory.getSubscriptionMapper(session);
+            Subscription subscription = new Subscription(session.getUser(), mailboxPath.asEscapedString());
+            // A stored subscription would hide a mailbox the user is subscribed to by default
+            if (storeRightManager.isSubscribedByDefault(mailboxPath, session)) {
+                return subscriptionMapper.deleteReactive(subscription);
+            }
+            return subscriptionMapper.saveReactive(subscription);
         }
         return Mono.empty();
     }
