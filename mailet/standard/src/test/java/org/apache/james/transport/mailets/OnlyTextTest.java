@@ -20,6 +20,7 @@
 package org.apache.james.transport.mailets;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.io.IOException;
@@ -32,8 +33,10 @@ import jakarta.mail.internet.MimeBodyPart;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.internet.MimeMultipart;
 
+import org.apache.james.util.MimeMessageUtil;
 import org.apache.mailet.Mail;
 import org.apache.mailet.Mailet;
+import org.apache.mailet.MailetException;
 import org.apache.mailet.base.test.FakeMail;
 import org.apache.mailet.base.test.FakeMailetConfig;
 import org.junit.jupiter.api.Test;
@@ -223,5 +226,45 @@ class OnlyTextTest {
         String html = opening + " ".repeat(100_000) + "x" + "<".repeat(100_000);
 
         assertTimeoutPreemptively(Duration.ofSeconds(5), () -> mailet.html2Text(html));
+    }
+
+    private static String nestedMessage(int depth) {
+        StringBuilder message = new StringBuilder("Subject: deep\r\nMIME-Version: 1.0\r\n");
+        for (int i = 0; i < depth; i++) {
+            message.append("Content-Type: multipart/mixed; boundary=b").append(i)
+                .append("\r\n\r\n--b").append(i).append("\r\n");
+        }
+        message.append("Content-Type: text/plain\r\n\r\nhello\r\n");
+        for (int i = depth - 1; i >= 0; i--) {
+            message.append("--b").append(i).append("--\r\n");
+        }
+        return message.toString();
+    }
+
+    @Test
+    void serviceShouldFailWhenMultipartsAreDeeplyNested() throws Exception {
+        OnlyText mailet = new OnlyText();
+        mailet.init(FakeMailetConfig.builder()
+            .mailetName("Test")
+            .build());
+        String message = nestedMessage(10_000);
+        Mail mail = FakeMail.from(MimeMessageUtil.mimeMessageFromString(message));
+
+        assertTimeoutPreemptively(Duration.ofSeconds(10),
+            () -> assertThatThrownBy(() -> mailet.service(mail)).isInstanceOf(MailetException.class));
+        assertThat(MimeMessageUtil.asString(mail.getMessage())).isEqualTo(message);
+    }
+
+    @Test
+    void serviceShouldKeepTheTextOfReasonablyNestedMultiparts() throws Exception {
+        OnlyText mailet = new OnlyText();
+        mailet.init(FakeMailetConfig.builder()
+            .mailetName("Test")
+            .build());
+        Mail mail = FakeMail.from(MimeMessageUtil.mimeMessageFromString(nestedMessage(32)));
+
+        mailet.service(mail);
+
+        assertThat(mail.getMessage().getContent()).isEqualTo("hello");
     }
 }

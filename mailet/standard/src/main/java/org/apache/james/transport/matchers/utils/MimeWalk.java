@@ -47,6 +47,7 @@ public class MimeWalk {
 
     public static final boolean DESCEND_INTO_ATTACHED_MESSAGES = true;
     private static final int MAX_ATTACHED_MESSAGE_DEPTH = 10;
+    private static final int MAX_MULTIPART_DEPTH = 32;
 
     @FunctionalInterface
     public interface PartMatch {
@@ -153,10 +154,10 @@ public class MimeWalk {
      * @param part
      */
     protected boolean matchFound(Part part) throws Exception {
-        return matchFound(part, 0);
+        return matchFound(part, 0, 0);
     }
 
-    private boolean matchFound(Part part, int attachedMessageDepth) throws Exception {
+    private boolean matchFound(Part part, int attachedMessageDepth, int multipartDepth) throws Exception {
 
         /*
          * if there is an attachment and no inline text,
@@ -169,12 +170,17 @@ public class MimeWalk {
 
         Exception anException = null;
 
+        if (multipartDepth > MAX_MULTIPART_DEPTH && part.isMimeType("multipart/*")) {
+            // Same as a malformed part: the other parts are checked, then the match fails if none of them matches
+            throw new MessagingException("Multiparts nested deeper than " + MAX_MULTIPART_DEPTH + " levels");
+        }
+
         // Decided on the type: decoding the content of a leaf fails eg for an unknown charset, which must not hide it
         if (part.isMimeType("multipart/*") && part.getContent() instanceof Multipart multipart) {
             for (int i = 0; i < multipart.getCount(); i++) {
                 try {
                     Part bodyPart = multipart.getBodyPart(i);
-                    if (matchFound(bodyPart, attachedMessageDepth)) {
+                    if (matchFound(bodyPart, attachedMessageDepth, multipartDepth + 1)) {
                         return true; // matching file found
                     }
                 } catch (MessagingException e) {
@@ -187,7 +193,7 @@ public class MimeWalk {
             }
             if (descendIntoAttachedMessages && part.isMimeType("message/rfc822")
                 && attachedMessageDepth < MAX_ATTACHED_MESSAGE_DEPTH
-                && attachedMessageMatches(part, attachedMessageDepth)) {
+                && attachedMessageMatches(part, attachedMessageDepth, multipartDepth)) {
                 return true;
             }
         }
@@ -200,7 +206,7 @@ public class MimeWalk {
         return false;
     }
 
-    private boolean attachedMessageMatches(Part part, int attachedMessageDepth) throws Exception {
+    private boolean attachedMessageMatches(Part part, int attachedMessageDepth, int multipartDepth) throws Exception {
         Object content;
         try {
             content = part.getContent();
@@ -209,6 +215,6 @@ public class MimeWalk {
             LOGGER.info("Could not read an attached message", e);
             return false;
         }
-        return content instanceof MimeMessage attachedMessage && matchFound(attachedMessage, attachedMessageDepth + 1);
+        return content instanceof MimeMessage attachedMessage && matchFound(attachedMessage, attachedMessageDepth + 1, multipartDepth);
     }
 }

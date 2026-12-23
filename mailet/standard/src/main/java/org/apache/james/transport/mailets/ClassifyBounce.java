@@ -46,6 +46,7 @@ import org.apache.mailet.base.GenericMailet;
  */
 @Experimental
 public class ClassifyBounce extends GenericMailet {
+    private static final int MAX_MIME_DEPTH = 32;
 
     /**
      * The name of the header to be added.
@@ -89,7 +90,7 @@ public class ClassifyBounce extends GenericMailet {
         public Classifier(Message message) throws MessagingException {
             subject = message.getSubject();
             try {
-                text = getRawText(message.getContent());
+                text = getRawText(message.getContent(), 0);
             } catch (IOException e) {
                 throw (new MessagingException("Unable to extract message body.",  e));
             }
@@ -152,14 +153,18 @@ public class ClassifyBounce extends GenericMailet {
             return messageNature;
         }
 
-        private String getRawText(Object o) throws MessagingException, IOException {
+        private String getRawText(Object o, int depth) throws MessagingException, IOException {
 
             String s = null;
 
             if (o instanceof Multipart) {
+                if (depth > MAX_MIME_DEPTH) {
+                    // Attached messages are only looked for within multiparts: this bounds them too
+                    throw new MessagingException("Multiparts nested deeper than " + MAX_MIME_DEPTH + " levels");
+                }
                 Multipart multi = (Multipart) o;
                 for (int i = 0; i < multi.getCount(); i++) {
-                    s = getRawText(multi.getBodyPart(i));
+                    s = getRawText(multi.getBodyPart(i), depth + 1);
                     if (s != null) {
                         if (s.length() > 0) {
                             break;
@@ -172,7 +177,7 @@ public class ClassifyBounce extends GenericMailet {
                 String abstractType = aTypeTokenizer.nextToken();
                 if (abstractType.compareToIgnoreCase("MESSAGE") == 0) {
                     Message inlineMessage = (Message) aBodyContent.getContent();
-                    s = getRawText(inlineMessage.getContent());
+                    s = getRawText(inlineMessage.getContent(), depth);
                 }
                 if (abstractType.compareToIgnoreCase("APPLICATION") == 0) {
                     s = "Attached File: " + aBodyContent.getFileName();
@@ -190,7 +195,7 @@ public class ClassifyBounce extends GenericMailet {
                     }
                 }
                 if (abstractType.compareToIgnoreCase("MULTIPART") == 0) {
-                    s = getRawText(aBodyContent.getContent());
+                    s = getRawText(aBodyContent.getContent(), depth);
                 }
             }
 
