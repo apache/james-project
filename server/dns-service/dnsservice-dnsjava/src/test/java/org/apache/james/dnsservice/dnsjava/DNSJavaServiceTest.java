@@ -28,15 +28,18 @@ import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.URL;
 import java.net.UnknownHostException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 
 import org.apache.james.metrics.tests.RecordingMetricFactory;
@@ -46,6 +49,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.xbill.DNS.AAAARecord;
+import org.xbill.DNS.ARecord;
 import org.xbill.DNS.Cache;
 import org.xbill.DNS.DClass;
 import org.xbill.DNS.DNSSEC;
@@ -53,9 +58,12 @@ import org.xbill.DNS.Flags;
 import org.xbill.DNS.Lookup;
 import org.xbill.DNS.Message;
 import org.xbill.DNS.Name;
+import org.xbill.DNS.PTRRecord;
 import org.xbill.DNS.RRSIGRecord;
+import org.xbill.DNS.Rcode;
 import org.xbill.DNS.Record;
 import org.xbill.DNS.Resolver;
+import org.xbill.DNS.ReverseMap;
 import org.xbill.DNS.Section;
 import org.xbill.DNS.SimpleResolver;
 import org.xbill.DNS.Type;
@@ -272,6 +280,88 @@ class DNSJavaServiceTest {
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> dnsServer.findMXRecords("dnstest.com."))
                 .isInstanceOf(org.apache.james.dnsservice.api.TemporaryResolutionException.class);
+    }
+
+    @Test
+    void getConfirmedHostNameShouldReturnTheNameResolvingBackToTheAddress() throws Exception {
+        dnsServer.setCache(new Cache());
+        dnsServer.setResolver(resolver(
+            ptr("192.0.2.1", "mx.sender.tld."),
+            new ARecord(Name.fromString("mx.sender.tld."), DClass.IN, 300, InetAddress.getByName("192.0.2.1"))));
+
+        assertThat(dnsServer.getConfirmedHostName(InetAddress.getByName("192.0.2.1"))).contains("mx.sender.tld.");
+    }
+
+    @Test
+    void getConfirmedHostNameShouldSupportIPv6() throws Exception {
+        dnsServer.setCache(new Cache());
+        dnsServer.setResolver(resolver(
+            ptr("2001:db8::1", "mx.sender.tld."),
+            new AAAARecord(Name.fromString("mx.sender.tld."), DClass.IN, 300, InetAddress.getByName("2001:db8::1"))));
+
+        assertThat(dnsServer.getConfirmedHostName(InetAddress.getByName("2001:db8::1"))).contains("mx.sender.tld.");
+    }
+
+    @Test
+    void getConfirmedHostNameShouldBeEmptyWhenTheNameBelongsToAnotherAddress() throws Exception {
+        dnsServer.setCache(new Cache());
+        dnsServer.setResolver(resolver(
+            ptr("192.0.2.1", "mx.victim.tld."),
+            new ARecord(Name.fromString("mx.victim.tld."), DClass.IN, 300, InetAddress.getByName("198.51.100.1"))));
+
+        assertThat(dnsServer.getConfirmedHostName(InetAddress.getByName("192.0.2.1"))).isEmpty();
+    }
+
+    @Test
+    void getConfirmedHostNameShouldBeEmptyWhenNxDomain() throws Exception {
+        dnsServer.setCache(new Cache());
+        dnsServer.setResolver(resolver());
+
+        assertThat(dnsServer.getConfirmedHostName(InetAddress.getByName("192.0.2.1"))).isEmpty();
+    }
+
+    @Test
+    void getConfirmedHostNameShouldStopWaitingForTheDnsWhenInterrupted() throws Exception {
+        dnsServer.setCache(new Cache());
+        CountDownLatch querySent = new CountDownLatch(1);
+        dnsServer.setResolver(new SimpleResolver() {
+            @Override
+            public CompletionStage<Message> sendAsync(Message query, Executor executor) {
+                querySent.countDown();
+                return new CompletableFuture<>();
+            }
+        });
+        InetAddress address = InetAddress.getByName("192.0.2.1");
+        Thread thread = Thread.ofPlatform().start(() -> dnsServer.getConfirmedHostName(address));
+        querySent.await();
+
+        thread.interrupt();
+
+        // Well before the 10 seconds timeout of the resolver
+        assertThat(thread.join(Duration.ofSeconds(5))).isTrue();
+    }
+
+    private static Record ptr(String ip, String hostName) throws Exception {
+        return new PTRRecord(ReverseMap.fromAddress(InetAddress.getByName(ip)), DClass.IN, 300, Name.fromString(hostName));
+    }
+
+    private static Resolver resolver(Record... zone) throws UnknownHostException {
+        return new SimpleResolver() {
+            @Override
+            public CompletionStage<Message> sendAsync(Message query, Executor executor) {
+                Record question = query.getQuestion();
+                Message response = new Message(query.getHeader().getID());
+                response.getHeader().setFlag(Flags.QR);
+                response.addRecord(question, Section.QUESTION);
+                Arrays.stream(zone)
+                    .filter(dnsRecord -> dnsRecord.getName().equals(question.getName()) && dnsRecord.getType() == question.getType())
+                    .forEach(dnsRecord -> response.addRecord(dnsRecord, Section.ANSWER));
+                if (response.getSection(Section.ANSWER).isEmpty()) {
+                    response.getHeader().setRcode(Rcode.NXDOMAIN);
+                }
+                return CompletableFuture.completedFuture(response);
+            }
+        };
     }
 
     private static Record signatureOnly(Name owner, int coveredType) {

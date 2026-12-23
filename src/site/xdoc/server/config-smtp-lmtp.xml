@@ -204,6 +204,11 @@
       <dt><strong>handler.smtpGreeting</strong></dt>
       <dd>This sets the SMTPGreeting which will be used when connect to the smtpserver 
           If none is specified a default is generated</dd>
+      <dt><strong>handler.reverseDns.enabled</strong></dt>
+      <dd>Whether to resolve, in the background, the host name of the clients (default value: true).
+          If false, or if the client has no name, the Received header holds "unknown".</dd>
+      <dt><strong>handler.reverseDns.timeout</strong></dt>
+      <dd>Time after which the resolution of the host name of a client is given up (default value: 2s)</dd>
       <dt><strong>handler.handlerchain</strong></dt>
       <dd>The configuration handler chain</dd>
       <dt><strong>bossWorkerCount</strong></dt>

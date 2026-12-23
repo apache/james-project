@@ -25,6 +25,7 @@ import jakarta.inject.Inject;
 
 import org.apache.commons.configuration2.HierarchicalConfiguration;
 import org.apache.commons.configuration2.tree.ImmutableNode;
+import org.apache.james.dnsservice.api.DNSService;
 import org.apache.james.filesystem.api.FileSystem;
 import org.apache.james.metrics.api.MetricFactory;
 import org.apache.james.protocols.lib.handler.ProtocolHandlerLoader;
@@ -34,13 +35,15 @@ import org.apache.james.protocols.netty.Encryption;
 
 public class LMTPServerFactory extends AbstractServerFactory {
 
+    private final DNSService dns;
     private final ProtocolHandlerLoader loader;
     private final FileSystem fileSystem;
     protected final LMTPMetricsImpl lmtpMetrics;
     private Encryption.Factory encryptionFactory;
 
     @Inject
-    public LMTPServerFactory(ProtocolHandlerLoader loader, FileSystem fileSystem, MetricFactory metricFactory) {
+    public LMTPServerFactory(DNSService dns, ProtocolHandlerLoader loader, FileSystem fileSystem, MetricFactory metricFactory) {
+        this.dns = dns;
         this.loader = loader;
         this.fileSystem = fileSystem;
         this.lmtpMetrics = new LMTPMetricsImpl(metricFactory);
@@ -52,7 +55,7 @@ public class LMTPServerFactory extends AbstractServerFactory {
     }
 
     protected LMTPServer createServer() {
-       return new LMTPServer(lmtpMetrics);
+       return new LMTPServer(lmtpMetrics, dns);
     }
     
     @Override

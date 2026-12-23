@@ -20,7 +20,9 @@
 package org.apache.james.protocols.smtp;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 import org.apache.james.core.MailAddress;
 import org.apache.james.core.MaybeSender;
@@ -57,6 +59,24 @@ public interface SMTPSession extends ProtocolSession {
      */
     default boolean allowUseOtherIdentity() {
         return getAttachment(ALLOW_USE_OTHER_IDENTITY, State.Connection).orElse(false);
+    }
+
+    /** Host name of the client, being resolved in the background by the server. Completed with null if there is none. */
+    @SuppressWarnings("unchecked")
+    AttachmentKey<CompletableFuture<String>> REMOTE_HOST_NAME = AttachmentKey.of("REMOTE_HOST_NAME", (Class<CompletableFuture<String>>) (Object) CompletableFuture.class);
+
+    /**
+     * Host name of the client, as resolved in the background since the connection.
+     *
+     * This never resolves nor waits, contrary to <code>getRemoteAddress().getHostName()</code>, which must not be
+     * called on the executor of the session.
+     *
+     * @return the host name of the client, empty if it has none or if it is not resolved yet
+     */
+    default Optional<String> getRemoteHostName() {
+        return getAttachment(REMOTE_HOST_NAME, State.Connection)
+            .filter(hostName -> hostName.isDone() && !hostName.isCompletedExceptionally())
+            .map(hostName -> hostName.getNow(null));
     }
 
     /** Set per-transaction when the client asserted the RFC 6531 SMTPUTF8 parameter on MAIL FROM. */
