@@ -427,8 +427,10 @@ public class StoreRightManager implements RightManager {
         if (effectiveRights.contains(MailboxACL.Right.Administer)) {
             return acl;
         }
-        Rfc4314Rights ownRights = acl.getEntries().getOrDefault(userAsKey, new Rfc4314Rights());
-        return new MailboxACL(ImmutableMap.of(userAsKey, ownRights));
+        // A user reading the mailbox without an entry of their own (eg through an ImplicitRightsProvider) sees no entry
+        return Optional.ofNullable(acl.getEntries().get(userAsKey))
+            .map(ownRights -> new MailboxACL(ImmutableMap.of(userAsKey, ownRights)))
+            .orElse(MailboxACL.EMPTY);
     }
 
     /** Sets an ACL for a mailbox *WITHOUT* checking if the user of current session is allowed to do so.
