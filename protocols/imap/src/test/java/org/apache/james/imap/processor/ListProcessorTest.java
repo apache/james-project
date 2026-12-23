@@ -40,9 +40,11 @@ import org.apache.james.imap.message.request.ListRequest;
 import org.apache.james.imap.message.request.ListRequest.ListReturnOption;
 import org.apache.james.imap.message.request.ListRequest.ListSelectOption;
 import org.apache.james.imap.message.response.ListResponse;
+import org.apache.james.imap.message.response.MyRightsResponse;
 import org.apache.james.imap.message.response.UnpooledStatusResponseFactory;
 import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.SubscriptionManager;
+import org.apache.james.mailbox.inmemory.DomainSharedMailboxesFixture;
 import org.apache.james.mailbox.inmemory.InMemoryMailboxManager;
 import org.apache.james.mailbox.inmemory.manager.InMemoryIntegrationResources;
 import org.apache.james.mailbox.model.MailboxPath;
@@ -126,6 +128,29 @@ class ListProcessorTest {
         assertThat(responses.get(0).getChildInfos()).containsExactly(ListResponse.ChildInfo.SUBSCRIBED);
     }
 
+    @Test
+    void listReturnMyRightsShouldReturnTheRightsOnAMailboxSharedWithoutAclEntry() throws Exception {
+        InMemoryMailboxManager sharingMailboxManager = DomainSharedMailboxesFixture.resources().getMailboxManager();
+        sharingMailboxManager.createMailbox(DomainSharedMailboxesFixture.TEMPLATES,
+            sharingMailboxManager.createSystemSession(DomainSharedMailboxesFixture.SHARED_OWNER));
+        ListProcessor<ListRequest> sharingTestee = new ListProcessor<>(sharingMailboxManager, new UnpooledStatusResponseFactory(), new RecordingMetricFactory(),
+            subscriptionManager, null, new DefaultMailboxTyper(), PathConverter.Factory.DEFAULT);
+        FakeImapSession readerSession = new FakeImapSession();
+        readerSession.authenticated();
+        readerSession.setMailboxSession(sharingMailboxManager.createSystemSession(
+            Username.fromLocalPartWithDomain("reader", DomainSharedMailboxesFixture.DOMAIN)));
+
+        ListRequest request = new ListRequest(ImapConstants.LIST_COMMAND, "", ImmutableList.of("*"), new Tag("A1"),
+            EnumSet.noneOf(ListSelectOption.class), EnumSet.of(ListReturnOption.MYRIGHTS), Optional.empty());
+
+        assertThat(responses(sharingTestee, readerSession, request).stream()
+                .filter(MyRightsResponse.class::isInstance)
+                .map(MyRightsResponse.class::cast)
+                .map(MyRightsResponse::getMyRights)
+                .toList())
+            .containsExactly(DomainSharedMailboxesFixture.READ_ONLY);
+    }
+
     private ListRequest request(List<String> patterns, EnumSet<ListSelectOption> selectOptions) {
         return new ListRequest(ImapConstants.LIST_COMMAND, "", patterns, new Tag("A1"),
             selectOptions, EnumSet.noneOf(ListReturnOption.class), Optional.empty());
@@ -138,8 +163,15 @@ class ListProcessorTest {
     }
 
     private List<ListResponse> listResponses(ListRequest request) {
+        return responses(testee, session, request).stream()
+            .filter(ListResponse.class::isInstance)
+            .map(ListResponse.class::cast)
+            .toList();
+    }
+
+    private List<ImapResponseMessage> responses(ListProcessor<ListRequest> processor, FakeImapSession imapSession, ListRequest request) {
         List<ImapResponseMessage> responses = new ArrayList<>();
-        testee.processRequestReactive(request, session, new ImapProcessor.Responder() {
+        processor.processRequestReactive(request, imapSession, new ImapProcessor.Responder() {
             @Override
             public void respond(ImapResponseMessage message) {
                 responses.add(message);
@@ -149,9 +181,6 @@ class ListProcessorTest {
             public void flush() {
             }
         }).block();
-        return responses.stream()
-            .filter(ListResponse.class::isInstance)
-            .map(ListResponse.class::cast)
-            .toList();
+        return responses;
     }
 }
