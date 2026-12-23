@@ -18,6 +18,7 @@
  ****************************************************************/
 package org.apache.james.dnsservice.dnsjava;
 
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
@@ -27,6 +28,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 
 import jakarta.annotation.PostConstruct;
 import jakarta.inject.Inject;
@@ -42,6 +44,7 @@ import org.apache.james.metrics.api.MetricFactory;
 import org.apache.james.metrics.api.TimeMetric;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.xbill.DNS.AAAARecord;
 import org.xbill.DNS.ARecord;
 import org.xbill.DNS.Cache;
 import org.xbill.DNS.Credibility;
@@ -505,6 +508,35 @@ public class DNSJavaService implements DNSService, DNSServiceMBean, Configurable
         } finally {
             timeMetric.stopAndPublish();
         }
+    }
+
+    @Override
+    public Optional<String> getConfirmedHostName(InetAddress addr) {
+        TimeMetric timeMetric = metricFactory.timer("getConfirmedHostName");
+        try {
+            return Optional.ofNullable(lookupNoException(ReverseMap.fromAddress(addr).toString(), Type.PTR))
+                .map(records -> ((PTRRecord) records[0]).getTarget().toString())
+                .filter(hostName -> resolvesTo(hostName, addr));
+        } finally {
+            timeMetric.stopAndPublish();
+        }
+    }
+
+    // getAllByName only looks A records up, which never confirms the name of an IPv6 address
+    private boolean resolvesTo(String hostName, InetAddress addr) {
+        int type = addr instanceof Inet4Address ? Type.A : Type.AAAA;
+        return Optional.ofNullable(lookupNoException(hostName, type))
+            .stream()
+            .flatMap(Arrays::stream)
+            .map(DNSJavaService::address)
+            .anyMatch(addr::equals);
+    }
+
+    private static InetAddress address(Record dnsRecord) {
+        if (dnsRecord instanceof AAAARecord aaaaRecord) {
+            return aaaaRecord.getAddress();
+        }
+        return ((ARecord) dnsRecord).getAddress();
     }
 
     @Override

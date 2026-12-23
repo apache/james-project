@@ -111,6 +111,9 @@ public class BasicChannelInboundHandler extends ChannelInboundHandlerAdapter imp
             ctx.channel().attr(SESSION_ATTRIBUTE_KEY).set(session);
 
             LOGGER.info("Connection established from {}", session.getRemoteAddress().getAddress().getHostAddress());
+            if (!proxyRequired) {
+                onClientAddressKnown(session);
+            }
             // Behind the PROXY protocol, the handlers needing the client address run once the PROXY header is read.
             // This handler runs on its own executor: the PROXY handler, on the IO thread, may already have decoded
             // the header and left the pipeline, hence the configuration, and not the pipeline, decides.
@@ -118,6 +121,16 @@ public class BasicChannelInboundHandler extends ChannelInboundHandlerAdapter imp
 
             super.channelActive(ctx);
         }
+    }
+
+    /**
+     * Called once per connection, before the connect handlers, as soon as {@link ProtocolSession#getRemoteAddress()}
+     * is the address of the client: upon connection, or once the PROXY header is read behind the PROXY protocol.
+     *
+     * Runs on the executor of the session: it must not block.
+     */
+    protected void onClientAddressKnown(ProtocolSession session) {
+
     }
 
     @SuppressWarnings({ "rawtypes", "unchecked" })
@@ -250,6 +263,7 @@ public class BasicChannelInboundHandler extends ChannelInboundHandlerAdapter imp
                     pSession.setAttachment(MDC_ATTRIBUTE_KEY, boundMDC, Connection);
 
                     try (Closeable closeable = mdc(ctx).build()) {
+                        onClientAddressKnown(pSession);
                         runConnectHandlers(pSession, ClientAddressConnectHandler.class::isInstance);
                     }
                 }

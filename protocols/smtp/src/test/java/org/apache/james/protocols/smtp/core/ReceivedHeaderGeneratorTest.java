@@ -21,11 +21,19 @@ package org.apache.james.protocols.smtp.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.UnknownHostException;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+
+import javax.net.ssl.SSLSession;
 
 import org.apache.james.core.Username;
 import org.apache.james.protocols.api.ProtocolSession.AttachmentKey;
 import org.apache.james.protocols.api.ProtocolSession.State;
+import org.apache.james.protocols.smtp.SMTPConfiguration;
+import org.apache.james.protocols.smtp.SMTPConfigurationImpl;
 import org.apache.james.protocols.smtp.SMTPSession;
 import org.apache.james.protocols.smtp.utils.BaseFakeSMTPSession;
 import org.junit.jupiter.api.Test;
@@ -106,6 +114,90 @@ class ReceivedHeaderGeneratorTest {
     @Test
     void ehloOverTlsAuthenticatedWithSmtpUtf8ShouldYieldUtf8Smtpsa() {
         assertThat(serviceTypeFor("EHLO", true, true, true)).isEqualTo("UTF8SMTPSA");
+    }
+
+    // --- host name of the client ---
+
+    @Test
+    void receivedShouldHoldTheResolvedHostName() {
+        assertThat(fromClause(Optional.of(CompletableFuture.completedFuture("mx.sender.tld"))))
+            .isEqualTo("from mx.sender.tld (EHLO helo.sender.tld) ([192.0.2.1])");
+    }
+
+    @Test
+    void receivedShouldHoldUnknownWhenNoHostName() {
+        assertThat(fromClause(Optional.of(CompletableFuture.completedFuture(null))))
+            .isEqualTo("from unknown (EHLO helo.sender.tld) ([192.0.2.1])");
+    }
+
+    @Test
+    void receivedShouldHoldUnknownWithoutWaitingWhenHostNameIsNotResolvedYet() {
+        assertThat(fromClause(Optional.of(new CompletableFuture<>())))
+            .isEqualTo("from unknown (EHLO helo.sender.tld) ([192.0.2.1])");
+    }
+
+    @Test
+    void receivedShouldHoldUnknownWhenResolutionFailed() {
+        assertThat(fromClause(Optional.of(CompletableFuture.failedFuture(new RuntimeException("DNS failure")))))
+            .isEqualTo("from unknown (EHLO helo.sender.tld) ([192.0.2.1])");
+    }
+
+    @Test
+    void receivedShouldHoldUnknownWhenResolutionIsDisabled() {
+        assertThat(fromClause(Optional.empty()))
+            .isEqualTo("from unknown (EHLO helo.sender.tld) ([192.0.2.1])");
+    }
+
+    private static String fromClause(Optional<CompletableFuture<String>> hostName) {
+        return generator.generateReceivedHeader(new ConnectedSession(hostName)).values.getFirst();
+    }
+
+    private static class ConnectedSession extends FakeSession {
+        private final Optional<CompletableFuture<String>> hostName;
+
+        ConnectedSession(Optional<CompletableFuture<String>> hostName) {
+            super(false, false, false);
+            this.hostName = hostName;
+        }
+
+        @Override
+        public InetSocketAddress getRemoteAddress() {
+            try {
+                return new InetSocketAddress(InetAddress.getByAddress(new byte[] {(byte) 192, 0, 2, 1}), 4242);
+            } catch (UnknownHostException e) {
+                throw new RuntimeException(e);
+            }
+        }
+
+        @Override
+        public Optional<SSLSession> getSSLSession() {
+            return Optional.empty();
+        }
+
+        @Override
+        public SMTPConfiguration getConfiguration() {
+            return new SMTPConfigurationImpl();
+        }
+
+        @Override
+        public String getSessionID() {
+            return "id";
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public <T> Optional<T> getAttachment(AttachmentKey<T> key, State state) {
+            if (key == SMTPSession.REMOTE_HOST_NAME) {
+                return (Optional<T>) hostName;
+            }
+            if (key == SMTPSession.CURRENT_HELO_MODE) {
+                return (Optional<T>) Optional.of("EHLO");
+            }
+            if (key == SMTPSession.CURRENT_HELO_NAME) {
+                return (Optional<T>) Optional.of("helo.sender.tld");
+            }
+            return super.getAttachment(key, state);
+        }
     }
 
     private static class FakeSession extends BaseFakeSMTPSession {

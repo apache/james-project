@@ -21,6 +21,7 @@ package org.apache.james.dnsservice.api;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.Collection;
+import java.util.Optional;
 
 /**
  * Provides abstraction for DNS resolutions. The interface is Mail specific. It
@@ -93,5 +94,25 @@ public interface DNSService {
      * @return The resolved hostname String or null if not resolved
      */
     String getHostName(InetAddress addr);
+
+    /**
+     * Resolve the given InetAddress to a host name, and check that this host name resolves back to the address.
+     *
+     * Whoever controls the reverse zone of an address can have it point to any name: only a confirmed name can be
+     * trusted.
+     *
+     * @return The confirmed host name, empty if there is none
+     */
+    default Optional<String> getConfirmedHostName(InetAddress addr) {
+        return Optional.ofNullable(getHostName(addr))
+            .filter(hostName -> !hostName.equals(addr.getHostAddress()))
+            .filter(hostName -> {
+                try {
+                    return getAllByName(hostName).contains(addr);
+                } catch (UnknownHostException e) {
+                    return false;
+                }
+            });
+    }
 
 }

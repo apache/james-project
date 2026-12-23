@@ -32,6 +32,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.SocketChannel;
@@ -40,6 +41,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import jakarta.mail.MessagingException;
 
 import org.apache.commons.io.IOUtils;
 import org.apache.james.UserEntityValidator;
@@ -82,6 +86,7 @@ import org.apache.james.user.api.UsersRepository;
 import org.apache.james.user.memory.MemoryUsersRepository;
 import org.apache.mailet.DsnParameters;
 import org.apache.mailet.Mail;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -98,10 +103,13 @@ import reactor.core.publisher.Mono;
 class LmtpServerTest {
     static class RecordingMailProcessor implements MailProcessor {
         private final ArrayList<Mail> mails = new ArrayList<>();
+        // The content of the mails is disposed once processed
+        private final List<String> receivedHeaders = new CopyOnWriteArrayList<>();
 
         @Override
-        public void service(Mail mail) {
+        public void service(Mail mail) throws MessagingException {
             mails.add(mail);
+            receivedHeaders.add(mail.getMessage().getHeader("Received")[0]);
         }
 
         public List<Mail> getMails() {
@@ -171,7 +179,7 @@ class LmtpServerTest {
     }
 
     private LMTPServerFactory createLMTPServer(MockProtocolHandlerLoader loader, String configuration) throws Exception {
-        LMTPServerFactory lmtpServerFactory = new LMTPServerFactory(loader, fileSystem, new RecordingMetricFactory());
+        LMTPServerFactory lmtpServerFactory = new LMTPServerFactory(dnsService, loader, fileSystem, new RecordingMetricFactory());
         lmtpServerFactory.setEncryptionFactory(new LegacyJavaEncryptionFactory(fileSystem));
         lmtpServerFactory.configure(ConfigLoader.getConfig(ClassLoader.getSystemResourceAsStream(configuration)));
         lmtpServerFactory.init();
@@ -213,6 +221,22 @@ class LmtpServerTest {
             readBytes(server);
 
             assertThat(recordingMailProcessor.getMails()).hasSize(1);
+        }
+
+        @Test
+        void receivedHeaderShouldHoldTheHostNameOfTheClient() throws Exception {
+            // Only the name of the client is to resolve to its address
+            dnsService.dropRecord("127.0.0.1");
+            dnsService.dropRecord("localhost");
+            dnsService.dropRecord("examplebis.local");
+            dnsService.registerRecord("client.sender.tld", InetAddress.getByName("127.0.0.1"), "client.sender.tld");
+
+            // The resolution is asynchronous: nothing guarantees that it is over by the time of the first message
+            Awaitility.await().untilAsserted(() -> {
+                sendWithARepeatedRecipient();
+                assertThat(recordingMailProcessor.receivedHeaders.getLast())
+                    .startsWith("from client.sender.tld (");
+            });
         }
 
         @Test

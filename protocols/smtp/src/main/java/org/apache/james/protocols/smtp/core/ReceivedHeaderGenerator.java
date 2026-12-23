@@ -34,6 +34,7 @@ import com.google.common.collect.ImmutableList;
 public class ReceivedHeaderGenerator {
     private static final DateTimeFormatter DATEFORMAT = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy HH:mm:ss Z (zzz)", Locale.US);
 
+    private static final String UNKNOWN_HOST = "unknown";
     private static final String EHLO = "EHLO";
     private static final String SMTP = "SMTP";
     private static final String ESMTPA = "ESMTPA";
@@ -89,7 +90,7 @@ public class ReceivedHeaderGenerator {
         Optional<String> heloName = session.getAttachment(SMTPSession.CURRENT_HELO_NAME, ProtocolSession.State.Connection);
 
         // Put our Received header first
-        headerLineBuffer.append("from ").append(session.getRemoteAddress().getHostName());
+        headerLineBuffer.append("from ").append(session.getRemoteHostName().orElse(UNKNOWN_HOST));
 
         if (heloName.isPresent() && heloMode.isPresent()) {
             headerLineBuffer.append(" (").append(heloMode.get()).append(" ").append(heloName.get()).append(")");

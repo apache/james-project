@@ -80,6 +80,21 @@ It is an optional boolean that defaults to `true`.
 It is an optional string.
 If not configured, a greeting is constructed from the server `helloName`.
 
+| `reverseDns.enabled`
+| Whether to resolve the host name of the clients (reverse DNS).
+It is an optional boolean that defaults to `true`.
+
+The name is resolved in the background upon connection, using the DNS servers of `dnsservice.xml`, and is only retained if it resolves back to the IP address of the client.
+It is written in the `Received` header, where antispam software such as SpamAssassin reads it, and is the remote host of the mail in the mailet container.
+
+The `Received` header holds `unknown`, and the remote host is the IP address, when the client has no such name, when the name is not known by the time the message is received, or when this is set to `false`.
+Note that antispam software commonly penalizes `unknown` clients.
+
+| `reverseDns.timeout`
+| Time after which the resolution of the host name of a client is given up.
+It is an optional duration that defaults to `2s`. If no unit is given, the value is in seconds.
+It has no effect on other DNS resolutions, such as the MX lookups of the remote delivery.
+
 | `addressBracketsEnforcement`
 | Enforces that addresses in the MAIL and RCPT commands are enclosed in `<` and `>` as required by RFC 5321.
 It is an optional boolean which defaults to `true`.
@@ -296,6 +311,9 @@ If no unit is given, the value is interpreted as kibibytes.
 | Sets the greeting which the server sends when a client connects.
 It is an optional string.
 If not configured, a greeting is constructed from the server `helloName`.
+
+| `reverseDns.enabled`, `reverseDns.timeout`
+| Configures the resolution of the host name of the clients, see the same entries of `smtpserver`, documented above.
 
 | `handlerchain`
 a| Configures the behavior of the server using handlers.

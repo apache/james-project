@@ -193,6 +193,8 @@ public class SMTPServer extends AbstractProtocolAsyncServer implements SMTPServe
 
     private DNSService dns;
     private String authorizedAddresses;
+    private ReverseDnsConfiguration reverseDnsConfiguration = ReverseDnsConfiguration.DEFAULT;
+    private ClientHostNameResolver clientHostNameResolver;
 
     public SMTPServer(SmtpMetrics smtpMetrics) {
         this.smtpMetrics = smtpMetrics;
@@ -215,6 +217,7 @@ public class SMTPServer extends AbstractProtocolAsyncServer implements SMTPServe
     @Override
     protected void preInit() throws Exception {
         super.preInit();
+        clientHostNameResolver = new ClientHostNameResolver(dns, reverseDnsConfiguration);
         saslAuthenticator.ifPresent(authenticator -> getProtocolHandlerChain()
             .getHandlers(AuthCmdHandler.class)
             .forEach(handler -> handler.configureSaslMechanisms(saslMechanisms, authenticator)));
@@ -262,6 +265,8 @@ public class SMTPServer extends AbstractProtocolAsyncServer implements SMTPServe
             }
 
             heloEhloEnforcement = configuration.getBoolean("heloEhloEnforcement", true);
+
+            reverseDnsConfiguration = ReverseDnsConfiguration.parse(configuration);
 
             // get the smtpGreeting
             smtpGreeting = configuration.getString("smtpGreeting", null);
@@ -406,7 +411,7 @@ public class SMTPServer extends AbstractProtocolAsyncServer implements SMTPServe
 
     @Override
     protected ChannelInboundHandlerAdapter createCoreHandler() {
-        return new SMTPChannelInboundHandler(transport, getEncryption(), proxyRequired, smtpMetrics, smtpChannelGroup);
+        return new SMTPChannelInboundHandler(transport, getEncryption(), proxyRequired, smtpMetrics, smtpChannelGroup, clientHostNameResolver);
     }
 
     @Override

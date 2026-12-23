@@ -41,8 +41,9 @@ public class AddDefaultAttributesMessageHook implements JamesMessageHook {
         if (mail instanceof MailImpl) {
 
             final MailImpl mailImpl = (MailImpl) mail;
-            mailImpl.setRemoteHost(session.getRemoteAddress().getHostName());
-            mailImpl.setRemoteAddr(session.getRemoteAddress().getAddress().getHostAddress());
+            String remoteAddress = session.getRemoteAddress().getAddress().getHostAddress();
+            mailImpl.setRemoteHost(session.getRemoteHostName().orElse(remoteAddress));
+            mailImpl.setRemoteAddr(remoteAddress);
 
             mail.setAttribute(new Attribute(Mail.SMTP_SESSION_ID, AttributeValue.of(session.getSessionID())));
 
