@@ -212,12 +212,12 @@
   
   <section name="Apache jDKIM">
   
-    <p>Apache James jDKIM 0.6 is the latest jDKIM stable version.</p>
+    <p>Apache James jDKIM 0.6.1 is the latest jDKIM stable version.</p>
 
     <p>Sources:
-      <a href="https://www.apache.org/dyn/closer.lua/james/jdkim/0.6/apache-jdkim-project-0.6-source-release.zip">(Zip)</a>
-      [<a href="https://downloads.apache.org/james/jdkim/0.6/apache-jdkim-project-0.6-source-release.zip.sha512">SHA-512</a>]
-      [<a href="https://downloads.apache.org/james/jdkim/0.6/apache-jdkim-project-0.6-source-release.zip.asc">PGP</a>]
+      <a href="https://www.apache.org/dyn/closer.lua/james/jdkim/0.6.1/apache-jdkim-project-0.6.1-source-release.zip">(Zip)</a>
+      [<a href="https://downloads.apache.org/james/jdkim/0.6.1/apache-jdkim-project-0.6.1-source-release.zip.sha512">SHA-512</a>]
+      [<a href="https://downloads.apache.org/james/jdkim/0.6.1/apache-jdkim-project-0.6.1-source-release.zip.asc">PGP</a>]
     </p>
 
     <p>You can directly use it with maven:</p>
@@ -227,15 +227,15 @@
   &lt;dependency&gt;
     &lt;groupId&gt;org.apache.james.jdkim&lt;/groupId&gt;
     &lt;artifactId&gt;apache-jdkim-library&lt;/artifactId&gt;
-    &lt;version&gt;0.6&lt;/version&gt;
+    &lt;version&gt;0.6.1&lt;/version&gt;
   &lt;/dependency&gt;
       </code>
     </pre>
 
     <p>Direct download link:
-      <a href="https://www.apache.org/dyn/closer.lua/james/jdkim/0.6/apache-jdkim-0.6-bin.zip">(Zip)</a>
-      [<a href="https://downloads.apache.org/james/jdkim/0.6/apache-jdkim-0.6-bin.zip.sha512">SHA-512</a>]
-      [<a href="https://downloads.apache.org/james/jdkim/0.6/apache-jdkim-0.6-bin.zip.asc">PGP</a>]
+      <a href="https://www.apache.org/dyn/closer.lua/james/jdkim/0.6.1/apache-jdkim-0.6.1-bin.zip">(Zip)</a>
+      [<a href="https://downloads.apache.org/james/jdkim/0.6.1/apache-jdkim-0.6.1-bin.zip.sha512">SHA-512</a>]
+      [<a href="https://downloads.apache.org/james/jdkim/0.6.1/apache-jdkim-0.6.1-bin.zip.asc">PGP</a>]
     </p>
   
   </section>
