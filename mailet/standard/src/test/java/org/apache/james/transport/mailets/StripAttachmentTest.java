@@ -592,6 +592,77 @@ class StripAttachmentTest {
             .hasValueSatisfying(map -> assertThat(map).containsOnlyKeys("invite.ics", "invite-1.ics"));
     }
 
+    private static String nestedMessage(int depth) {
+        StringBuilder message = new StringBuilder("Subject: deep\r\nMIME-Version: 1.0\r\n");
+        for (int i = 0; i < depth; i++) {
+            message.append("Content-Type: multipart/mixed; boundary=b").append(i)
+                .append("\r\n\r\n--b").append(i).append("\r\n");
+        }
+        message.append("Content-Type: text/plain\r\nContent-Disposition: attachment; filename=\"deep.txt\"\r\n\r\nhello\r\n");
+        for (int i = depth - 1; i >= 0; i--) {
+            message.append("--b").append(i).append("--\r\n");
+        }
+        return message.toString();
+    }
+
+    @Test
+    void serviceShouldFailWhenRemovalIsConfiguredAndMultipartsAreDeeplyNested() throws Exception {
+        Mailet mailet = new StripAttachment();
+        mailet.init(FakeMailetConfig.builder()
+            .mailetName("Test")
+            .setProperty("remove", "matched")
+            .setProperty("pattern", ".*")
+            .build());
+        String message = nestedMessage(10_000);
+        Mail mail = FakeMail.from(MimeMessageUtil.mimeMessageFromString(message));
+
+        assertTimeoutPreemptively(Duration.ofSeconds(10),
+            () -> assertThatThrownBy(() -> mailet.service(mail)).isInstanceOf(MailetException.class));
+        assertThat(MimeMessageUtil.asString(mail.getMessage())).isEqualTo(message);
+    }
+
+    @Test
+    void serviceShouldStillCollectOtherPartsWhenNoRemovalIsConfiguredAndMultipartsAreDeeplyNested() throws Exception {
+        Mailet mailet = new StripAttachment();
+        mailet.init(FakeMailetConfig.builder()
+            .mailetName("Test")
+            .setProperty("remove", "no")
+            .setProperty("pattern", ".*")
+            .setProperty("attribute", "my.attribute")
+            .build());
+        String deepMessage = nestedMessage(10_000);
+        String message = "Content-Type: multipart/mixed; boundary=top\r\n\r\n" +
+            "--top\r\n" +
+            deepMessage.substring(deepMessage.indexOf("Content-Type")) +
+            "--top\r\n" +
+            "Content-Type: text/plain\r\n" +
+            "Content-Disposition: attachment; filename=\"sibling.txt\"\r\n\r\n" +
+            "hello\r\n" +
+            "--top--\r\n";
+        Mail mail = FakeMail.from(MimeMessageUtil.mimeMessageFromString(message));
+
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> mailet.service(mail));
+
+        assertThat(AttributeUtils.getValueAndCastFromMail(mail, AttributeName.of("my.attribute"), MAP_STRING_BYTES_CLASS))
+            .hasValueSatisfying(map -> assertThat(map).containsOnlyKeys("sibling.txt"));
+        assertThat(MimeMessageUtil.asString(mail.getMessage())).isEqualTo(message);
+    }
+
+    @Test
+    void serviceShouldStillRemoveAttachmentsOfReasonablyNestedMultiparts() throws Exception {
+        Mailet mailet = new StripAttachment();
+        mailet.init(FakeMailetConfig.builder()
+            .mailetName("Test")
+            .setProperty("remove", "matched")
+            .setProperty("pattern", ".*")
+            .build());
+        Mail mail = FakeMail.from(MimeMessageUtil.mimeMessageFromString(nestedMessage(32)));
+
+        mailet.service(mail);
+
+        assertThat(MimeMessageUtil.asString(mail.getMessage())).doesNotContain("deep.txt");
+    }
+
     @Test
     void serviceShouldStoreManyPartsWithTheSameNameInLinearTime() throws Exception {
         StripAttachment mailet = new StripAttachment();

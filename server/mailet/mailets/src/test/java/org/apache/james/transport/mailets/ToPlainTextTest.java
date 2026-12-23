@@ -21,9 +21,13 @@ package org.apache.james.transport.mailets;
 
 
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+
+import java.time.Duration;
 
 import org.apache.commons.io.IOUtils;
 import org.apache.james.core.builder.MimeMessageBuilder;
+import org.apache.james.util.MimeMessageUtil;
 import org.apache.mailet.base.test.FakeMail;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.TextNode;
@@ -131,5 +135,39 @@ class ToPlainTextTest {
         assertThat(IOUtils.toString(mail.getMessage().getInputStream())).contains("text/plain");
         assertThat(IOUtils.toString(mail.getMessage().getInputStream())).contains("Nothing relevant");
         assertThat(IOUtils.toString(mail.getMessage().getInputStream())).doesNotContain("<p>Nothing relevant</p>");
+    }
+
+    private static String nestedMessage(int depth) {
+        StringBuilder message = new StringBuilder("Subject: deep\r\nMIME-Version: 1.0\r\n");
+        for (int i = 0; i < depth; i++) {
+            message.append("Content-Type: multipart/mixed; boundary=b").append(i)
+                .append("\r\n\r\n--b").append(i).append("\r\n");
+        }
+        message.append("Content-Type: text/html\r\n\r\n<p>Nothing relevant</p>\r\n");
+        for (int i = depth - 1; i >= 0; i--) {
+            message.append("--b").append(i).append("--\r\n");
+        }
+        return message.toString();
+    }
+
+    @Test
+    void shouldNotAlterMailsWithDeeplyNestedMultiparts() throws Exception {
+        String message = nestedMessage(10_000);
+        FakeMail mail = FakeMail.from(MimeMessageUtil.mimeMessageFromString(message));
+
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> toPlainText.service(mail));
+
+        assertThat(MimeMessageUtil.asString(mail.getMessage())).isEqualTo(message);
+    }
+
+    @Test
+    void shouldAlterMailsWithReasonablyNestedMultiparts() throws Exception {
+        FakeMail mail = FakeMail.from(MimeMessageUtil.mimeMessageFromString(nestedMessage(32)));
+
+        toPlainText.service(mail);
+
+        assertThat(MimeMessageUtil.asString(mail.getMessage()))
+            .contains("Nothing relevant")
+            .doesNotContain("<p>Nothing relevant</p>");
     }
 }
