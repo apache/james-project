@@ -1021,7 +1021,7 @@ public class StoreMailboxManager implements MailboxManager {
 
     @Override
     public Flux<MailboxMetaData> search(MailboxQuery expression, MailboxSearchFetchType fetchType, MailboxSession session) {
-        Mono<List<Mailbox>> mailboxesMono = searchMailboxes(expression, session, Right.Lookup).collectList();
+        Mono<List<Mailbox>> mailboxesMono = storeRightManager.findMailboxes(expression, Right.Lookup, session).collectList();
 
         return mailboxesMono
             .publishOn(Schedulers.parallel())
@@ -1075,30 +1075,12 @@ public class StoreMailboxManager implements MailboxManager {
             .switchIfEmpty(Mono.just(MailboxCounters.empty(mailbox.getMailboxId())));
     }
 
-    private Flux<Mailbox> searchMailboxes(MailboxQuery mailboxQuery, MailboxSession session, Right right) {
-        MailboxMapper mailboxMapper = mailboxSessionMapperFactory.getMailboxMapper(session);
-        Flux<Mailbox> baseMailboxes = getBaseMailboxes(mailboxMapper, mailboxQuery, session);
-        Flux<Mailbox> delegatedMailboxes = getDelegatedMailboxes(mailboxMapper, mailboxQuery, right, session)
-            .filter(Throwing.predicate(mailbox -> storeRightManager.hasRight(mailbox, right, session)))
-            .filter(mailbox -> !mailbox.getUser().equals(session.getUser()));
-        return Flux.concat(baseMailboxes, delegatedMailboxes);
-    }
-
-    private Flux<Mailbox> getBaseMailboxes(MailboxMapper mailboxMapper,MailboxQuery mailboxQuery, MailboxSession session) {
-        if (mailboxQuery.isPrivateMailboxes(session)
-          || mailboxQuery.getNamespace().isEmpty() && mailboxQuery.getUser().isEmpty()) {
-            return mailboxMapper.findMailboxWithPathLike(toSingleUserQuery(mailboxQuery, session));
-        } else {
-            return Flux.empty();
-        }
-    }
-
     private Flux<MailboxId> accessibleMailboxIds(MultimailboxesSearchQuery.Namespace namespace, Right right, MailboxSession session) {
-        MailboxMapper mailboxMapper = mailboxSessionMapperFactory.getMailboxMapper(session);
-        Flux<MailboxId> baseMailboxes = mailboxMapper
-            .userMailboxes(session.getUser());
-        Flux<MailboxId> delegatedMailboxes = getDelegatedMailboxes(mailboxMapper, namespace, right, session);
-        return Flux.concat(baseMailboxes, delegatedMailboxes);
+        MailboxQuery.Builder queryBuilder = namespace.accessDelegatedMailboxes() ? MailboxQuery.builder() : MailboxQuery.privateMailboxesBuilder(session);
+        MailboxQuery query = queryBuilder.matchesAllMailboxNames().build();
+        return storeRightManager.findMailboxes(query, right, session)
+            .filter(query::matches)
+            .map(Mailbox::getMailboxId);
     }
 
     static MailboxQuery.UserBound toSingleUserQuery(MailboxQuery mailboxQuery, MailboxSession mailboxSession) {
@@ -1109,25 +1091,6 @@ public class StoreMailboxManager implements MailboxManager {
                 .includeChildren())
             .build()
             .asUserBound();
-    }
-
-    private Flux<Mailbox> getDelegatedMailboxes(MailboxMapper mailboxMapper, MailboxQuery mailboxQuery,
-                                                Right right, MailboxSession session) {
-        if (mailboxQuery.isPrivateMailboxes(session)) {
-            return Flux.empty();
-        }
-        return mailboxMapper.findNonPersonalMailboxes(session.getUser(), right);
-    }
-
-    private Flux<MailboxId> getDelegatedMailboxes(MailboxMapper mailboxMapper, MultimailboxesSearchQuery.Namespace namespace,
-                                                Right right, MailboxSession session) {
-        if (!namespace.accessDelegatedMailboxes()) {
-            return Flux.empty();
-        }
-        return mailboxMapper.findNonPersonalMailboxes(session.getUser(), right)
-            .filter(Throwing.predicate(mailbox -> storeRightManager.hasRight(mailbox, right, session)))
-            .filter(mailbox -> !mailbox.getUser().equals(session.getUser()))
-            .map(Mailbox::getMailboxId);
     }
 
     private MailboxMetaData toMailboxMetadata(MailboxSession session, Map<MailboxPath, Boolean> parentMap, Mailbox mailbox, MailboxCounters counters) throws UnsupportedRightException {
