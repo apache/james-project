@@ -106,7 +106,9 @@ public class ReplaceProcessor extends AbstractMailboxProcessor<ReplaceRequest> i
         return assertCanRemoveMessagesInSelectedMailbox(session)
             .then(Mono.fromCallable(() -> baseMessageUid(request, session.getSelected())))
             .flatMap(baseMessageUid -> append(session, responder, messageIn, datetime, flags, mailboxPath, mailboxManager)
-                .then(deleteBaseMessage(baseMessageUid, session)))
+                // An unknown UID may be the one assigned to the replacement, which must be kept
+                .filter(replacement -> !isInSelectedMailbox(replacement, baseMessageUid, session))
+                .flatMap(replacement -> deleteBaseMessage(baseMessageUid, session)))
             .then(Mono.defer(() -> unsolicitedResponses(session, responder, request.isUseUid())))
             .then(Mono.fromRunnable(() -> okComplete(request, responder))).then()
             .doOnEach(logOnError(MailboxNotFoundException.class, e -> LOGGER.debug("Append failed for mailbox {}", mailboxPath, e)))
@@ -141,7 +143,7 @@ public class ReplaceProcessor extends AbstractMailboxProcessor<ReplaceRequest> i
             });
     }
 
-    private Mono<Void> append(ImapSession session, Responder responder, Content messageIn, Date datetime, Flags flags, MailboxPath mailboxPath, MailboxManager mailboxManager) {
+    private Mono<ComposedMessageId> append(ImapSession session, Responder responder, Content messageIn, Date datetime, Flags flags, MailboxPath mailboxPath, MailboxManager mailboxManager) {
         return Mono.from(mailboxManager.getMailboxReactive(mailboxPath, session.getMailboxSession()))
             .flatMap(mailbox -> appendToMailbox(messageIn, datetime, flags, session, mailbox, responder));
     }
@@ -156,6 +158,11 @@ public class ReplaceProcessor extends AbstractMailboxProcessor<ReplaceRequest> i
                 .contains(MailboxACL.Right.DeleteMessages, MailboxACL.Right.PerformExpunge)).sneakyThrow())
             .switchIfEmpty(Mono.error(() -> new InsufficientRightsException("Replacing a message requires 't' and 'e' rights on the selected mailbox")))
             .then();
+    }
+
+    private boolean isInSelectedMailbox(ComposedMessageId message, MessageUid uid, ImapSession session) {
+        return message.getUid().equals(uid)
+            && message.getMailboxId().equals(session.getSelected().getMailboxId());
     }
 
     private Mono<Void> deleteBaseMessage(MessageUid uid, ImapSession session) {
@@ -179,7 +186,7 @@ public class ReplaceProcessor extends AbstractMailboxProcessor<ReplaceRequest> i
             .orElseThrow(() -> new MessageRangeException("No message found with msn " + id));
     }
 
-    private Mono<Void> appendToMailbox(Content message, Date datetime, Flags flagsToBeSet, ImapSession session, MessageManager mailbox, Responder responder) {
+    private Mono<ComposedMessageId> appendToMailbox(Content message, Date datetime, Flags flagsToBeSet, ImapSession session, MessageManager mailbox, Responder responder) {
         MailboxSession mailboxSession = session.getMailboxSession();
         SelectedMailbox selectedMailbox = session.getSelected();
         boolean isSelectedMailbox = selectedMailbox.getMailboxId().equals(mailbox.getId());
@@ -204,9 +211,8 @@ public class ReplaceProcessor extends AbstractMailboxProcessor<ReplaceRequest> i
                 ResponseCode responseCode = ResponseCode.appendUid(uidValidity, new UidRange[]{new UidRange(messageId.getUid())});
                 responder.respond(getStatusResponseFactory()
                     .untaggedOk(HumanReadableText.REPLACE_READY, responseCode));
-                return null;
-            }))
-            .then();
+                return messageId;
+            }));
     }
 
     @Override
