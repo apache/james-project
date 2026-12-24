@@ -49,6 +49,7 @@ public class OnlyText extends GenericMailet {
     private static final Logger LOGGER = LoggerFactory.getLogger(OnlyText.class);
 
     private static final String PARAMETER_NAME_NOTEXT_PROCESSOR = "NoTextProcessor";
+    private static final int MAX_MIME_DEPTH = 32;
 
     private String optionsNotextProcessor = null;
     private final HashMap<String, String> charMap = new HashMap<>();
@@ -64,7 +65,11 @@ public class OnlyText extends GenericMailet {
         initEntityTable();
     }
 
-    private int[] process(Mail mail, Multipart mp, int found, int htmlPart, int stringPart) throws MessagingException, IOException {
+    private int[] process(Mail mail, Multipart mp, int found, int htmlPart, int stringPart, int depth) throws MessagingException, IOException {
+        if (depth > MAX_MIME_DEPTH) {
+            // Checked before parsing the content: each level parses the remaining subtree
+            throw new MessagingException("Multiparts nested deeper than " + MAX_MIME_DEPTH + " levels");
+        }
         for (int i = 0; found < 0 && i < mp.getCount(); i++) {
             Object content = null;
             try {
@@ -81,7 +86,7 @@ public class OnlyText extends GenericMailet {
                 } else if (stringPart == -1 && content instanceof String) {
                     stringPart = i;
                 } else if (content instanceof Multipart) {
-                    int[] res = process(mail, (Multipart) content, found, htmlPart, stringPart);
+                    int[] res = process(mail, (Multipart) content, found, htmlPart, stringPart, depth + 1);
                     found = res[0];
                     htmlPart = res[1];
                     stringPart = res[2];
@@ -103,7 +108,7 @@ public class OnlyText extends GenericMailet {
                 int found = -1;
                 int htmlPart = -1;
                 int stringPart = -1;
-                int[] res = process(mail, (Multipart) content, found, htmlPart, stringPart);
+                int[] res = process(mail, (Multipart) content, found, htmlPart, stringPart, 0);
                 found = res[0];
                 htmlPart = res[1];
                 stringPart = res[2];

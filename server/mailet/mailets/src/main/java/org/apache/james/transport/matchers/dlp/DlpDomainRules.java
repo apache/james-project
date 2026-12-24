@@ -24,6 +24,7 @@ import static org.apache.james.javax.AddressHelper.asStringStream;
 import java.io.IOException;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -71,6 +72,7 @@ public class DlpDomainRules {
         interface MatcherFunction extends ThrowingPredicate<Mail> { }
 
         private static class ContentMatcher implements Rule.MatcherFunction {
+            private static final int MAX_MIME_DEPTH = 32;
 
             private final Pattern pattern;
 
@@ -80,9 +82,15 @@ public class DlpDomainRules {
 
             @Override
             public boolean doTest(Mail mail) throws MessagingException, IOException {
-                return Stream
-                    .concat(getMessageSubjects(mail), getMessageBodies(mail.getMessage()))
+                AtomicBoolean tooDeeplyNested = new AtomicBoolean(false);
+                boolean matches = Stream
+                    .concat(getMessageSubjects(mail), getMessageBodies(mail.getMessage(), tooDeeplyNested))
                     .anyMatch(pattern.asPredicate());
+                if (!matches && tooDeeplyNested.get()) {
+                    // Same as a malformed part: a content that is not analysed must not be reported as not matching
+                    throw new MessagingException("Multiparts or attached messages nested deeper than " + MAX_MIME_DEPTH + " levels");
+                }
+                return matches;
             }
 
             private Stream<String> getMessageSubjects(Mail mail) throws MessagingException {
@@ -96,20 +104,27 @@ public class DlpDomainRules {
                 return Stream.of();
             }
 
-            private Stream<String> getMessageBodies(Message message) throws MessagingException, IOException {
+            private Stream<String> getMessageBodies(Message message, AtomicBoolean tooDeeplyNested) throws MessagingException, IOException {
                 if (message != null) {
-                    return getMessageBodiesFromContent(message.getContent());
+                    return getMessageBodiesFromContent(message.getContent(), 0, 0, tooDeeplyNested);
                 }
                 return Stream.of();
             }
 
-            private Stream<String> getMessageBodiesFromContent(Object content) throws IOException, MessagingException {
+            private Stream<String> getMessageBodiesFromContent(Object content, int multipartDepth, int attachedMessageDepth,
+                                                               AtomicBoolean tooDeeplyNested) throws IOException, MessagingException {
                 if (content instanceof String) {
                     return Stream.of((String) content);
                 }
+                int nestedMultipartDepth = content instanceof Multipart ? multipartDepth + 1 : multipartDepth;
+                int nestedAttachedMessageDepth = content instanceof Message ? attachedMessageDepth + 1 : attachedMessageDepth;
+                if (Math.max(nestedMultipartDepth, nestedAttachedMessageDepth) > MAX_MIME_DEPTH + 1) {
+                    tooDeeplyNested.set(true);
+                    return Stream.of();
+                }
 
                 return extractContentsComplexType(content)
-                    .flatMap(Throwing.function(this::getMessageBodiesFromContent).sneakyThrow());
+                    .flatMap(Throwing.function((Object nested) -> getMessageBodiesFromContent(nested, nestedMultipartDepth, nestedAttachedMessageDepth, tooDeeplyNested)).sneakyThrow());
             }
 
             private Stream<Object> extractContentsComplexType(Object content) throws IOException, MessagingException {

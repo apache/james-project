@@ -98,6 +98,8 @@ import com.google.common.collect.ImmutableMap;
  *   
  *   At least one of pattern, notpattern and mimeType is required.
  * </pre>
+ *
+ * Multiparts nested deeper than 32 levels are not analysed: processing the mail fails if attachments have to be removed.
  * 
  * </p>
  */
@@ -126,6 +128,7 @@ public class StripAttachment extends GenericMailet {
     public static final AttributeName SAVED_ATTACHMENTS = AttributeName.of("org.apache.james.mailet.standard.mailets.StripAttachment.saved");
 
     public static final boolean DECODE_FILENAME_DEFAULT_VALUE = false;
+    private static final int MAX_MIME_DEPTH = 32;
 
     @VisibleForTesting String removeAttachments;
     private String directoryName;
@@ -271,7 +274,7 @@ public class StripAttachment extends GenericMailet {
      *    and the filename is stored in 'removed' mail list attribute
      * - the part filename and its content is stored in mail map attribute (if attributeName is given in the mailet configuration)
      * 
-     * Note: this method is recursive.
+     * Note: this method is recursive, down to MAX_MIME_DEPTH levels.
      * 
      * @param part
      *            The part to analyse.
@@ -286,15 +289,23 @@ public class StripAttachment extends GenericMailet {
         PartContents contents = new PartContents(attributeName.flatMap(name ->
             AttributeUtils.getValueAndCastFromMail(mail, name, MAP_STRING_BYTES_CLASS)));
         try {
-            return processMultipartPartMessage(part, mail, contents);
+            return processMultipartPartMessage(part, mail, contents, 0);
         } finally {
             attributeName.ifPresent(name -> contents.storeIn(mail, name));
         }
     }
 
-    private boolean processMultipartPartMessage(Part part, Mail mail, PartContents contents) throws MailetException {
+    private boolean processMultipartPartMessage(Part part, Mail mail, PartContents contents, int depth) throws MailetException {
         if (!isMultipart(part)) {
             return false;
+        }
+        if (depth > MAX_MIME_DEPTH) {
+            // Checked before parsing the content: each level parses the remaining subtree
+            if (removeAttachments.equals(REMOVE_NONE)) {
+                LOGGER.warn("Multiparts of {} nested deeper than {} levels are not analysed for attachments (StripAttachment mailet)", mail.getName(), MAX_MIME_DEPTH);
+                return false;
+            }
+            throw new MailetException("Multiparts nested deeper than " + MAX_MIME_DEPTH + " levels, could not remove the attachments of the mail");
         }
 
         try {
@@ -304,7 +315,7 @@ public class StripAttachment extends GenericMailet {
             List<BodyPart> bodyParts = MultipartUtil.retrieveBodyParts(multipart);
             for (BodyPart bodyPart: bodyParts) {
                 if (isMultipart(bodyPart)) {
-                    if (processMultipartPartMessage(bodyPart, mail, contents)) {
+                    if (processMultipartPartMessage(bodyPart, mail, contents, depth + 1)) {
                         subpartHasBeenChanged = true;
                     }
                     // Also covers multiparts parsed without any part (truncated input): Jakarta Mail can not write

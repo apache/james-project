@@ -25,12 +25,15 @@ import jakarta.inject.Inject;
 import jakarta.mail.BodyPart;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Multipart;
+import jakarta.mail.Part;
 import jakarta.mail.internet.MimeMessage;
 
 import org.apache.commons.io.IOUtils;
 import org.apache.james.util.html.HtmlTextExtractor;
 import org.apache.mailet.Mail;
 import org.apache.mailet.base.GenericMailet;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * This mailet converts HTML parts of a message into Plain text.
@@ -43,9 +46,14 @@ import org.apache.mailet.base.GenericMailet;
  *
  * <mailet matcher="All" class="ToPlainText"/>
  *
+ * Mails whose multiparts are nested deeper than 32 levels are left unchanged.
+ *
  * Only available for servers having JMAP, not available for JPA.
  */
 public class ToPlainText extends GenericMailet {
+    private static final Logger LOGGER = LoggerFactory.getLogger(ToPlainText.class);
+    private static final int MAX_MIME_DEPTH = 32;
+
     private final HtmlTextExtractor htmlTextExtractor;
 
     @Inject
@@ -56,12 +64,39 @@ public class ToPlainText extends GenericMailet {
     @Override
     public void service(Mail mail) throws MessagingException {
         try {
+            if (exceedsMaxMimeDepth(mail.getMessage(), 0)) {
+                // Checked upfront: saving the changes also walks the whole MIME tree recursively
+                LOGGER.warn("Unable to convert mail {} to plain text: multiparts nested deeper than {} levels", mail.getName(), MAX_MIME_DEPTH);
+                return;
+            }
             if (removeHtmlFromMultipartAlternative(mail.getMessage())
                     || convertRemainingHtmlToPlainText(mail.getMessage())) {
                 mail.getMessage().saveChanges();
             }
         } catch (Exception e) {
             throw new MessagingException("Exception while extracting HTML", e);
+        }
+    }
+
+    private boolean exceedsMaxMimeDepth(Part part, int depth) {
+        try {
+            if (!part.isMimeType("multipart/*")) {
+                return false;
+            }
+            if (depth > MAX_MIME_DEPTH) {
+                return true;
+            }
+            if (part.getContent() instanceof Multipart multipart) {
+                for (int i = 0; i < multipart.getCount(); i++) {
+                    if (exceedsMaxMimeDepth(multipart.getBodyPart(i), depth + 1)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        } catch (MessagingException | IOException | RuntimeException e) {
+            // Unreadable parts are handled while converting the mail
+            return false;
         }
     }
 
