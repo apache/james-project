@@ -87,7 +87,7 @@ It is an optional boolean that defaults to `true`.
 The name is resolved in the background upon connection, using the DNS servers of `dnsservice.xml`, and is only retained if it resolves back to the IP address of the client.
 It is written in the `Received` header, where antispam software such as SpamAssassin reads it, and is the remote host of the mail in the mailet container.
 
-The `Received` header holds `unknown`, and the remote host is the IP address, when the client has no such name, when the name is not known by the time the message is received, or when this is set to `false`.
+The `Received` header holds `unknown`, and the remote host is the IP address, when the client has no such name, when the name is not known by the time the message is received, when too many resolutions are already under way, or when this is set to `false`.
 Note that antispam software commonly penalizes `unknown` clients.
 
 | `reverseDns.timeout`
