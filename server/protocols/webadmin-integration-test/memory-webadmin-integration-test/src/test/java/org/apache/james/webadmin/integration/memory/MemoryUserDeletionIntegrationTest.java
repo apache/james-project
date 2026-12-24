@@ -26,6 +26,7 @@ import static org.apache.james.jmap.JMAPTestingConstants.BOB;
 import static org.apache.james.jmap.JMAPTestingConstants.BOB_PASSWORD;
 import static org.apache.james.jmap.JMAPTestingConstants.DOMAIN;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.hasSize;
 
 import java.net.URI;
@@ -58,6 +59,10 @@ import org.apache.james.modules.ACLProbeImpl;
 import org.apache.james.modules.MailboxProbeImpl;
 import org.apache.james.modules.TestJMAPServerModule;
 import org.apache.james.probe.DataProbe;
+import org.apache.james.sieverepository.api.ScriptContent;
+import org.apache.james.sieverepository.api.ScriptName;
+import org.apache.james.sieverepository.api.SieveRepository;
+import org.apache.james.sieverepository.api.exception.ScriptNotFoundException;
 import org.apache.james.utils.DataProbeImpl;
 import org.apache.james.utils.GuiceProbe;
 import org.apache.james.utils.WebAdminGuiceProbe;
@@ -82,12 +87,19 @@ class MemoryUserDeletionIntegrationTest {
         private final FilteringManagement filteringManagement;
         private final CustomIdentityDAO identityRepository;
         private final PushSubscriptionRepository pushSubscriptionRepository;
+        private final SieveRepository sieveRepository;
 
         @Inject
-        public MemoryUserDeletionIntegrationTestProbe(FilteringManagement filteringManagement, CustomIdentityDAO identityRepository, PushSubscriptionRepository pushSubscriptionRepository) {
+        public MemoryUserDeletionIntegrationTestProbe(FilteringManagement filteringManagement, CustomIdentityDAO identityRepository,
+                                                      PushSubscriptionRepository pushSubscriptionRepository, SieveRepository sieveRepository) {
             this.filteringManagement = filteringManagement;
             this.identityRepository = identityRepository;
             this.pushSubscriptionRepository = pushSubscriptionRepository;
+            this.sieveRepository = sieveRepository;
+        }
+
+        SieveRepository sieveRepository() {
+            return sieveRepository;
         }
 
         Rules listFilters(Username username) {
@@ -303,5 +315,25 @@ class MemoryUserDeletionIntegrationTest {
 
         assertThat(server.getProbe(MemoryUserDeletionIntegrationTestProbe.class).listPushSubscriptions(ALICE))
             .isEmpty();
+    }
+
+    @Test
+    void shouldDeleteSieveScripts(GuiceJamesServer server) throws Exception {
+        SieveRepository sieveRepository = server.getProbe(MemoryUserDeletionIntegrationTestProbe.class).sieveRepository();
+        ScriptName scriptName = new ScriptName("script");
+        sieveRepository.putScript(ALICE, scriptName, new ScriptContent("keep;"));
+        sieveRepository.setActive(ALICE, scriptName);
+
+        String taskId = webAdminApi
+            .queryParam("action", "deleteData")
+            .post("/users/" + ALICE.asString())
+            .jsonPath()
+            .get("taskId");
+
+        webAdminApi.get("/tasks/" + taskId + "/await");
+
+        assertThat(sieveRepository.listScripts(ALICE)).isEmpty();
+        assertThatThrownBy(() -> sieveRepository.getActive(ALICE))
+            .isInstanceOf(ScriptNotFoundException.class);
     }
 }

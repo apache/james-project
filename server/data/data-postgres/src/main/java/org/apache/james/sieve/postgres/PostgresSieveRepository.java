@@ -44,6 +44,7 @@ import org.apache.james.sieverepository.api.exception.IsActiveException;
 import org.apache.james.sieverepository.api.exception.QuotaExceededException;
 import org.apache.james.sieverepository.api.exception.QuotaNotFoundException;
 import org.apache.james.sieverepository.api.exception.ScriptNotFoundException;
+import org.apache.james.sieverepository.api.exception.StorageException;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -66,7 +67,10 @@ public class PostgresSieveRepository implements SieveRepository {
     }
 
     @Override
-    public void putScript(Username username, ScriptName name, ScriptContent content) throws QuotaExceededException {
+    public void putScript(Username username, ScriptName name, ScriptContent content) throws StorageException, QuotaExceededException {
+        if (name.getValue().isBlank()) {
+            throw new StorageException(new IllegalArgumentException("The script name is blank"));
+        }
         long sizeDifference = spaceThatWillBeUsedByNewScript(username, name, content.length()).block();
         throwOnOverQuota(username, sizeDifference);
         postgresSieveScriptDAO.upsertScript(PostgresSieveScript.builder()
@@ -263,6 +267,6 @@ public class PostgresSieveRepository implements SieveRepository {
 
     @Override
     public Mono<Void> resetSpaceUsedReactive(Username username, long spaceUsed) {
-        return Mono.error(new UnsupportedOperationException());
+        return postgresSieveQuotaDAO.resetSpaceUsed(username, spaceUsed);
     }
 }

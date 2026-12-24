@@ -82,7 +82,8 @@ public class PostgresSieveScript {
 
         public PostgresSieveScript build() {
             Preconditions.checkState(StringUtils.isNotBlank(username), "'username' is mandatory");
-            Preconditions.checkState(StringUtils.isNotBlank(scriptName), "'scriptName' is mandatory");
+            // Scripts can be renamed to an empty name: they still need to be read
+            Preconditions.checkState(scriptName != null, "'scriptName' is mandatory");
             Preconditions.checkState(id != null, "'id' is mandatory");
 
             return new PostgresSieveScript(id, username, scriptName, scriptContent, scriptSize, isActive, activationDateTime);

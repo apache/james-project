@@ -36,6 +36,7 @@ import org.apache.james.filesystem.api.FileSystem;
 import org.apache.james.sieverepository.api.ScriptContent;
 import org.apache.james.sieverepository.api.ScriptName;
 import org.apache.james.sieverepository.api.SieveRepository;
+import org.apache.james.sieverepository.api.SieveUsernameChangeTaskStep;
 import org.apache.james.sieverepository.api.exception.StorageException;
 import org.apache.james.sieverepository.lib.SieveRepositoryContract;
 import org.junit.jupiter.api.AfterEach;
@@ -236,5 +237,17 @@ class SieveFileRepositoryTest implements SieveRepositoryContract {
             .isInstanceOf(StorageException.class);
 
         assertThat(sieveRepository().hasQuota(user)).isTrue();
+    }
+
+    @Test
+    void usernameChangeShouldNotRemoveScriptsWithMalformedContent() throws Exception {
+        byte[] malformedContent = {'#', (byte) 0xE7};
+        File script = new File(fileSystem.getFile(SIEVE_ROOT), USERNAME.asString() + "/script");
+        FileUtils.writeByteArrayToFile(script, malformedContent);
+
+        assertThatThrownBy(() -> new SieveUsernameChangeTaskStep(sieveRepository).changeUsername(USERNAME, NEW_USERNAME).block())
+            .hasCauseInstanceOf(StorageException.class);
+
+        assertThat(script).hasBinaryContent(malformedContent);
     }
 }

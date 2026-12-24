@@ -26,6 +26,10 @@ import org.apache.james.sieve.postgres.PostgresSieveRepository;
 import org.apache.james.sieve.postgres.PostgresSieveScriptDAO;
 import org.apache.james.sieverepository.api.SieveQuotaRepository;
 import org.apache.james.sieverepository.api.SieveRepository;
+import org.apache.james.sieverepository.api.SieveUserDeletionTaskStep;
+import org.apache.james.sieverepository.api.SieveUsernameChangeTaskStep;
+import org.apache.james.user.api.DeleteUserDataTaskStep;
+import org.apache.james.user.api.UsernameChangeTaskStep;
 
 import com.google.inject.AbstractModule;
 import com.google.inject.Scopes;
@@ -42,5 +46,8 @@ public class SievePostgresRepositoryModules extends AbstractModule {
         bind(PostgresSieveRepository.class).in(Scopes.SINGLETON);
         bind(SieveRepository.class).to(PostgresSieveRepository.class);
         bind(SieveQuotaRepository.class).to(PostgresSieveRepository.class);
+
+        Multibinder.newSetBinder(binder(), DeleteUserDataTaskStep.class).addBinding().to(SieveUserDeletionTaskStep.class);
+        Multibinder.newSetBinder(binder(), UsernameChangeTaskStep.class).addBinding().to(SieveUsernameChangeTaskStep.class);
     }
 }

@@ -103,6 +103,9 @@ public class JPASieveRepository implements SieveRepository {
 
     @Override
     public void putScript(Username username, ScriptName name, ScriptContent content) throws StorageException, QuotaExceededException {
+        if (name.getValue().isBlank()) {
+            throw new StorageException(new IllegalArgumentException("The script name is blank"));
+        }
         transactionRunner.runAndHandleException(Throwing.<EntityManager>consumer(entityManager -> {
             try {
                 haveSpace(username, name, content.length());
@@ -253,17 +256,20 @@ public class JPASieveRepository implements SieveRepository {
     @Override
     public void deleteScript(Username username, ScriptName name) throws ScriptNotFoundException, IsActiveException, StorageException {
         transactionRunner.runAndHandleException(Throwing.<EntityManager>consumer(entityManager -> {
-            Optional<JPASieveScript> sieveScript = findSieveScript(username, name, entityManager);
-            if (!sieveScript.isPresent()) {
+            // Older versions could store several rows for a given script name
+            List<JPASieveScript> sieveScripts = entityManager.createNamedQuery("findSieveScript", JPASieveScript.class)
+                .setParameter("username", username.asString())
+                .setParameter("scriptName", name.getValue())
+                .getResultList();
+            if (sieveScripts.isEmpty()) {
                 rollbackTransactionIfActive(entityManager.getTransaction());
                 throw new ScriptNotFoundException("Unable to find script " + name.getValue() + " for user " + username.asString());
             }
-            JPASieveScript sieveScriptToRemove = sieveScript.get();
-            if (sieveScriptToRemove.isActive()) {
+            if (sieveScripts.stream().anyMatch(JPASieveScript::isActive)) {
                 rollbackTransactionIfActive(entityManager.getTransaction());
                 throw new IsActiveException("Unable to delete active script " + name.getValue() + " for user " + username.asString());
             }
-            entityManager.remove(sieveScriptToRemove);
+            sieveScripts.forEach(entityManager::remove);
         }).sneakyThrow(), throwStorageExceptionConsumer("Unable to delete script " + name.getValue() + " for user " + username.asString()));
     }
 

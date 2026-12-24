@@ -20,10 +20,15 @@ package org.apache.james.modules.data;
 
 import org.apache.james.sieverepository.api.SieveQuotaRepository;
 import org.apache.james.sieverepository.api.SieveRepository;
+import org.apache.james.sieverepository.api.SieveUserDeletionTaskStep;
+import org.apache.james.sieverepository.api.SieveUsernameChangeTaskStep;
 import org.apache.james.sieverepository.file.SieveFileRepository;
+import org.apache.james.user.api.DeleteUserDataTaskStep;
+import org.apache.james.user.api.UsernameChangeTaskStep;
 
 import com.google.inject.AbstractModule;
 import com.google.inject.Scopes;
+import com.google.inject.multibindings.Multibinder;
 
 public class SieveFileRepositoryModule extends AbstractModule {
 
@@ -33,6 +38,9 @@ public class SieveFileRepositoryModule extends AbstractModule {
 
         bind(SieveRepository.class).to(SieveFileRepository.class);
         bind(SieveQuotaRepository.class).to(SieveFileRepository.class);
+
+        Multibinder.newSetBinder(binder(), DeleteUserDataTaskStep.class).addBinding().to(SieveUserDeletionTaskStep.class);
+        Multibinder.newSetBinder(binder(), UsernameChangeTaskStep.class).addBinding().to(SieveUsernameChangeTaskStep.class);
     }
 
 }

@@ -604,6 +604,9 @@ Implemented migration steps are:
  migrates user's mailbox subscriptions.
  - `ACLUsernameChangeTaskStep`: migrates ACLs on mailboxes the migrated user has access to and updates subscriptions accordingly.
  - `QuotaUsernameChangeTaskStep`: migrates quotas user from old user to new user.
+ - `SieveUsernameChangeTaskStep`: migrates Sieve scripts, the active script and the Sieve quota from old user to new user. If
+ the new user already has another script with the same name, the migrated script gets a numeric suffix (e.g. `script-1`).
+ The active script and the quota of the old user, if any, replace the ones of the new user.
 Response codes:
 
 * 201: Success. Corresponding task id is returned.
@@ -655,6 +658,7 @@ Implemented deletion steps are:
 - `WebPushUserDeletionTaskStep`: deletes push data registered for this user.
 - `IdentityUserDeletionTaskStep`: deletes identities registered for this user.
 - `VacationUserDeletionTaskStep`: deletes vacations registered for this user.
+- `SieveUserDeletionTaskStep`: deletes Sieve scripts and the Sieve quota of this user.
 
 Response codes:
 
