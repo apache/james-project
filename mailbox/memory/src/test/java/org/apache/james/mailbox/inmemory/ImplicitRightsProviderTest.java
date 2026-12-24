@@ -463,6 +463,54 @@ class ImplicitRightsProviderTest {
         }
 
         @Test
+        void aSubscribedMailboxMovedWhereTheUserIsSubscribedByDefaultShouldStaySubscribed() throws Exception {
+            MailboxPath moved = new MailboxPath(SHARED_NAMESPACE, SHARED_OWNER, "Templates.folder");
+            allowBobToCreateSharedMailboxes();
+            subscriptionManager.subscribe(bobSession, BOB_FOLDER);
+
+            mailboxManager.renameMailbox(BOB_FOLDER, moved, MailboxManager.RenameOption.RENAME_SUBSCRIPTIONS, bobSession);
+
+            assertThat(subscriptionManager.subscriptions(bobSession)).containsExactlyInAnyOrder(TEMPLATES, TEMPLATES_SALES, moved);
+        }
+
+        @Test
+        void aSubscribedMailboxMovedToAPathTheUserHidShouldStaySubscribed() throws Exception {
+            MailboxPath moved = new MailboxPath(SHARED_NAMESPACE, SHARED_OWNER, "Templates.folder");
+            allowBobToCreateSharedMailboxes();
+            subscriptionManager.unsubscribe(bobSession, moved);
+            subscriptionManager.subscribe(bobSession, BOB_FOLDER);
+
+            mailboxManager.renameMailbox(BOB_FOLDER, moved, MailboxManager.RenameOption.RENAME_SUBSCRIPTIONS, bobSession);
+
+            assertThat(subscriptionManager.subscriptions(bobSession)).containsExactlyInAnyOrder(TEMPLATES, TEMPLATES_SALES, moved);
+        }
+
+        @Test
+        void aHiddenMailboxMovedToAnOrdinaryPathShouldStayUnsubscribed() throws Exception {
+            subscriptionManager.unsubscribe(ownerSession, TEMPLATES_SALES);
+
+            mailboxManager.renameMailbox(TEMPLATES_SALES, MailboxPath.forUser(SHARED_OWNER, "Sales"),
+                MailboxManager.RenameOption.RENAME_SUBSCRIPTIONS, ownerSession);
+
+            assertThat(subscriptionManager.subscriptions(ownerSession)).containsExactly(TEMPLATES);
+        }
+
+        @Test
+        void aHiddenMailboxShouldStayHiddenForTheUserRenamingIt() throws Exception {
+            MailboxPath renamed = new MailboxPath(SHARED_NAMESPACE, SHARED_OWNER, "Templates.Marketing");
+            subscriptionManager.unsubscribe(ownerSession, TEMPLATES_SALES);
+
+            mailboxManager.renameMailbox(TEMPLATES_SALES, renamed, MailboxManager.RenameOption.RENAME_SUBSCRIPTIONS, ownerSession);
+
+            assertThat(subscriptionManager.subscriptions(ownerSession)).containsExactly(TEMPLATES);
+        }
+
+        private void allowBobToCreateSharedMailboxes() throws Exception {
+            mailboxManager.applyRightsCommand(TEMPLATES,
+                MailboxACL.command().forUser(BOB).rights(Right.CreateMailbox).asAddition(), ownerSession);
+        }
+
+        @Test
         void unsubscribeShouldDispatchAnEventToTheReader() throws Exception {
             subscriptionManager.unsubscribe(bobSession, TEMPLATES_SALES);
 

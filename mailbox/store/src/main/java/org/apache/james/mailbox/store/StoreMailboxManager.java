@@ -709,8 +709,11 @@ public class StoreMailboxManager implements MailboxManager {
                 .collectList()
                 .flatMap(subscriptions -> Flux.fromIterable(renamedResults)
                     .concatMap(renamedResult -> {
+                        Subscription renamedSubscription = new Subscription(toSession.getUser(), renamedResult.getDestinationPath().asEscapedString());
                         Function<Subscription, Mono<Void>> renameFunction = subscription -> subscriptionMapper.deleteReactive(subscription)
-                            .then(subscriptionMapper.saveReactive(new Subscription(toSession.getUser(), renamedResult.getDestinationPath().asEscapedString())));
+                            .then(storedSubscriptionKeepsItsMeaning(renamedResult, fromSession, toSession)
+                                ? subscriptionMapper.saveReactive(renamedSubscription)
+                                : subscriptionMapper.deleteReactive(renamedSubscription));
                         Subscription legacySubscription = new Subscription(fromSession.getUser(), renamedResult.getOriginPath().getName());
                         if (subscriptions.contains(legacySubscription)) {
                             return renameFunction.apply(legacySubscription);
@@ -725,6 +728,13 @@ public class StoreMailboxManager implements MailboxManager {
                     .thenReturn(renamedResults));
         }
         return Mono.just(renamedResults);
+    }
+
+    // Where the user is subscribed by default, a stored subscription means that they hid the mailbox. Moved between such a
+    // path and an ordinary one, it would hide a mailbox the user is subscribed to, or subscribe them to one they hid.
+    private boolean storedSubscriptionKeepsItsMeaning(MailboxRenamedResult renamedResult, MailboxSession fromSession, MailboxSession toSession) {
+        return storeRightManager.isSubscribedByDefault(renamedResult.getOriginPath(), fromSession)
+            == storeRightManager.isSubscribedByDefault(renamedResult.getDestinationPath(), toSession);
     }
 
     @Override
