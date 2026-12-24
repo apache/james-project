@@ -43,6 +43,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
+
 class ClientHostNameResolverTest {
     private DNSService dns;
     private SMTPSession session;
@@ -51,11 +54,15 @@ class ClientHostNameResolverTest {
     @BeforeEach
     void setUp() throws Exception {
         dns = mock(DNSService.class);
+        session = newSession();
+        testee = new ClientHostNameResolver(dns, ReverseDnsConfiguration.DEFAULT);
+    }
+
+    private SMTPSession newSession() throws Exception {
         ProtocolTransport transport = mock(ProtocolTransport.class);
         when(transport.getRemoteAddress())
             .thenReturn(new InetSocketAddress(InetAddress.getByAddress(new byte[] {(byte) 192, 0, 2, 1}), 4242));
-        session = new SMTPSessionImpl(transport, new SMTPConfigurationImpl());
-        testee = new ClientHostNameResolver(dns, ReverseDnsConfiguration.DEFAULT);
+        return new SMTPSessionImpl(transport, new SMTPConfigurationImpl());
     }
 
     private void awaitResolution() throws Exception {
@@ -145,6 +152,48 @@ class ClientHostNameResolverTest {
         awaitResolution();
         assertThat(session.getRemoteHostName()).isEmpty();
         assertThat(interrupted.await(10, TimeUnit.SECONDS)).isTrue();
+    }
+
+    @Test
+    void shouldResolveOnDedicatedThreads() throws Exception {
+        when(dns.getConfirmedHostName(any())).thenAnswer(invocation -> Optional.of(Thread.currentThread().getName()));
+
+        testee.resolveInBackground(session);
+        awaitResolution();
+
+        assertThat(session.getRemoteHostName().orElseThrow()).startsWith("smtp-reverse-dns");
+    }
+
+    @Test
+    void shouldExposeNoHostNameWithoutWaitingWhenTooManyResolutions() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch released = new CountDownLatch(1);
+        when(dns.getConfirmedHostName(any())).thenAnswer(invocation -> {
+            started.countDown();
+            released.await();
+            return Optional.of("mx.sender.tld");
+        });
+        Scheduler oneThreadAndOneSlot = Schedulers.newBoundedElastic(1, 1, "saturated-reverse-dns");
+        try {
+            testee = new ClientHostNameResolver(dns, new ReverseDnsConfiguration(true, Duration.ofMinutes(5)), oneThreadAndOneSlot);
+            SMTPSession running = newSession();
+            SMTPSession queued = newSession();
+            testee.resolveInBackground(running);
+            assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+            testee.resolveInBackground(queued);
+
+            testee.resolveInBackground(session);
+            awaitResolution();
+            assertThat(session.getRemoteHostName()).isEmpty();
+
+            released.countDown();
+            queued.getAttachment(SMTPSession.REMOTE_HOST_NAME, Connection).orElseThrow().get(10, TimeUnit.SECONDS);
+            assertThat(running.getRemoteHostName()).contains("mx.sender.tld");
+            assertThat(queued.getRemoteHostName()).contains("mx.sender.tld");
+        } finally {
+            released.countDown();
+            oneThreadAndOneSlot.dispose();
+        }
     }
 
     @Test

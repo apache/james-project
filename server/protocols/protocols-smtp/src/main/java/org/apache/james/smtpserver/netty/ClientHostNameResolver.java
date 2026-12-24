@@ -23,6 +23,7 @@ import static org.apache.james.protocols.api.ProtocolSession.State.Connection;
 import static org.apache.james.util.ReactorUtils.publishIfPresent;
 
 import java.net.InetAddress;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.regex.Pattern;
 
 import org.apache.commons.lang3.Strings;
@@ -31,7 +32,10 @@ import org.apache.james.protocols.smtp.SMTPSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.google.common.annotations.VisibleForTesting;
+
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
 /**
@@ -47,12 +51,27 @@ public class ClientHostNameResolver {
     private static final Pattern VALID_HOST_NAME = Pattern.compile("[0-9._-]*[a-zA-Z][a-zA-Z0-9._-]*");
     private static final int MAX_HOST_NAME_LENGTH = 255;
 
+    // Dedicated, so that slow resolutions do not hold the threads other components rely on. Shared by all the servers.
+    private static final int MAX_CONCURRENT_RESOLUTIONS = 64;
+    private static final int MAX_QUEUED_RESOLUTIONS_PER_THREAD = 16;
+    private static final int IDLE_THREAD_TTL_IN_SECONDS = 60;
+    private static final boolean DAEMON = true;
+    private static final Scheduler REVERSE_DNS_SCHEDULER = Schedulers.newBoundedElastic(MAX_CONCURRENT_RESOLUTIONS,
+        MAX_QUEUED_RESOLUTIONS_PER_THREAD, "smtp-reverse-dns", IDLE_THREAD_TTL_IN_SECONDS, DAEMON);
+
     private final DNSService dns;
     private final ReverseDnsConfiguration configuration;
+    private final Scheduler scheduler;
 
     public ClientHostNameResolver(DNSService dns, ReverseDnsConfiguration configuration) {
+        this(dns, configuration, REVERSE_DNS_SCHEDULER);
+    }
+
+    @VisibleForTesting
+    ClientHostNameResolver(DNSService dns, ReverseDnsConfiguration configuration, Scheduler scheduler) {
         this.dns = dns;
         this.configuration = configuration;
+        this.scheduler = scheduler;
     }
 
     public void resolveInBackground(SMTPSession session) {
@@ -76,8 +95,12 @@ public class ClientHostNameResolver {
             .map(hostName -> Strings.CS.removeEnd(hostName, "."))
             .filter(ClientHostNameResolver::isValid)
             // Upon timeout, the thread doing the resolution is interrupted
-            .subscribeOn(Schedulers.boundedElastic())
+            .subscribeOn(scheduler)
             .timeout(configuration.timeout(), Mono.fromRunnable(() -> LOGGER.info("Reverse DNS resolution of {} timed out", address.getHostAddress())))
+            .onErrorResume(RejectedExecutionException.class, e -> {
+                LOGGER.debug("Too many reverse DNS resolutions under way, skipping the one of {}", address.getHostAddress());
+                return Mono.empty();
+            })
             .onErrorResume(e -> {
                 LOGGER.info("Reverse DNS resolution of {} failed", address.getHostAddress(), e);
                 return Mono.empty();
