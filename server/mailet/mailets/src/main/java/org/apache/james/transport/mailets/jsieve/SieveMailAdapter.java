@@ -36,6 +36,7 @@ import jakarta.mail.internet.MimeMessage;
 
 import org.apache.james.core.MailAddress;
 import org.apache.james.mime4j.field.address.LenientAddressParser;
+import org.apache.james.server.core.MailHeaders;
 import org.apache.james.server.core.MimeMessageInputStream;
 import org.apache.jsieve.SieveContext;
 import org.apache.jsieve.exception.SieveException;
@@ -362,11 +363,17 @@ public class SieveMailAdapter implements MailAdapter, EnvelopeAccessors, ActionC
 
     @Override
     public boolean isInBodyRaw(List<String> phrasesCaseInsensitive) throws SieveMailException {
-        try (InputStream content = getMessage().getInputStream()) {
-            return new BodyMatcher(phrasesCaseInsensitive).matchesRaw(content);
+        // Not getInputStream(), that removes the transfer encoding, nor getRawInputStream(), that ignores body changes
+        try (InputStream messageStream = new MimeMessageInputStream(getMessage())) {
+            skipHeaders(messageStream);
+            return new BodyMatcher(phrasesCaseInsensitive).matchesRaw(messageStream);
         } catch (Exception e) {
             throw new SieveMailException("Error searching in the mail content", e);
         }
+    }
+
+    private void skipHeaders(InputStream messageStream) throws MessagingException {
+        new MailHeaders(messageStream);
     }
 
     @Override

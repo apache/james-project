@@ -45,6 +45,7 @@ import org.apache.james.core.builder.MimeMessageBuilder.Header;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.mailetcontainer.AutomaticallySentMailDetectorImpl;
 import org.apache.james.rrt.api.AliasReverseResolver;
+import org.apache.james.server.core.MimeMessageWrapper;
 import org.apache.james.sieverepository.api.exception.ScriptNotFoundException;
 import org.apache.james.transport.mailets.Sieve;
 import org.apache.james.transport.mailets.jsieve.ActionUtils;
@@ -1083,6 +1084,71 @@ class SieveIntegrationTest {
         testee.service(mail);
 
         assertThatAttribute(mail.getAttribute(ATTRIBUTE_NAME)).isEqualTo(ATTRIBUTE_SELECTED_MAILBOX);
+    }
+
+    @Test
+    void bodyRawShouldMatchTheEncodedContentOfASinglePartMail() throws Exception {
+        prepareTestUsingScript("org/apache/james/transport/mailets/delivery/bodyRawMatchBase64.script");
+
+        FakeMail mail = createMail(base64Message());
+        testee.service(mail);
+
+        assertThatAttribute(mail.getAttribute(ATTRIBUTE_NAME)).isEqualTo(ATTRIBUTE_SELECTED_MAILBOX);
+    }
+
+    @Test
+    void bodyRawShouldNotMatchTheDecodedContentOfASinglePartMail() throws Exception {
+        prepareTestUsingScript("org/apache/james/transport/mailets/delivery/bodyRawMatchDecodedText.script");
+
+        FakeMail mail = createMail(base64Message());
+        testee.service(mail);
+
+        assertThatAttribute(mail.getAttribute(ATTRIBUTE_NAME)).isEqualTo(ATTRIBUTE_NOT_SELECTED_MAILBOX);
+    }
+
+    @Test
+    void bodyRawShouldNotMatchTheHeaders() throws Exception {
+        prepareTestUsingScript("org/apache/james/transport/mailets/delivery/bodyRawMatchDecodedText.script");
+
+        FakeMail mail = createMail(parse("Subject: A text to match\r\n\r\nAnother text\r\n"));
+        testee.service(mail);
+
+        assertThatAttribute(mail.getAttribute(ATTRIBUTE_NAME)).isEqualTo(ATTRIBUTE_NOT_SELECTED_MAILBOX);
+    }
+
+    @Test
+    void bodyRawShouldMatchTheUpdatedContentOfAModifiedMail() throws Exception {
+        prepareTestUsingScript("org/apache/james/transport/mailets/delivery/bodyRawMatchDecodedText.script");
+        MimeMessage message = new MimeMessageWrapper(parse("Subject: Subject\r\n\r\nThe former text\r\n"));
+        message.setText("A text to match");
+        message.saveChanges();
+
+        FakeMail mail = createMail(message);
+        testee.service(mail);
+
+        assertThatAttribute(mail.getAttribute(ATTRIBUTE_NAME)).isEqualTo(ATTRIBUTE_SELECTED_MAILBOX);
+    }
+
+    private MimeMessage base64Message() throws Exception {
+        return parse("Subject: Subject\r\n" +
+            "Content-Type: text/plain; charset=UTF-8\r\n" +
+            "Content-Transfer-Encoding: base64\r\n" +
+            "\r\n" +
+            "QSB0ZXh0IHRvIG1hdGNo\r\n");
+    }
+
+    private MimeMessage parse(String message) throws Exception {
+        return MimeMessageUtil.mimeMessageFromString(message);
+    }
+
+    private FakeMail createMail(MimeMessage message) throws MessagingException {
+        return FakeMail.builder()
+            .name("name")
+            .mimeMessage(message)
+            .state(Mail.DEFAULT)
+            .recipient(RECEIVER_DOMAIN_COM)
+            .sender("sender@any.com")
+            .build();
     }
 
     @Test
