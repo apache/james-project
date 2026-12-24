@@ -2440,6 +2440,12 @@
                 <version>0.11.4</version>
             </dependency>
             <dependency>
+                <!-- Override the version pulled by plexus-archiver (mailetdocs-maven-plugin): CVE-2025-67721 -->
+                <groupId>io.airlift</groupId>
+                <artifactId>aircompressor</artifactId>
+                <version>2.0.3</version>
+            </dependency>
+            <dependency>
                 <groupId>io.circe</groupId>
                 <artifactId>circe-core_${scala.binary}</artifactId>
                 <version>${circe.version}</version>
