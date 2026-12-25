@@ -18,6 +18,7 @@
  ****************************************************************/
 package org.apache.james.dnsservice.dnsjava;
 
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
@@ -27,6 +28,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 
 import jakarta.annotation.PostConstruct;
 import jakarta.inject.Inject;
@@ -42,6 +44,7 @@ import org.apache.james.metrics.api.MetricFactory;
 import org.apache.james.metrics.api.TimeMetric;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.xbill.DNS.AAAARecord;
 import org.xbill.DNS.ARecord;
 import org.xbill.DNS.Cache;
 import org.xbill.DNS.Credibility;
@@ -66,6 +69,8 @@ import com.google.common.collect.ImmutableList;
  */
 public class DNSJavaService implements DNSService, DNSServiceMBean, Configurable {
     private static final Logger LOGGER = LoggerFactory.getLogger(DNSJavaService.class);
+    // An address may have several names, each one costing a lookup
+    private static final int MAX_HOST_NAMES_TO_CONFIRM = 5;
 
     private static final int CACHE_TTL_DISABLE = -1;
 
@@ -505,6 +510,39 @@ public class DNSJavaService implements DNSService, DNSServiceMBean, Configurable
         } finally {
             timeMetric.stopAndPublish();
         }
+    }
+
+    @Override
+    public Optional<String> getConfirmedHostName(InetAddress addr) {
+        TimeMetric timeMetric = metricFactory.timer("getConfirmedHostName");
+        try {
+            return Optional.ofNullable(lookupNoException(ReverseMap.fromAddress(addr).toString(), Type.PTR))
+                .stream()
+                .flatMap(Arrays::stream)
+                .limit(MAX_HOST_NAMES_TO_CONFIRM)
+                .map(dnsRecord -> ((PTRRecord) dnsRecord).getTarget().toString())
+                .filter(hostName -> resolvesTo(hostName, addr))
+                .findFirst();
+        } finally {
+            timeMetric.stopAndPublish();
+        }
+    }
+
+    // getAllByName only looks A records up, which never confirms the name of an IPv6 address
+    private boolean resolvesTo(String hostName, InetAddress addr) {
+        int type = addr instanceof Inet4Address ? Type.A : Type.AAAA;
+        return Optional.ofNullable(lookupNoException(hostName, type))
+            .stream()
+            .flatMap(Arrays::stream)
+            .map(DNSJavaService::address)
+            .anyMatch(addr::equals);
+    }
+
+    private static InetAddress address(Record dnsRecord) {
+        if (dnsRecord instanceof AAAARecord aaaaRecord) {
+            return aaaaRecord.getAddress();
+        }
+        return ((ARecord) dnsRecord).getAddress();
     }
 
     @Override

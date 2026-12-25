@@ -22,10 +22,12 @@ import java.util.Optional;
 
 import org.apache.james.lifecycle.api.LifecycleUtil;
 import org.apache.james.protocols.api.Protocol;
+import org.apache.james.protocols.api.ProtocolSession;
 import org.apache.james.protocols.api.ProtocolSession.State;
 import org.apache.james.protocols.api.handler.ProtocolHandlerResultHandler;
 import org.apache.james.protocols.netty.BasicChannelInboundHandler;
 import org.apache.james.protocols.netty.Encryption;
+import org.apache.james.protocols.smtp.SMTPSession;
 import org.apache.james.protocols.smtp.core.SMTPMDCContextFactory;
 import org.apache.james.smtpserver.ExtendedSMTPSession;
 import org.apache.james.smtpserver.SMTPConstants;
@@ -40,11 +42,14 @@ public class SMTPChannelInboundHandler extends BasicChannelInboundHandler {
 
     private final SmtpMetrics smtpMetrics;
     private final ChannelGroup smtpChannelGroup;
+    private final ClientHostNameResolver clientHostNameResolver;
 
-    public SMTPChannelInboundHandler(Protocol protocol, Encryption encryption, boolean proxyRequired, SmtpMetrics smtpMetrics, ChannelGroup smtpChannelGroup) {
+    public SMTPChannelInboundHandler(Protocol protocol, Encryption encryption, boolean proxyRequired, SmtpMetrics smtpMetrics, ChannelGroup smtpChannelGroup,
+                                     ClientHostNameResolver clientHostNameResolver) {
         super(new SMTPMDCContextFactory(), protocol, encryption, proxyRequired);
         this.smtpMetrics = smtpMetrics;
         this.smtpChannelGroup = smtpChannelGroup;
+        this.clientHostNameResolver = clientHostNameResolver;
         this.resultHandlers.add(recordCommandCount(smtpMetrics));
     }
 
@@ -64,6 +69,11 @@ public class SMTPChannelInboundHandler extends BasicChannelInboundHandler {
     }
 
     @Override
+    protected void onClientAddressKnown(ProtocolSession session) {
+        clientHostNameResolver.resolveInBackground((SMTPSession) session);
+    }
+
+    @Override
     public void channelInactive(ChannelHandlerContext ctx) throws Exception {
         smtpChannelGroup.remove(ctx.channel());
         super.channelInactive(ctx);
@@ -79,6 +89,7 @@ public class SMTPChannelInboundHandler extends BasicChannelInboundHandler {
         ExtendedSMTPSession smtpSession = (ExtendedSMTPSession) ctx.channel().attr(SMTPConstants.SMTP_SESSION_ATTRIBUTE_KEY).get();
 
         if (smtpSession != null) {
+            clientHostNameResolver.cancel(smtpSession);
             smtpSession.getAttachment(SMTPConstants.MAIL, State.Transaction).ifPresent(LifecycleUtil::dispose);
             Optional.ofNullable(smtpSession.getMimeMessageWriter()).ifPresent(LifecycleUtil::dispose);
         }

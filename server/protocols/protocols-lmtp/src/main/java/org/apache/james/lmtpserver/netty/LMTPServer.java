@@ -21,6 +21,7 @@ package org.apache.james.lmtpserver.netty;
 import org.apache.commons.configuration2.HierarchicalConfiguration;
 import org.apache.commons.configuration2.ex.ConfigurationException;
 import org.apache.commons.configuration2.tree.ImmutableNode;
+import org.apache.james.dnsservice.api.DNSService;
 import org.apache.james.lmtpserver.CoreCmdHandlerLoader;
 import org.apache.james.lmtpserver.jmx.JMXHandlersLoader;
 import org.apache.james.protocols.api.ProtocolSession;
@@ -34,6 +35,8 @@ import org.apache.james.protocols.netty.ChannelHandlerFactory;
 import org.apache.james.protocols.smtp.SMTPErrorMessages;
 import org.apache.james.protocols.smtp.SMTPProtocol;
 import org.apache.james.smtpserver.ExtendedSMTPSession;
+import org.apache.james.smtpserver.netty.ClientHostNameResolver;
+import org.apache.james.smtpserver.netty.ReverseDnsConfiguration;
 import org.apache.james.smtpserver.netty.SMTPChannelInboundHandler;
 import org.apache.james.util.Size;
 import org.slf4j.Logger;
@@ -60,10 +63,14 @@ public class LMTPServer extends AbstractProtocolAsyncServer implements LMTPServe
     private final LMTPConfigurationImpl lmtpConfig = new LMTPConfigurationImpl();
     private final LMTPMetricsImpl lmtpMetrics;
     private final ChannelGroup lmtpChannelGroup;
+    private final DNSService dns;
     private String lmtpGreeting;
+    private ReverseDnsConfiguration reverseDnsConfiguration = ReverseDnsConfiguration.DEFAULT;
+    private ClientHostNameResolver clientHostNameResolver;
 
-    public LMTPServer(LMTPMetricsImpl lmtpMetrics) {
+    public LMTPServer(LMTPMetricsImpl lmtpMetrics, DNSService dns) {
         this.lmtpMetrics = lmtpMetrics;
+        this.dns = dns;
         this.lmtpChannelGroup = new DefaultChannelGroup(GlobalEventExecutor.INSTANCE);
     }
 
@@ -75,6 +82,12 @@ public class LMTPServer extends AbstractProtocolAsyncServer implements LMTPServe
     @Override
     public String getServiceType() {
         return "LMTP Service";
+    }
+
+    @Override
+    protected void preInit() throws Exception {
+        super.preInit();
+        clientHostNameResolver = new ClientHostNameResolver(dns, reverseDnsConfiguration);
     }
 
     @Override
@@ -94,6 +107,7 @@ public class LMTPServer extends AbstractProtocolAsyncServer implements LMTPServe
             // get the lmtpGreeting
             lmtpGreeting = configuration.getString("lmtpGreeting", null);
 
+            reverseDnsConfiguration = ReverseDnsConfiguration.parse(configuration);
         }
     }
 
@@ -167,7 +181,7 @@ public class LMTPServer extends AbstractProtocolAsyncServer implements LMTPServe
                 return new ExtendedSMTPSession(lmtpConfig, transport);
             }
         };
-        return new SMTPChannelInboundHandler(transport, getEncryption(), proxyRequired, lmtpMetrics, lmtpChannelGroup);
+        return new SMTPChannelInboundHandler(transport, getEncryption(), proxyRequired, lmtpMetrics, lmtpChannelGroup, clientHostNameResolver);
     }
 
     @Override
