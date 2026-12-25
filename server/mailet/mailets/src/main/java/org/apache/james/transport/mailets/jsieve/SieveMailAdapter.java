@@ -27,7 +27,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 
 import jakarta.mail.Header;
@@ -37,7 +36,7 @@ import jakarta.mail.internet.MimeMessage;
 
 import org.apache.james.core.MailAddress;
 import org.apache.james.mime4j.field.address.LenientAddressParser;
-import org.apache.james.mime4j.utils.search.MessageMatcher;
+import org.apache.james.server.core.MailHeaders;
 import org.apache.james.server.core.MimeMessageInputStream;
 import org.apache.jsieve.SieveContext;
 import org.apache.jsieve.exception.SieveException;
@@ -53,7 +52,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.Lists;
 
 /**
  * <p>
@@ -262,18 +260,14 @@ public class SieveMailAdapter implements MailAdapter, EnvelopeAccessors, ActionC
     }
     
     /**
-     * Returns the sole recipient or null if there isn't one.
+     * Returns the recipient this script is evaluated for (RFC 5228 section 5.4).
      * 
      * @return String
      */
     public String getEnvelopeTo() {
-        return getMail().getRecipients()
-            .stream()
-            .flatMap(mailAddress -> mailAddress.toInternetAddress().stream())
+        return recipient.toInternetAddress()
             .map(InternetAddress::getAddress)
-            .filter(Objects::nonNull)
-            .findFirst()
-            .orElse(null);
+            .orElseGet(recipient::asString);
     }
     
     /**
@@ -364,41 +358,28 @@ public class SieveMailAdapter implements MailAdapter, EnvelopeAccessors, ActionC
 
     @Override
     public boolean isInBodyText(List<String> phrasesCaseInsensitive) throws SieveMailException {
-        try (InputStream messageStream = new MimeMessageInputStream(getMail().getMessage())) {
-            return MessageMatcher.builder()
-                .contentTypes(Lists.newArrayList("text/plain"))
-                .includeHeaders(false)
-                .caseInsensitive(false)
-                .searchContents(ImmutableList.copyOf(phrasesCaseInsensitive)).build()
-                .messageMatches(messageStream);
-        } catch (Exception e) {
-            throw new SieveMailException("Error searching in the mail content", e);
-        }
+        return isInBodyContent(ImmutableList.of("text/plain"), phrasesCaseInsensitive);
     }
 
     @Override
     public boolean isInBodyRaw(List<String> phrasesCaseInsensitive) throws SieveMailException {
-        try {
-            return MessageMatcher.builder()
-                .includeHeaders(false)
-                .caseInsensitive(false)
-                .ignoringMime(true)
-                .searchContents(ImmutableList.copyOf(phrasesCaseInsensitive)).build()
-                .messageMatches(getMail().getMessage().getInputStream());
+        // Not getInputStream(), that removes the transfer encoding, nor getRawInputStream(), that ignores body changes
+        try (InputStream messageStream = new MimeMessageInputStream(getMessage())) {
+            skipHeaders(messageStream);
+            return new BodyMatcher(phrasesCaseInsensitive).matchesRaw(messageStream);
         } catch (Exception e) {
             throw new SieveMailException("Error searching in the mail content", e);
         }
     }
 
+    private void skipHeaders(InputStream messageStream) throws MessagingException {
+        new MailHeaders(messageStream);
+    }
+
     @Override
     public boolean isInBodyContent(List<String> contentTypes, List<String> phrasesCaseInsensitive) throws SieveMailException {
-        try (InputStream messageStream = new MimeMessageInputStream(getMail().getMessage())) {
-            return MessageMatcher.builder()
-                .contentTypes(contentTypes)
-                .includeHeaders(false)
-                .caseInsensitive(false)
-                .searchContents(ImmutableList.copyOf(phrasesCaseInsensitive)).build()
-                .messageMatches(messageStream);
+        try (InputStream messageStream = new MimeMessageInputStream(getMessage())) {
+            return new BodyMatcher(phrasesCaseInsensitive).matchesParts(messageStream, contentTypes);
         } catch (Exception e) {
             throw new SieveMailException("Error searching in the mail content", e);
         }
