@@ -24,6 +24,8 @@ import static org.assertj.core.api.Assertions.tuple;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.util.Arrays;
+import java.util.Iterator;
+import java.util.stream.IntStream;
 
 import org.apache.james.dnsservice.api.DNSService;
 import org.apache.james.dnsservice.api.InMemoryDNSService;
@@ -32,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import org.opentest4j.TestAbortedException;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.net.InetAddresses;
 
 public class MXHostAddressIteratorTest {
     /**
@@ -160,6 +163,53 @@ public class MXHostAddressIteratorTest {
             .isFalse();
         assertThat(MXHostAddressIterator.forMxRecords(Arrays.asList("unknown.domain.tld").iterator(), dns, false, false).resolvesOnlyToThisServer())
             .isFalse();
+    }
+
+    @Test
+    void onlyTheFirstMxHostsShouldBeResolved() throws Exception {
+        ImmutableList<String> hosts = hosts(20);
+        Iterator<String> mxRecords = hosts.iterator();
+
+        assertThat(ImmutableList.copyOf(MXHostAddressIterator.forMxRecords(mxRecords, dnsResolving(hosts), false, false)))
+            .extracting(HostAddress::getHostName)
+            .containsExactlyElementsOf(hosts.subList(0, 10));
+        assertThat(ImmutableList.copyOf(mxRecords)).isEqualTo(hosts.subList(10, 20));
+    }
+
+    @Test
+    void onlyTheFirstAddressesOfAnMxHostShouldBeUsed() throws Exception {
+        ImmutableList<InetAddress> addresses = IntStream.rangeClosed(1, 20)
+            .mapToObj(i -> InetAddresses.forString("192.0.2." + i))
+            .collect(ImmutableList.toImmutableList());
+        DNSService dns = new InMemoryDNSService()
+            .registerRecord("mx1.domain.tld", addresses, ImmutableList.of(), ImmutableList.of())
+            .registerRecord("mx2.domain.tld", addresses.subList(0, 1), ImmutableList.of(), ImmutableList.of());
+
+        assertThat(ImmutableList.copyOf(MXHostAddressIterator.forMxRecords(Arrays.asList("mx1.domain.tld", "mx2.domain.tld").iterator(), dns, false, false)))
+            .extracting(HostAddress::getHostName)
+            .hasSize(11)
+            .endsWith("mx1.domain.tld", "mx2.domain.tld");
+    }
+
+    @Test
+    void everyGatewayShouldBeResolved() throws Exception {
+        ImmutableList<String> hosts = hosts(20);
+
+        assertThat(ImmutableList.copyOf(new MXHostAddressIterator(hosts.iterator(), dnsResolving(hosts), false)))
+            .extracting(HostAddress::getHostName)
+            .containsExactlyElementsOf(hosts);
+    }
+
+    private static ImmutableList<String> hosts(int count) {
+        return IntStream.rangeClosed(1, count)
+            .mapToObj(i -> "mx" + i + ".domain.tld")
+            .collect(ImmutableList.toImmutableList());
+    }
+
+    private static InMemoryDNSService dnsResolving(ImmutableList<String> hosts) {
+        InMemoryDNSService dns = new InMemoryDNSService();
+        hosts.forEach(host -> dns.registerRecord(host, ImmutableList.of(InetAddresses.forString("192.0.2.1")), ImmutableList.of(), ImmutableList.of()));
+        return dns;
     }
 
     @Test
