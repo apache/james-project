@@ -34,6 +34,7 @@ import org.apache.james.json.DTOConverter;
 import org.apache.james.mailbox.MailboxManager;
 import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.SubscriptionManager;
+import org.apache.james.mailbox.inmemory.DomainSharedMailboxesFixture;
 import org.apache.james.mailbox.inmemory.manager.InMemoryIntegrationResources;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.mailbox.store.StoreSubscriptionManager;
@@ -97,11 +98,13 @@ class SubscribeAllRequestToTaskTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        InMemoryIntegrationResources inMemoryIntegrationResources = InMemoryIntegrationResources.defaultResources();
+        // BOB reads the #shared mailboxes of shared@domain.tld without any ACL entry
+        InMemoryIntegrationResources inMemoryIntegrationResources = DomainSharedMailboxesFixture.resources();
         mailboxManager = inMemoryIntegrationResources.getMailboxManager();
         subscriptionManager = new StoreSubscriptionManager(inMemoryIntegrationResources.getMailboxManager().getMapperFactory(),
             inMemoryIntegrationResources.getMailboxManager().getMapperFactory(),
-            inMemoryIntegrationResources.getMailboxManager().getEventBus());
+            inMemoryIntegrationResources.getMailboxManager().getEventBus(),
+            inMemoryIntegrationResources.getStoreRightManager());
         DomainList domainList = mock(DomainList.class);
         Mockito.when(domainList.containsDomain(any())).thenReturn(true);
         MemoryUsersRepository usersRepository = MemoryUsersRepository.withVirtualHosting(domainList);
@@ -280,5 +283,28 @@ class SubscribeAllRequestToTaskTest {
             .body("completedDate", is(notNullValue()));
 
         assertThat(subscriptionManager.subscriptions(session)).isEmpty();
+    }
+
+    @Test
+    void subscribeAllMailboxesShouldNotHideTheMailboxesSubscribedByDefault() throws Exception {
+        mailboxManager.createMailbox(DomainSharedMailboxesFixture.TEMPLATES,
+            mailboxManager.createSystemSession(DomainSharedMailboxesFixture.SHARED_OWNER));
+
+        String taskId = with()
+            .queryParam("action", "subscribeAll")
+            .post()
+            .jsonPath()
+            .get("taskId");
+
+        given()
+            .basePath(TasksRoutes.BASE)
+        .when()
+            .get(taskId + "/await")
+        .then()
+            .body("status", is("completed"))
+            .body("additionalInformation.subscribedCount", is(0))
+            .body("additionalInformation.unsubscribedCount", is(0));
+
+        assertThat(subscriptionManager.subscriptions(session)).containsOnly(DomainSharedMailboxesFixture.TEMPLATES);
     }
 }

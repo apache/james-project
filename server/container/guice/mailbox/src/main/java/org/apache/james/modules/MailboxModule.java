@@ -21,6 +21,10 @@ package org.apache.james.modules;
 import org.apache.james.mailbox.SystemMailboxesProvider;
 import org.apache.james.mailbox.acl.MailboxACLResolver;
 import org.apache.james.mailbox.acl.UnionMailboxACLResolver;
+import org.apache.james.mailbox.store.ImplicitRightsProvider;
+import org.apache.james.mailbox.store.ImplicitRightsProviderAggregate;
+import org.apache.james.mailbox.store.PersonalImplicitRightsProvider;
+import org.apache.james.mailbox.store.SharedImplicitRightsProvider;
 import org.apache.james.mailbox.store.SystemMailboxesProviderImpl;
 import org.apache.james.modules.mailbox.AnnotationModule;
 import org.apache.james.modules.mailbox.MailReceptionHealthCheckModule;
@@ -47,6 +51,12 @@ public class MailboxModule extends AbstractModule {
 
         bind(UnionMailboxACLResolver.class).in(Scopes.SINGLETON);
         bind(MailboxACLResolver.class).to(UnionMailboxACLResolver.class);
+
+        bind(PersonalImplicitRightsProvider.class).in(Scopes.SINGLETON);
+        bind(SharedImplicitRightsProvider.class).in(Scopes.SINGLETON);
+        bind(ImplicitRightsProviderAggregate.class).in(Scopes.SINGLETON);
+        // Empty by default: an extension adds its own ways to share mailboxes, on top of the personal and shared ones
+        Multibinder.newSetBinder(binder(), ImplicitRightsProvider.class);
 
         bind(SystemMailboxesProviderImpl.class).in(Scopes.SINGLETON);
         bind(SystemMailboxesProvider.class).to(SystemMailboxesProviderImpl.class);

@@ -366,8 +366,13 @@ public class StoreMailboxManager implements MailboxManager {
 
     private Mono<Void> createSubscriptionIfNeeded(MailboxPath mailboxPath, CreateOption createOption, MailboxSession session) {
         if (createOption.equals(CreateOption.CREATE_SUBSCRIPTION)) {
-            return mailboxSessionMapperFactory.getSubscriptionMapper(session)
-                .saveReactive(new Subscription(session.getUser(), mailboxPath.asEscapedString()));
+            SubscriptionMapper subscriptionMapper = mailboxSessionMapperFactory.getSubscriptionMapper(session);
+            Subscription subscription = new Subscription(session.getUser(), mailboxPath.asEscapedString());
+            // A stored subscription would hide a mailbox the user is subscribed to by default
+            if (storeRightManager.isSubscribedByDefault(mailboxPath, session)) {
+                return subscriptionMapper.deleteReactive(subscription);
+            }
+            return subscriptionMapper.saveReactive(subscription);
         }
         return Mono.empty();
     }
@@ -705,8 +710,11 @@ public class StoreMailboxManager implements MailboxManager {
                 .collect(ImmutableSet.toImmutableSet())
                 .flatMap(subscribedMailboxes -> Flux.fromIterable(renamedResults)
                     .concatMap(renamedResult -> {
+                        Subscription renamedSubscription = new Subscription(toSession.getUser(), renamedResult.getDestinationPath().asEscapedString());
                         Function<Subscription, Mono<Void>> renameFunction = subscription -> subscriptionMapper.deleteReactive(subscription)
-                            .then(subscriptionMapper.saveReactive(new Subscription(toSession.getUser(), renamedResult.getDestinationPath().asEscapedString())));
+                            .then(storedSubscriptionKeepsItsMeaning(renamedResult, fromSession, toSession)
+                                ? subscriptionMapper.saveReactive(renamedSubscription)
+                                : subscriptionMapper.deleteReactive(renamedSubscription));
                         Subscription legacySubscription = new Subscription(fromSession.getUser(), renamedResult.getOriginPath().getName());
                         if (subscribedMailboxes.contains(legacySubscription.getMailbox())) {
                             return renameFunction.apply(legacySubscription);
@@ -721,6 +729,13 @@ public class StoreMailboxManager implements MailboxManager {
                     .thenReturn(renamedResults));
         }
         return Mono.just(renamedResults);
+    }
+
+    // Where the user is subscribed by default, a stored subscription means that they hid the mailbox. Moved between such a
+    // path and an ordinary one, it would hide a mailbox the user is subscribed to, or subscribe them to one they hid.
+    private boolean storedSubscriptionKeepsItsMeaning(MailboxRenamedResult renamedResult, MailboxSession fromSession, MailboxSession toSession) {
+        return storeRightManager.isSubscribedByDefault(renamedResult.getOriginPath(), fromSession)
+            == storeRightManager.isSubscribedByDefault(renamedResult.getDestinationPath(), toSession);
     }
 
     @Override
@@ -1022,7 +1037,7 @@ public class StoreMailboxManager implements MailboxManager {
 
     @Override
     public Flux<MailboxMetaData> search(MailboxQuery expression, MailboxSearchFetchType fetchType, MailboxSession session) {
-        Mono<List<Mailbox>> mailboxesMono = searchMailboxes(expression, session, Right.Lookup).collectList();
+        Mono<List<Mailbox>> mailboxesMono = storeRightManager.findMailboxes(expression, Right.Lookup, session).collectList();
 
         return mailboxesMono
             .publishOn(Schedulers.parallel())
@@ -1076,30 +1091,12 @@ public class StoreMailboxManager implements MailboxManager {
             .switchIfEmpty(Mono.just(MailboxCounters.empty(mailbox.getMailboxId())));
     }
 
-    private Flux<Mailbox> searchMailboxes(MailboxQuery mailboxQuery, MailboxSession session, Right right) {
-        MailboxMapper mailboxMapper = mailboxSessionMapperFactory.getMailboxMapper(session);
-        Flux<Mailbox> baseMailboxes = getBaseMailboxes(mailboxMapper, mailboxQuery, session);
-        Flux<Mailbox> delegatedMailboxes = getDelegatedMailboxes(mailboxMapper, mailboxQuery, right, session)
-            .filter(Throwing.predicate(mailbox -> storeRightManager.hasRight(mailbox, right, session)))
-            .filter(mailbox -> !mailbox.getUser().equals(session.getUser()));
-        return Flux.concat(baseMailboxes, delegatedMailboxes);
-    }
-
-    private Flux<Mailbox> getBaseMailboxes(MailboxMapper mailboxMapper,MailboxQuery mailboxQuery, MailboxSession session) {
-        if (mailboxQuery.isPrivateMailboxes(session)
-          || mailboxQuery.getNamespace().isEmpty() && mailboxQuery.getUser().isEmpty()) {
-            return mailboxMapper.findMailboxWithPathLike(toSingleUserQuery(mailboxQuery, session));
-        } else {
-            return Flux.empty();
-        }
-    }
-
     private Flux<MailboxId> accessibleMailboxIds(MultimailboxesSearchQuery.Namespace namespace, Right right, MailboxSession session) {
-        MailboxMapper mailboxMapper = mailboxSessionMapperFactory.getMailboxMapper(session);
-        Flux<MailboxId> baseMailboxes = mailboxMapper
-            .userMailboxes(session.getUser());
-        Flux<MailboxId> delegatedMailboxes = getDelegatedMailboxes(mailboxMapper, namespace, right, session);
-        return Flux.concat(baseMailboxes, delegatedMailboxes);
+        MailboxQuery.Builder queryBuilder = namespace.accessDelegatedMailboxes() ? MailboxQuery.builder() : MailboxQuery.privateMailboxesBuilder(session);
+        MailboxQuery query = queryBuilder.matchesAllMailboxNames().build();
+        return storeRightManager.findMailboxes(query, right, session)
+            .filter(query::matches)
+            .map(Mailbox::getMailboxId);
     }
 
     static MailboxQuery.UserBound toSingleUserQuery(MailboxQuery mailboxQuery, MailboxSession mailboxSession) {
@@ -1110,25 +1107,6 @@ public class StoreMailboxManager implements MailboxManager {
                 .includeChildren())
             .build()
             .asUserBound();
-    }
-
-    private Flux<Mailbox> getDelegatedMailboxes(MailboxMapper mailboxMapper, MailboxQuery mailboxQuery,
-                                                Right right, MailboxSession session) {
-        if (mailboxQuery.isPrivateMailboxes(session)) {
-            return Flux.empty();
-        }
-        return mailboxMapper.findNonPersonalMailboxes(session.getUser(), right);
-    }
-
-    private Flux<MailboxId> getDelegatedMailboxes(MailboxMapper mailboxMapper, MultimailboxesSearchQuery.Namespace namespace,
-                                                Right right, MailboxSession session) {
-        if (!namespace.accessDelegatedMailboxes()) {
-            return Flux.empty();
-        }
-        return mailboxMapper.findNonPersonalMailboxes(session.getUser(), right)
-            .filter(Throwing.predicate(mailbox -> storeRightManager.hasRight(mailbox, right, session)))
-            .filter(mailbox -> !mailbox.getUser().equals(session.getUser()))
-            .map(Mailbox::getMailboxId);
     }
 
     private MailboxMetaData toMailboxMetadata(MailboxSession session, Map<MailboxPath, Boolean> parentMap, Mailbox mailbox, MailboxCounters counters) throws UnsupportedRightException {

@@ -62,6 +62,24 @@
         <constructor-arg index="0" ref="messageMapperFactory" />
         <constructor-arg index="1" ref="aclResolver" />
         <constructor-arg index="2" ref="event-bus" />
+        <constructor-arg index="3" ref="implicitRightsProviders" />
+    </bean>
+
+    <bean id="implicitRightsProviders" class="org.apache.james.mailbox.store.ImplicitRightsProviderAggregate" >
+        <constructor-arg index="0">
+            <bean class="org.apache.james.mailbox.store.PersonalImplicitRightsProvider" >
+                <constructor-arg index="0" ref="aclResolver" />
+            </bean>
+        </constructor-arg>
+        <constructor-arg index="1">
+            <bean class="org.apache.james.mailbox.store.SharedImplicitRightsProvider" >
+                <constructor-arg index="0" ref="aclResolver" />
+            </bean>
+        </constructor-arg>
+        <!-- Other ways to share mailboxes: ImplicitRightsProvider beans -->
+        <constructor-arg index="2">
+            <set/>
+        </constructor-arg>
     </bean>
 
     <bean id="sessionProvider" class="org.apache.james.mailbox.store.SessionProviderImpl" >

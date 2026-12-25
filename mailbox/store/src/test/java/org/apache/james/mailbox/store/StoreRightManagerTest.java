@@ -244,6 +244,28 @@ class StoreRightManagerTest {
     }
 
     @Test
+    void filteredForSessionShouldBeEmptyWhenTheUserHasNoEntry() throws UnsupportedRightException {
+        MailboxACL acl = new MailboxACL()
+            .apply(MailboxACL.command().rights(Right.Read, Right.Write, Right.Administer).forUser(CEDRIC).asAddition());
+        MailboxACL actual = storeRightManager.filteredForSession(
+            new Mailbox(INBOX_ALICE, UID_VALIDITY, MAILBOX_ID), acl, MailboxSessionUtil.create(BOB));
+        assertThat(actual).isEqualTo(MailboxACL.EMPTY);
+    }
+
+    @Test
+    void filteredForSessionShouldBeIdentityWhenAProviderGrantsAdminister() throws UnsupportedRightException {
+        StoreRightManager testee = new StoreRightManager(mock(MailboxSessionMapperFactory.class), mailboxAclResolver, eventBus,
+            ImplicitRightsProviderAggregate.withDefaults(mailboxAclResolver,
+                new DomainImplicitRightsProvider("#Shared", "shared", new MailboxACL.Rfc4314Rights(Right.Lookup, Right.Administer))));
+        MailboxACL acl = new MailboxACL(new MailboxACL.Entry("cedric@domain.tld", Right.Read));
+        Mailbox mailbox = new Mailbox(new MailboxPath("#Shared", Username.of("shared@domain.tld"), "Templates"), UID_VALIDITY, MAILBOX_ID);
+        mailbox.setACL(acl);
+
+        assertThat(testee.filteredForSession(mailbox, acl, MailboxSessionUtil.create(Username.of("bob@domain.tld"))))
+            .isEqualTo(acl);
+    }
+
+    @Test
     void areDomainsDifferentShouldReturnTrueWhenOneHasDomainNotTheOther() {
         assertThat(storeRightManager.areDomainsDifferent("user@domain.org", Username.of("otherUser"))).isTrue();
     }
