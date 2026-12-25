@@ -147,7 +147,7 @@ public class DropListRoutes implements Routes {
             if (deniedEntityType == null || deniedEntityType.isEmpty()) {
                 return Optional.empty();
             } else {
-                return Optional.of(DeniedEntityType.valueOf(deniedEntityType.toUpperCase()));
+                return Optional.of(DeniedEntityType.valueOf(deniedEntityType.toUpperCase(Locale.US)));
             }
         } catch (IllegalArgumentException e) {
             throw ErrorResponder.builder()
@@ -177,7 +177,7 @@ public class DropListRoutes implements Routes {
 
     private OwnerScope checkValidOwnerScope(String ownerScope) {
         try {
-            return OwnerScope.valueOf(ownerScope.toUpperCase());
+            return OwnerScope.valueOf(ownerScope.toUpperCase(Locale.US));
         } catch (IllegalArgumentException e) {
             throw ErrorResponder.builder()
                 .statusCode(HttpStatus.BAD_REQUEST_400)
