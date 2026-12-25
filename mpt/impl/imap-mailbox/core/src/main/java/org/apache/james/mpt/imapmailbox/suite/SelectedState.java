@@ -67,6 +67,20 @@ public abstract class SelectedState implements ImapTestConstants {
     }
 
     @Test
+    public void replaceShouldNotRemoveOtherMessagesWhenTheMessageIsUnknown() throws Exception {
+        simpleScriptedTestProtocol
+            .withLocale(Locale.US)
+            .run("ReplaceUnknownMessage");
+    }
+
+    @Test
+    public void uidReplaceShouldNotRemoveTheReplacementWhenItIsAssignedTheRequestedUid() throws Exception {
+        simpleScriptedTestProtocol
+            .withLocale(Locale.US)
+            .run("ReplaceNextUid");
+    }
+
+    @Test
     public void replaceInASharedMailboxShouldBeRejectedWithoutDeleteMessagesRight() throws Exception {
         sharedMailboxScriptedTestProtocol("lrswipe")
             .run("ReplaceSharedMailboxWithoutDeleteMessagesRight");

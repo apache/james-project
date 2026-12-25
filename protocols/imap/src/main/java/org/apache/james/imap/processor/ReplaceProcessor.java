@@ -28,7 +28,6 @@ import jakarta.mail.Flags;
 
 import org.apache.james.imap.api.display.HumanReadableText;
 import org.apache.james.imap.api.message.Capability;
-import org.apache.james.imap.api.message.IdRange;
 import org.apache.james.imap.api.message.UidRange;
 import org.apache.james.imap.api.message.response.StatusResponse.ResponseCode;
 import org.apache.james.imap.api.message.response.StatusResponseFactory;
@@ -53,7 +52,6 @@ import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.mailbox.model.UidValidity;
 import org.apache.james.metrics.api.MetricFactory;
 import org.apache.james.util.MDCBuilder;
-import org.apache.james.util.streams.Iterators;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -106,8 +104,11 @@ public class ReplaceProcessor extends AbstractMailboxProcessor<ReplaceRequest> i
         }
         // Checked upfront so that the replacement is not appended when the base message can not be removed
         return assertCanRemoveMessagesInSelectedMailbox(session)
-            .then(append(session, responder, messageIn, datetime, flags, mailboxPath, mailboxManager))
-            .then(deleteBaseMessage(request, session))
+            .then(Mono.fromCallable(() -> baseMessageUid(request, session.getSelected())))
+            .flatMap(baseMessageUid -> append(session, responder, messageIn, datetime, flags, mailboxPath, mailboxManager)
+                // An unknown UID may be the one assigned to the replacement, which must be kept
+                .filter(replacement -> !isInSelectedMailbox(replacement, baseMessageUid, session))
+                .flatMap(replacement -> deleteBaseMessage(baseMessageUid, session)))
             .then(Mono.defer(() -> unsolicitedResponses(session, responder, request.isUseUid())))
             .then(Mono.fromRunnable(() -> okComplete(request, responder))).then()
             .doOnEach(logOnError(MailboxNotFoundException.class, e -> LOGGER.debug("Append failed for mailbox {}", mailboxPath, e)))
@@ -142,7 +143,7 @@ public class ReplaceProcessor extends AbstractMailboxProcessor<ReplaceRequest> i
             });
     }
 
-    private Mono<Void> append(ImapSession session, Responder responder, Content messageIn, Date datetime, Flags flags, MailboxPath mailboxPath, MailboxManager mailboxManager) {
+    private Mono<ComposedMessageId> append(ImapSession session, Responder responder, Content messageIn, Date datetime, Flags flags, MailboxPath mailboxPath, MailboxManager mailboxManager) {
         return Mono.from(mailboxManager.getMailboxReactive(mailboxPath, session.getMailboxSession()))
             .flatMap(mailbox -> appendToMailbox(messageIn, datetime, flags, session, mailbox, responder));
     }
@@ -159,22 +160,33 @@ public class ReplaceProcessor extends AbstractMailboxProcessor<ReplaceRequest> i
             .then();
     }
 
-    private Mono<Void> deleteBaseMessage(ReplaceRequest request, ImapSession session) {
-        try {
-            ImmutableList<MessageUid> uids = Iterators.toStream(messageRange(session.getSelected(), new IdRange(request.getId()), request.isUseUid())
-                    .orElseThrow(() -> new MessageRangeException((request.getId() + " is an invalid range")))
-                    .iterator())
-                .collect(ImmutableList.toImmutableList());
-
-            return getSelectedMailboxReactive(session)
-                .flatMap(messageManager -> messageManager.deleteReactive(uids, session.getMailboxSession()))
-                .then(Mono.fromRunnable(() -> uids.forEach(session.getSelected()::removeRecent)));
-        } catch (MessageRangeException e) {
-            return Mono.error(e);
-        }
+    private boolean isInSelectedMailbox(ComposedMessageId message, MessageUid uid, ImapSession session) {
+        return message.getUid().equals(uid)
+            && message.getMailboxId().equals(session.getSelected().getMailboxId());
     }
 
-    private Mono<Void> appendToMailbox(Content message, Date datetime, Flags flagsToBeSet, ImapSession session, MessageManager mailbox, Responder responder) {
+    private Mono<Void> deleteBaseMessage(MessageUid uid, ImapSession session) {
+        return getSelectedMailboxReactive(session)
+            .flatMap(messageManager -> messageManager.deleteReactive(ImmutableList.of(uid), session.getMailboxSession()))
+            .then(Mono.fromRunnable(() -> session.getSelected().removeRecent(uid)));
+    }
+
+    // Not resolved as a range: REPLACE targets a single message, for which Long.MAX_VALUE does not stand for '*'
+    private MessageUid baseMessageUid(ReplaceRequest request, SelectedMailbox selected) throws MessageRangeException {
+        long id = request.getId();
+        if (request.isUseUid()) {
+            // https://datatracker.ietf.org/doc/html/rfc3501#section-6.4.8
+            //      A non-existent unique identifier is ignored without any error message generated.
+            return MessageUid.of(id);
+        }
+        if (id > selected.existsCount()) {
+            throw new MessageRangeException("No message found with msn " + id);
+        }
+        return selected.uid((int) id)
+            .orElseThrow(() -> new MessageRangeException("No message found with msn " + id));
+    }
+
+    private Mono<ComposedMessageId> appendToMailbox(Content message, Date datetime, Flags flagsToBeSet, ImapSession session, MessageManager mailbox, Responder responder) {
         MailboxSession mailboxSession = session.getMailboxSession();
         SelectedMailbox selectedMailbox = session.getSelected();
         boolean isSelectedMailbox = selectedMailbox.getMailboxId().equals(mailbox.getId());
@@ -199,9 +211,8 @@ public class ReplaceProcessor extends AbstractMailboxProcessor<ReplaceRequest> i
                 ResponseCode responseCode = ResponseCode.appendUid(uidValidity, new UidRange[]{new UidRange(messageId.getUid())});
                 responder.respond(getStatusResponseFactory()
                     .untaggedOk(HumanReadableText.REPLACE_READY, responseCode));
-                return null;
-            }))
-            .then();
+                return messageId;
+            }));
     }
 
     @Override
