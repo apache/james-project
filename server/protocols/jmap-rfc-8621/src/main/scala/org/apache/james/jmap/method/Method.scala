@@ -68,43 +68,19 @@ trait DeferredCreationReferences {
 }
 
 object DeferredCreationReferences {
-  /** `update` keys and `destroy` entries that reference a creation id created by the same call. */
-  def sameCallTargetPaths(arguments: Arguments, processingContext: ProcessingContext): Set[JsPath] = {
-    val createdByThisCall = processingContext.declaredCreationIds(arguments.value)
-    def isCreatedByThisCall(value: String): Boolean = value.startsWith("#") && createdByThisCall.contains(value.substring(1))
-
-    if (createdByThisCall.isEmpty) {
-      Set.empty
-    } else {
-      keyPaths(arguments, "update", isCreatedByThisCall) ++ elementPaths(arguments, "destroy", isCreatedByThisCall)
-    }
-  }
-
   /** Every `update` key and `destroy` entry, so that the method resolves each target exactly once. */
   def allTargetPaths(arguments: Arguments): Set[JsPath] =
-    keyPaths(arguments, "update", _ => true) ++ elementPaths(arguments, "destroy", _ => true)
+    keyPaths(arguments, "update") ++ elementPaths(arguments, "destroy")
 
-  private def keyPaths(arguments: Arguments, property: String, selected: String => Boolean): Set[JsPath] =
+  private def keyPaths(arguments: Arguments, property: String): Set[JsPath] =
     (arguments.value \ property).asOpt[JsObject]
-      .map(_.keys.filter(selected).map(key => JsPath \ property \ key).toSet)
+      .map(_.keys.map(key => JsPath \ property \ key).toSet)
       .getOrElse(Set.empty)
 
-  private def elementPaths(arguments: Arguments, property: String, selected: String => Boolean): Set[JsPath] =
+  private def elementPaths(arguments: Arguments, property: String): Set[JsPath] =
     (arguments.value \ property).asOpt[JsArray]
-      .map(_.value.zipWithIndex.collect { case (JsString(value), index) if selected(value) => (JsPath \ property)(index) }.toSet)
+      .map(_.value.zipWithIndex.collect { case (JsString(_), index) => (JsPath \ property)(index) }.toSet)
       .getOrElse(Set.empty)
-}
-
-/**
- * A `/set` method whose update and destroy performers do not resolve creation references themselves.
- *
- * A target referencing a creation id that the same call creates is left as `#creationId`: the incoming context maps it
- * to an older object, while RFC 8620 §5.3 processes creates before updates and destroys. The method then reports it as
- * not updated or not destroyed instead of acting on the older object.
- */
-trait SameCallCreationTargets extends DeferredCreationReferences {
-  override def deferredCreationReferencePaths(arguments: Arguments, processingContext: ProcessingContext): Set[JsPath] =
-    DeferredCreationReferences.sameCallTargetPaths(arguments, processingContext)
 }
 
 /**

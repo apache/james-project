@@ -20,7 +20,6 @@
 package org.apache.james.jmap.json
 
 import cats.implicits._
-import eu.timepit.refined
 import eu.timepit.refined.collection.NonEmpty
 import eu.timepit.refined.refineV
 import eu.timepit.refined.types.string.NonEmptyString
@@ -193,9 +192,9 @@ class EmailSetSerializer @Inject()(messageIdFactory: MessageId.Factory, mailboxI
   }
 
   private implicit val updatesMapReads: Reads[Map[UnparsedMessageId, JsObject]] =
-    accumulatingMapReads[UnparsedMessageId, JsObject] {string => refineV[IdConstraint](string)
-      .fold(e => JsError(s"messageId needs to match id constraints: $e"),
-        id => JsSuccess(UnparsedMessageId(id))) }
+    accumulatingMapReads[UnparsedMessageId, JsObject] {string => UnparsedMessageId.validate(string)
+      .fold(e => JsError(s"messageId needs to match id constraints: ${e.getMessage}"),
+        id => JsSuccess(id)) }
 
   private implicit val createsMapReads: Reads[Map[EmailCreationId, JsObject]] =
     accumulatingMapReads[EmailCreationId, JsObject] {s => refineV[IdConstraint](s)
@@ -223,12 +222,12 @@ class EmailSetSerializer @Inject()(messageIdFactory: MessageId.Factory, mailboxI
         blobId => JsSuccess(blobId))
     case _ => JsError("blobId needs to be represented by a JsString")
   }
-  private implicit val unparsedMessageIdWrites: Writes[UnparsedMessageId] = valueWrites[UnparsedMessageId]
+  private implicit val unparsedMessageIdWrites: Writes[UnparsedMessageId] = UnparsedMessageId.format
   private implicit val unparsedMessageIdReads: Reads[UnparsedMessageId] = {
-    case JsString(string) => refined.refineV[IdConstraint](string)
+    case JsString(string) => UnparsedMessageId.validate(string)
       .fold(
-        e => JsError(s"messageId does not match Id constraints: $e"),
-        id => JsSuccess(UnparsedMessageId(id)))
+        e => JsError(s"messageId does not match Id constraints: ${e.getMessage}"),
+        id => JsSuccess(id))
     case _ => JsError("messageId needs to be represented by a JsString")
   }
   private implicit val unitWrites: Writes[Unit] = _ => JsNull

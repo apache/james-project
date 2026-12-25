@@ -3499,6 +3499,7 @@ trait EmailSubmissionSetMethodContract {
     val response = post(
       s"""{
          |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission"],
+         |  "createdIds": {"k1490": "$previousSubmissionId"},
          |  "methodCalls": [
          |     ["EmailSubmission/set", {
          |       "accountId": "$bobAccountId",
@@ -3562,6 +3563,7 @@ trait EmailSubmissionSetMethodContract {
     val response = post(
       s"""{
          |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission"],
+         |  "createdIds": {"k1490": "$previousSubmissionId"},
          |  "methodCalls": [
          |     ["EmailSubmission/set", {
          |       "accountId": "$bobAccountId",
@@ -3587,6 +3589,254 @@ trait EmailSubmissionSetMethodContract {
                     |  "$submissionId": {
                     |    "type": "forbidden",
                     |    "description": "EmailSubmission $submissionId cannot be destroyed as EmailSubmissions are not stored"
+                    |  }
+                    |}""".stripMargin)
+  }
+
+  private def previousSubmissionId: String = "c41d3b57-7d2b-4de1-b0b9-0e4e54fa4b4f"
+
+  private def appendAnotherDraft(server: GuiceJamesServer, subject: String): MessageId =
+    server.getProbe(classOf[MailboxProbeImpl]).appendMessage(bobUsername.asString(), MailboxPath.forUser(bobUsername, DefaultMailboxes.DRAFTS),
+        AppendCommand.builder().build(Message.Builder
+          .of
+          .setSubject(subject)
+          .setSender(bobUsername.asString)
+          .setFrom(bobUsername.asString)
+          .setTo(andreUsername.asString)
+          .setBody("testmail", StandardCharsets.UTF_8)
+          .build))
+      .getMessageId
+
+  private def submissionCreation(messageId: MessageId): String =
+    s"""{
+       |  "emailId": "${messageId.serialize}",
+       |  "identityId": "${identityIdOf(bobUsername)}",
+       |  "envelope": {
+       |    "mailFrom": {"email": "${bobUsername.asString}"},
+       |    "rcptTo": [{"email": "${andreUsername.asString}"}]
+       |  }
+       |}""".stripMargin
+
+  private def submitInAPreviousRequest(messageId: MessageId): String = {
+    val response = post(
+      s"""{
+         |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission"],
+         |  "methodCalls": [["EmailSubmission/set", {"accountId": "$bobAccountId", "create": {"previous": ${submissionCreation(messageId)}}}, "c1"]]
+         |}""".stripMargin)
+    (Json.parse(response) \ "methodResponses" \ 0 \ 1 \ "created" \ "previous" \ "id").as[String]
+  }
+
+  @Test
+  def updateShouldTargetThePreviousMappingWhenTheSameCallCreationFails(): Unit = {
+    val response = post(
+      s"""{
+         |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission"],
+         |  "createdIds": {"x": "$previousSubmissionId"},
+         |  "methodCalls": [["EmailSubmission/set", {
+         |    "accountId": "$bobAccountId",
+         |    "create": {"x": ${submissionCreation(randomMessageId)}},
+         |    "update": {"#x": {"undoStatus": "canceled"}}
+         |  }, "c1"]]
+         |}""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{
+                    |  "accountId": "$bobAccountId",
+                    |  "newState": "${INSTANCE.value}",
+                    |  "notCreated": {"x": {"type": "invalidProperties", "description": "$${json-unit.any-string}", "properties": ["emailId"]}},
+                    |  "notUpdated": {
+                    |    "$previousSubmissionId": {
+                    |      "type": "notFound",
+                    |      "description": "EmailSubmission $previousSubmissionId was not found"
+                    |    }
+                    |  }
+                    |}""".stripMargin)
+  }
+
+  @Test
+  def destroyShouldTargetThePreviousMappingWhenTheSameCallCreationFails(): Unit = {
+    val response = post(
+      s"""{
+         |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission"],
+         |  "createdIds": {"x": "$previousSubmissionId"},
+         |  "methodCalls": [["EmailSubmission/set", {
+         |    "accountId": "$bobAccountId",
+         |    "create": {"x": ${submissionCreation(randomMessageId)}},
+         |    "destroy": ["#x"]
+         |  }, "c1"]]
+         |}""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(s"""{
+                    |  "accountId": "$bobAccountId",
+                    |  "newState": "${INSTANCE.value}",
+                    |  "notCreated": {"x": {"type": "invalidProperties", "description": "$${json-unit.any-string}", "properties": ["emailId"]}},
+                    |  "notDestroyed": {
+                    |    "$previousSubmissionId": {
+                    |      "type": "notFound",
+                    |      "description": "EmailSubmission $previousSubmissionId was not found"
+                    |    }
+                    |  }
+                    |}""".stripMargin)
+  }
+
+  @Test
+  def destroyShouldReportAnUnresolvedReferenceAsInvalidArguments(): Unit = {
+    val response = post(
+      s"""{
+         |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission"],
+         |  "methodCalls": [["EmailSubmission/set", {
+         |    "accountId": "$bobAccountId",
+         |    "create": {"x": ${submissionCreation(randomMessageId)}},
+         |    "destroy": ["#x"]
+         |  }, "c1"]]
+         |}""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].notDestroyed")
+      .isEqualTo(s"""{"#x": {"type": "invalidArguments", "description": "Unable to resolve email submission reference '#x': no successful creation is recorded for creation ID 'x'"}}""")
+  }
+
+  @Test
+  def updateShouldRejectAConflictBetweenAReferenceAndItsResolvedIdBeforeSending(server: GuiceJamesServer): Unit = {
+    val andreInboxId = server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(andreUsername))
+    val rejectedMessageId = appendDraft(server)
+
+    val response = post(
+      s"""{
+         |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission"],
+         |  "createdIds": {"x": "$previousSubmissionId"},
+         |  "methodCalls": [["EmailSubmission/set", {
+         |    "accountId": "$bobAccountId",
+         |    "create": {"y": ${submissionCreation(rejectedMessageId)}},
+         |    "update": {
+         |      "#x": {"undoStatus": "canceled"},
+         |      "$previousSubmissionId": {"undoStatus": "canceled"}
+         |    }
+         |  }, "c1"]]
+         |}""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses")
+      .isEqualTo(s"""[[
+                    |  "error", {
+                    |    "type": "invalidArguments",
+                    |    "description": "Multiple update keys resolve to the same email submission: '#x', '$previousSubmissionId'"
+                    |  }, "c1"
+                    |]]""".stripMargin)
+
+    // The rejected mail would be delivered before this one
+    submitInAPreviousRequest(appendAnotherDraft(server, "sent afterwards"))
+    andreInboxShouldOnlyContain(server, andreInboxId, "sent afterwards")
+  }
+
+  @Test
+  def onSuccessDestroyEmailShouldTargetTheEmailOfTheSubmissionCreatedByTheSameCall(server: GuiceJamesServer): Unit = {
+    val previousMessageId = appendDraft(server)
+    val messageId = appendAnotherDraft(server, "created")
+    val previousSubmission = submitInAPreviousRequest(previousMessageId)
+
+    val response = post(
+      s"""{
+         |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission"],
+         |  "createdIds": {"x": "$previousSubmission"},
+         |  "methodCalls": [
+         |    ["EmailSubmission/set", {
+         |      "accountId": "$bobAccountId",
+         |      "create": {"x": ${submissionCreation(messageId)}},
+         |      "onSuccessDestroyEmail": ["#x"]
+         |    }, "c1"],
+         |    ["Email/get", {"accountId": "$bobAccountId", "ids": ["${previousMessageId.serialize}", "${messageId.serialize}"], "properties": ["id"]}, "c2"]
+         |  ]
+         |}""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[1][1].destroyed")
+      .isEqualTo(s"""["${messageId.serialize}"]""")
+    assertThatJson(response)
+      .inPath("methodResponses[2][1]")
+      .isEqualTo(s"""{
+                    |  "accountId": "$bobAccountId",
+                    |  "state": "$${json-unit.ignore}",
+                    |  "list": [{"id": "${previousMessageId.serialize}"}],
+                    |  "notFound": ["${messageId.serialize}"]
+                    |}""".stripMargin)
+  }
+
+  @Test
+  def onSuccessUpdateEmailShouldNotTouchTheEmailOfThePreviousMappingWhenTheSameCallCreationFails(server: GuiceJamesServer): Unit = {
+    val previousMessageId = appendDraft(server)
+    val previousSubmission = submitInAPreviousRequest(previousMessageId)
+
+    val response = post(
+      s"""{
+         |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission"],
+         |  "createdIds": {"x": "$previousSubmission"},
+         |  "methodCalls": [
+         |    ["EmailSubmission/set", {
+         |      "accountId": "$bobAccountId",
+         |      "create": {"x": ${submissionCreation(randomMessageId)}},
+         |      "onSuccessUpdateEmail": {"#x": {"keywords/$$seen": true}}
+         |    }, "c1"],
+         |    ["Email/get", {"accountId": "$bobAccountId", "ids": ["${previousMessageId.serialize}"], "properties": ["keywords"]}, "c2"]
+         |  ]
+         |}""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[*][0]")
+      .isEqualTo("""["EmailSubmission/set", "Email/get"]""")
+    assertThatJson(response)
+      .inPath("methodResponses[1][1].list")
+      .isEqualTo(s"""[{"id": "${previousMessageId.serialize}", "keywords": {}}]""")
+  }
+
+  @Test
+  def destroyShouldResolveACreationReferenceOfMaximalLength(server: GuiceJamesServer): Unit = {
+    val messageId = appendDraft(server)
+    val creationId = "x" * 255
+    val response = post(
+      s"""{
+         |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission"],
+         |  "methodCalls": [["EmailSubmission/set", {
+         |    "accountId": "$bobAccountId",
+         |    "create": {"$creationId": ${submissionCreation(messageId)}},
+         |    "destroy": ["#$creationId"]
+         |  }, "c1"]]
+         |}""".stripMargin)
+
+    val submissionId = (Json.parse(response) \ "methodResponses" \ 0 \ 1 \ "created" \ creationId \ "id").as[String]
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].notDestroyed")
+      .isEqualTo(s"""{
+                    |  "$submissionId": {
+                    |    "type": "forbidden",
+                    |    "description": "EmailSubmission $submissionId cannot be destroyed as EmailSubmissions are not stored"
+                    |  }
+                    |}""".stripMargin)
+  }
+
+  @Test
+  def updateShouldResolveACreationReferenceOfMaximalLength(): Unit = {
+    val creationId = "x" * 255
+    val response = post(
+      s"""{
+         |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission"],
+         |  "createdIds": {"$creationId": "$previousSubmissionId"},
+         |  "methodCalls": [["EmailSubmission/set", {
+         |    "accountId": "$bobAccountId",
+         |    "update": {"#$creationId": {"undoStatus": "canceled"}}
+         |  }, "c1"]]
+         |}""".stripMargin)
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].notUpdated")
+      .isEqualTo(s"""{
+                    |  "$previousSubmissionId": {
+                    |    "type": "notFound",
+                    |    "description": "EmailSubmission $previousSubmissionId was not found"
                     |  }
                     |}""".stripMargin)
   }

@@ -176,6 +176,16 @@ object EmailSubmissionSetMethod {
         SetError.serverFail(SetErrorDescription(exception.getMessage))
     }
   }
+  private[method] val targetKeys: SetTargetResolver.TargetKeys[UnparsedEmailSubmissionId] =
+    SetTargetResolver.TargetKeys("email submission", _.id.value, serverId => UnparsedEmailSubmissionId(serverId.value))
+
+  private def conflictingUpdateTargets(request: EmailSubmissionSetRequest, context: ProcessingContext): Either[IllegalArgumentException, Unit] =
+    SetTargetResolver.conflictingUpdateTargets(
+      targets = request.update.toSeq.flatMap(_.keys),
+      localCreationIds = request.create.toSeq.flatMap(_.keys).map(id => ClientId(id.id)).toSet,
+      keys = targetKeys,
+      context = context)
+
   case class CreationResults(created: Seq[CreationResult]) {
     private lazy val resultsByCreationId: util.TreeMap[String, CreationResult] = {
       val results: util.TreeMap[String, CreationResult] = new util.TreeMap()
@@ -198,9 +208,10 @@ object EmailSubmissionSetMethod {
       }
       .toMap
 
-    def createdSubmission(id: UnparsedEmailSubmissionId): Option[EmailSubmissionId] =
-      created.collectFirst {
-        case success: CreationSuccess if id.id.value.equals("#" + success.emailSubmissionCreationId.id.value) => success.emailSubmissionCreationResponse.id
+    def isCreated(id: UnparsedEmailSubmissionId): Boolean =
+      created.exists {
+        case success: CreationSuccess => success.emailSubmissionCreationResponse.id.value.value.equals(id.id.value)
+        case _ => false
       }
 
     def resolveMessageId(creationId: IdOrCreationReference): Either[IllegalArgumentException, Option[MessageId]] = {
@@ -274,7 +285,7 @@ class EmailSubmissionSetMethod @Inject()(serializer: EmailSubmissionSetSerialize
                                          @Named("supportsDelaySends") supportsDelaySends: Boolean,
                                          val metricFactory: MetricFactory,
                                          val sessionSupplier: SessionSupplier,
-                                         val sessionTranslator: SessionTranslator) extends MethodRequiringAccountId[EmailSubmissionSetRequest] with SameCallCreationTargets with Startable {
+                                         val sessionTranslator: SessionTranslator) extends MethodRequiringAccountId[EmailSubmissionSetRequest] with PostCreateTargets with Startable {
   private val validations: Seq[EmailSubmissionSetValidation] = javaValidations.asScala.toSeq
 
   override val methodName: MethodName = MethodName("EmailSubmission/set")
@@ -287,6 +298,10 @@ class EmailSubmissionSetMethod @Inject()(serializer: EmailSubmissionSetSerialize
       .recover(e => LOGGER.debug("error closing queue", e))
 
   override def doProcess(capabilities: Set[CapabilityIdentifier], invocation: InvocationWithContext, mailboxSession: MailboxSession, request: EmailSubmissionSetRequest): SFlux[InvocationWithContext] =
+    EmailSubmissionSetMethod.conflictingUpdateTargets(request, invocation.processingContext)
+      .fold(error => SFlux.error[InvocationWithContext](error), _ => process(capabilities, invocation, mailboxSession, request))
+
+  private def process(capabilities: Set[CapabilityIdentifier], invocation: InvocationWithContext, mailboxSession: MailboxSession, request: EmailSubmissionSetRequest): SFlux[InvocationWithContext] =
     create(request, mailboxSession, invocation.processingContext)
       .flatMapMany(createdResults => {
         val explicitInvocation: InvocationWithContext = InvocationWithContext(
@@ -297,8 +312,8 @@ class EmailSubmissionSetMethod @Inject()(serializer: EmailSubmissionSetSerialize
               newState = UuidState.INSTANCE,
               created = Some(createdResults._1.retrieveCreated).filter(_.nonEmpty),
               notCreated = Some(createdResults._1.retrieveErrors).filter(_.nonEmpty),
-              notUpdated = request.update.map(_.keySet.map(id => notUpdated(id, createdResults._1)).toMap).filter(_.nonEmpty),
-              notDestroyed = request.destroy.map(_.map(id => notDestroyed(id, createdResults._1)).toMap).filter(_.nonEmpty)))
+              notUpdated = request.update.map(updates => notUpdated(updates.keys.toSeq, createdResults._1, createdResults._2)).filter(_.nonEmpty),
+              notDestroyed = request.destroy.map(ids => notDestroyed(ids, createdResults._1, createdResults._2)).filter(_.nonEmpty)))
               .as[JsObject]),
             methodCallId = invocation.invocation.methodCallId),
           processingContext = createdResults._2)
@@ -317,19 +332,36 @@ class EmailSubmissionSetMethod @Inject()(serializer: EmailSubmissionSetSerialize
 
   /**
    * Sent mails cannot be canceled and EmailSubmission storage is not implemented: neither update nor destroy can succeed.
-   * Submissions created by this very call are known (and already sent); any other id is unknown.
+   * Targets are resolved with the context recorded after the creates: submissions created by this very call are known
+   * (and already sent); any other id is unknown.
    */
-  private def notUpdated(id: UnparsedEmailSubmissionId, creationResults: CreationResults): (UnparsedEmailSubmissionId, SetError) =
-    creationResults.createdSubmission(id)
-      .map(submissionId => UnparsedEmailSubmissionId(submissionId.value) -> SetError(EmailSubmissionSetMethod.cannotUnsend,
-        SetErrorDescription(s"EmailSubmission ${submissionId.value.value} was already sent and can no longer be canceled"), None))
-      .getOrElse(id -> notFound(id))
+  private def notUpdated(targets: Seq[UnparsedEmailSubmissionId], creationResults: CreationResults,
+                         processingContext: ProcessingContext): Map[UnparsedEmailSubmissionId, SetError] =
+    SetTargetResolver.updates(targets.map(_ -> ()), EmailSubmissionSetMethod.targetKeys, processingContext)
+      .map(target => target.errorKey -> target.resolution.fold(invalidTarget, _ =>
+        if (creationResults.isCreated(target.errorKey)) {
+          SetError(EmailSubmissionSetMethod.cannotUnsend,
+            SetErrorDescription(s"EmailSubmission ${target.errorKey.id.value} was already sent and can no longer be canceled"), None)
+        } else {
+          notFound(target.errorKey)
+        }))
+      .toMap
 
-  private def notDestroyed(id: UnparsedEmailSubmissionId, creationResults: CreationResults): (UnparsedEmailSubmissionId, SetError) =
-    creationResults.createdSubmission(id)
-      .map(submissionId => UnparsedEmailSubmissionId(submissionId.value) -> SetError.forbidden(
-        SetErrorDescription(s"EmailSubmission ${submissionId.value.value} cannot be destroyed as EmailSubmissions are not stored")))
-      .getOrElse(id -> notFound(id))
+  private def notDestroyed(targets: Seq[UnparsedEmailSubmissionId], creationResults: CreationResults,
+                           processingContext: ProcessingContext): Map[UnparsedEmailSubmissionId, SetError] =
+    SetTargetResolver.destroys(targets, EmailSubmissionSetMethod.targetKeys, processingContext)
+      .map(target => target.errorKey -> target.resolution.fold(invalidTarget, _ =>
+        if (creationResults.isCreated(target.errorKey)) {
+          SetError.forbidden(SetErrorDescription(s"EmailSubmission ${target.errorKey.id.value} cannot be destroyed as EmailSubmissions are not stored"))
+        } else {
+          notFound(target.errorKey)
+        }))
+      .toMap
+
+  private def invalidTarget(e: Throwable): SetError = {
+    LOGGER.info("EmailSubmission/set target is invalid: {}", e.getMessage)
+    SetError.invalidArguments(SetErrorDescription(e.getMessage))
+  }
 
   private def notFound(id: UnparsedEmailSubmissionId): SetError =
     SetError.notFound(SetErrorDescription(s"EmailSubmission ${id.id.value} was not found"))
