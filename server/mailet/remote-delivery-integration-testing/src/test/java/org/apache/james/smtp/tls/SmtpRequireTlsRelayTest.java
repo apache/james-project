@@ -165,7 +165,6 @@ class SmtpRequireTlsRelayTest {
                         .addProperty("delayTime", "3 * 10 ms")
                         .addProperty("maxRetries", "1")
                         .addProperty("maxDnsProblemRetries", "0")
-                        .addProperty("deliveryThreads", "2")
                         .addProperty("sendpartial", "true"));
     }
 

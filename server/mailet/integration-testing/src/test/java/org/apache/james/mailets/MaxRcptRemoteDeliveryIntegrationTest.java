@@ -107,7 +107,6 @@ class MaxRcptRemoteDeliveryIntegrationTest {
                         .addProperty("delayTime", "3 * 100 ms")
                         .addProperty("maxRetries", "3")
                         .addProperty("maxDnsProblemRetries", "0")
-                        .addProperty("deliveryThreads", "1")
                         .addProperty("sendpartial", "true"))))
             .withSmtpConfiguration(SmtpConfiguration.builder()
                 .withAutorizedAddresses("0.0.0.0/0.0.0.0"))

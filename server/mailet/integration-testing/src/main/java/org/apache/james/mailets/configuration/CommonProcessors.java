@@ -116,7 +116,6 @@ public class CommonProcessors {
                         .addProperty("delayTime", "5000, 100000, 500000")
                         .addProperty("maxRetries", "3")
                         .addProperty("maxDnsProblemRetries", "0")
-                        .addProperty("deliveryThreads", "10")
                         .addProperty("sendpartial", "true")
                         .addProperty("bounceProcessor", "bounces"))
                 .addMailet(MailetConfiguration.builder()

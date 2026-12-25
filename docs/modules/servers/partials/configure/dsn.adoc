@@ -109,7 +109,6 @@ not imply they read it.</messageString>
                 <outgoing>outgoing</outgoingQueue>
                 <maxRetries>0</maxRetries>
                 <maxDnsProblemRetries>0</maxDnsProblemRetries>
-                <deliveryThreads>10</deliveryThreads>
                 <sendpartial>true</sendpartial>
                 <!-- Use a custom processor for error handling -->
                 <bounceProcessor>remote-delivery-error</bounceProcessor>

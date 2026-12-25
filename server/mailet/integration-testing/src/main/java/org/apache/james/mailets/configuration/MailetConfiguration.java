@@ -116,7 +116,6 @@ public class MailetConfiguration implements SerializableAsXml {
             .addProperty("delayTime", "5000, 100000, 500000")
             .addProperty("maxRetries", "2")
             .addProperty("maxDnsProblemRetries", "0")
-            .addProperty("deliveryThreads", "2")
             .addProperty("sendpartial", "true");
     }
 
