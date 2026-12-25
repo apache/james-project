@@ -22,6 +22,8 @@ package org.apache.james.transport.matchers;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.apache.james.core.MailAddress;
+import org.apache.mailet.Attribute;
+import org.apache.mailet.AttributeValue;
 import org.apache.mailet.Mail;
 import org.apache.mailet.base.test.FakeMail;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,7 +56,7 @@ public class SMTPIsAuthNetworkTest {
         Mail mail = FakeMail.builder()
             .name("mail")
             .recipient(recipient)
-            .attribute(SMTPIsAuthNetwork.makeAttribute(true))
+            .attribute(Mail.CLIENT_IP_IS_AUTHORIZED)
             .build();
 
         assertThat(testee.match(mail))
@@ -66,7 +68,7 @@ public class SMTPIsAuthNetworkTest {
         Mail mail = FakeMail.builder()
             .name("mail")
             .recipient(recipient)
-            .attribute(SMTPIsAuthNetwork.makeAttribute(false))
+            .attribute(new Attribute(Mail.CLIENT_IP_IS_AUTHORIZED.getName(), AttributeValue.of(false)))
             .build();
 
         assertThat(testee.match(mail))
