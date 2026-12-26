@@ -22,12 +22,15 @@ package org.apache.james.protocols.smtp.core.esmtp;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.function.Supplier;
 
 import jakarta.inject.Inject;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.james.metrics.api.MetricFactory;
 import org.apache.james.protocols.api.ProtocolSession.State;
+import org.apache.james.protocols.api.Request;
 import org.apache.james.protocols.api.Response;
 import org.apache.james.protocols.smtp.SMTPResponse;
 import org.apache.james.protocols.smtp.SMTPRetCode;
@@ -79,6 +82,11 @@ public class EhloCmdHandler extends AbstractHookableCmdHandler<HeloHook> impleme
         super(metricFactory);
     }
 
+    @Override
+    public Response onCommand(SMTPSession session, Request request) {
+        return restoringHeloNameWhenRefused(session, () -> super.onCommand(session, request));
+    }
+
     /**
      * Handler method called upon receipt of a EHLO command. Responds with a
      * greeting and informs the client whether client authentication is
@@ -102,6 +110,26 @@ public class EhloCmdHandler extends AbstractHookableCmdHandler<HeloHook> impleme
         LOGGER.debug("EHLO {}", StringUtils.abbreviate(argument, 80));
  
         return resp;
+    }
+
+    /**
+     * Runs a HELO/EHLO command. The name is stored before the hooks are called: when they refuse the command the name
+     * of the last accepted one is set back.
+     */
+    public static Response restoringHeloNameWhenRefused(SMTPSession session, Supplier<Response> command) {
+        Optional<String> previousName = session.getAttachment(SMTPSession.CURRENT_HELO_NAME, State.Connection);
+        boolean accepted = false;
+        try {
+            Response response = command.get();
+            accepted = response.getRetCode().equals(SMTPRetCode.MAIL_OK);
+            return response;
+        } finally {
+            if (!accepted) {
+                previousName.ifPresentOrElse(
+                    name -> session.setAttachment(SMTPSession.CURRENT_HELO_NAME, name, State.Connection),
+                    () -> session.removeAttachment(SMTPSession.CURRENT_HELO_NAME, State.Connection));
+            }
+        }
     }
 
     public static boolean isValid(String argument) {
