@@ -223,6 +223,9 @@ public class CassandraDeletedMessageMetadataVaultTest implements DeletedMessageM
                 // ignored
             }
 
+            assertThat(storageInformationDAO.retrieveStorageInformation(USERNAME, MESSAGE_ID).blockOptional()).isPresent();
+            assertThat(Mono.from(testee.retrieveStorageInformation(USERNAME, MESSAGE_ID)).blockOptional()).isEmpty();
+
             Mono.from(vault.delete(USERNAME, MESSAGE_ID)).block();
 
             assertThat(storageInformationDAO.retrieveStorageInformation(USERNAME, MESSAGE_ID).blockOptional()).isEmpty();
