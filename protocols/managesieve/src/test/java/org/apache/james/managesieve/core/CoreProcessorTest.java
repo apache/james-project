@@ -32,6 +32,8 @@ import org.apache.james.core.Username;
 import org.apache.james.managesieve.api.Session;
 import org.apache.james.managesieve.jsieve.Parser;
 import org.apache.james.managesieve.util.SettableSession;
+import org.apache.james.sieverepository.api.ScriptName;
+import org.apache.james.sieverepository.api.ScriptSummary;
 import org.apache.james.sieverepository.api.SieveRepository;
 import org.junit.jupiter.api.Test;
 
@@ -89,5 +91,20 @@ class CoreProcessorTest {
 
         assertThat(processor.checkScript(session, "if header :contains \"subject\" {\r\n"))
             .isEqualTo("NO \"Syntax Error: Encountered \\\"<EOF>\\\" at line 1, column 33.\"");
+    }
+
+    @Test
+    void listScriptsShouldEscapeTheScriptNames() throws Exception {
+        SieveRepository repository = (SieveRepository) Proxy.newProxyInstance(SieveRepository.class.getClassLoader(),
+            new Class<?>[] {SieveRepository.class},
+            (proxy, method, args) -> ImmutableList.of(
+                new ScriptSummary(new ScriptName("a\"b"), false, 1),
+                new ScriptSummary(new ScriptName("c\\"), true, 1)));
+        CoreProcessor processor = new CoreProcessor(repository, new Parser(), ImmutableList.of());
+        SettableSession session = new SettableSession();
+        session.setUser(Username.of("bob"));
+        session.setState(Session.State.AUTHENTICATED);
+
+        assertThat(processor.listScripts(session)).isEqualTo("\"a\\\"b\"\r\n\"c\\\\\" ACTIVE\r\nOK");
     }
 }

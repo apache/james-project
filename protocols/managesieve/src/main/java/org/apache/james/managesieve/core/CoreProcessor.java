@@ -164,7 +164,7 @@ public class CoreProcessor implements CoreCommands {
         authenticationCheck(session);
         String list = sieveRepository.listScripts(session.getUser())
             .stream()
-            .map(scriptSummary -> '"' + scriptSummary.getName().getValue() + '"' + (scriptSummary.isActive() ? " ACTIVE" : ""))
+            .map(scriptSummary -> ParserUtils.quote(scriptSummary.getName().getValue()) + (scriptSummary.isActive() ? " ACTIVE" : ""))
             .collect(Collectors.joining("\r\n"));
         if (Strings.isNullOrEmpty(list)) {
             return "OK";
