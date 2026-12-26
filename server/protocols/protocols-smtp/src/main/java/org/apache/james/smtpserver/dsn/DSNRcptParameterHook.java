@@ -59,6 +59,10 @@ public class DSNRcptParameterHook implements RcptHook {
             return this;
         }
 
+        public boolean contains(MailAddress recipient) {
+            return entries.containsKey(recipient);
+        }
+
         public Builder remove(MailAddress recipient) {
             entries.remove(recipient);
             return this;
@@ -103,6 +107,10 @@ public class DSNRcptParameterHook implements RcptHook {
 
     // Parameters known for a recipient that is not part of the mail come from a RCPT command that a later hook refused
     private void forgetRefusedRecipient(SMTPSession session, Builder builder, MailAddress rcpt) {
+        if (!builder.contains(rcpt)) {
+            // Most RCPT commands: do not walk the recipient list for each of them
+            return;
+        }
         boolean alreadyAccepted = session.getAttachment(SMTPSession.RCPT_LIST, Transaction)
             .filter(recipients -> recipients.contains(rcpt))
             .isPresent();
