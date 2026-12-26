@@ -19,12 +19,15 @@
 
 package org.apache.james.utils;
 
-import java.io.File;
 import java.io.FileNotFoundException;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.math.BigInteger;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.KeyStore;
@@ -37,6 +40,7 @@ import java.security.cert.X509Certificate;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
+import java.util.Set;
 
 import jakarta.inject.Inject;
 
@@ -51,6 +55,7 @@ import org.slf4j.LoggerFactory;
 
 public class KeystoreCreator {
     private static final Logger LOGGER = LoggerFactory.getLogger(KeystoreCreator.class);
+    private static final Set<PosixFilePermission> OWNER_ONLY = Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE);
 
     private final FileSystem fileSystem;
 
@@ -89,15 +94,33 @@ public class KeystoreCreator {
     }
 
     private void storeFile(String location, char[] password, KeyStore keystore) throws KeyStoreException, NoSuchAlgorithmException, CertificateException, FileNotFoundException {
-        File keystoreFile = fileSystem.getFile(location);
+        Path keystoreFile = fileSystem.getFile(location).toPath();
 
-        if (!keystoreFile.exists()) {
-            try (OutputStream outputStream = new FileOutputStream(keystoreFile)) {
-                keystore.store(outputStream, password);
-                LOGGER.info("Generated keystore file: {}", keystoreFile.getPath());
+        if (!Files.exists(keystoreFile, LinkOption.NOFOLLOW_LINKS)) {
+            try {
+                createOwnerOnly(keystoreFile);
+                try (OutputStream outputStream = Files.newOutputStream(keystoreFile, LinkOption.NOFOLLOW_LINKS)) {
+                    keystore.store(outputStream, password);
+                } catch (IOException e) {
+                    Files.deleteIfExists(keystoreFile);
+                    throw e;
+                }
+                LOGGER.info("Generated keystore file: {}", keystoreFile);
             } catch (IOException e) {
-                throw new RuntimeException("Error when creating Keystore file: " + keystoreFile.getPath(), e);
+                throw new RuntimeException("Error when creating Keystore file: " + keystoreFile, e);
             }
+        }
+    }
+
+    /**
+     * Readable by its owner only where the file system supports POSIX permissions. Elsewhere (Windows), the file gets
+     * the access rights of its directory.
+     */
+    private static void createOwnerOnly(Path file) throws IOException {
+        if (file.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            Files.createFile(file, PosixFilePermissions.asFileAttribute(OWNER_ONLY));
+        } else {
+            Files.createFile(file);
         }
     }
 }
