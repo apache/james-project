@@ -346,7 +346,7 @@ public abstract class OidcAuthenticationContract {
     }
 
     @Test
-    void shouldAcceptMissingAudInIntrospectionResponseAndCacheIt() {
+    void shouldRejectMissingAudInIntrospectionResponse() {
         mockUserInfo(BOB().asString());
         mockJsonResponse(INTROSPECT_TOKEN_URI_PATH, """
             {
@@ -365,15 +365,7 @@ public abstract class OidcAuthenticationContract {
         .when()
             .post()
         .then()
-            .statusCode(SC_OK);
-
-        given()
-            .headers(getHeadersWith(authHeader))
-            .body(ECHO_REQUEST_OBJECT())
-        .when()
-            .post()
-        .then()
-            .statusCode(SC_OK);
+            .statusCode(SC_UNAUTHORIZED);
     }
 
     @Test

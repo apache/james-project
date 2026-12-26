@@ -87,7 +87,7 @@ If no authentication strategy is specified, JMAP RFC-8621 server will fallback t
 | Optional String. Configures the claim to get the username from for OIDC authentication. Example: `email`. Mandatory if `OidcAuthenticationStrategy` is declared in `authentication.strategy.rfc8621`.
 
 | oidc.audience
-| Optional List[String] with delimiter `,`. Configures a list of audiences for OIDC authentication. Example: `tmail,james`. Omitting this bypasses the audience check (not advised).
+| Optional List[String] with delimiter `,`. Configures a list of audiences for OIDC authentication. Example: `tmail,james`. When set, tokens whose introspection response holds none of them, or has no `aud`, are rejected. Omitting this bypasses the audience check (not advised).
 
 | oidc.token.cache.expiration
 | Optional duration. Configures the OIDC token cache expiration time. Example: `300s`. Defaults to 5 minutes.
