@@ -35,6 +35,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.james.core.MailAddress;
 import org.apache.james.core.MaybeSender;
 import org.apache.james.metrics.api.MetricFactory;
+import org.apache.james.protocols.api.ProtocolSession.AttachmentKey;
 import org.apache.james.protocols.api.ProtocolSession.State;
 import org.apache.james.protocols.api.Request;
 import org.apache.james.protocols.api.Response;
@@ -49,6 +50,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.google.common.base.CharMatcher;
+import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 
 /**
@@ -98,16 +100,20 @@ public class MailCmdHandler extends AbstractHookableCmdHandler<MailHook> {
 
     @Override
     public Response onCommand(SMTPSession session, Request request) {
-        // A MAIL command refused because a transaction is already open must not alter it (RFC 5321 section 4.1.1)
-        boolean transactionAlreadyOpen = session.getAttachment(SMTPSession.SENDER, State.Transaction).isPresent();
-        Response response = super.onCommand(session, request);
-        // Check if the response was not ok
-        if (!transactionAlreadyOpen && response.getRetCode().equals(SMTPRetCode.MAIL_OK) == false) {
-            // cleanup the session
-            session.removeAttachment(SMTPSession.SENDER, State.Transaction);
+        // A refused MAIL command must not alter the transaction state (RFC 5321 section 4.1.1): neither discard an already
+        // open transaction, nor keep what the parameters hooks stored before the command got refused
+        Map<AttachmentKey<?>, Object> stateBeforeMail = ImmutableMap.copyOf(session.getState());
+        boolean accepted = false;
+        try {
+            Response response = super.onCommand(session, request);
+            accepted = response.getRetCode().equals(SMTPRetCode.MAIL_OK);
+            return response;
+        } finally {
+            if (!accepted) {
+                session.getState().clear();
+                session.getState().putAll(stateBeforeMail);
+            }
         }
-
-        return response;
     }
 
     /**
