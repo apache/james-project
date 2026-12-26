@@ -1,0 +1,36 @@
+S: 220 mydomain.tld smtp
+
+C: ehlo yopmail.com
+S: 250.*
+S: 250-AUTH LOGIN PLAIN
+S: 250-PIPELINING
+S: 250-ENHANCEDSTATUSCODES
+S: 250-8BITMIME
+S: 250-SMTPUTF8
+S: 250 STARTTLS
+
+# The parameters of a refused MAIL do not apply to the next commands
+C: MAIL FROM:<matthieu@yopmail.com> SMTPUTF8 X-UNKNOWN=1
+S: 555 5.5.4 Unrecognized or unsupported option: X-UNKNOWN
+C: MAIL FROM:<matthiéu@yopmail.com>
+S: 553 5.6.7 Non-ASCII addresses not permitted without SMTPUTF8
+C: MAIL FROM:<matthieu@yopmail.com>
+S: 250 2.1.0 Sender <matthieu@yopmail.com> OK
+C: RCPT TO:<böb@mydomain.tld>
+S: 553 5.6.7 Non-ASCII addresses not permitted without SMTPUTF8
+
+# A MAIL refused as a transaction is already open does not alter it
+C: MAIL FROM:<other@yopmail.com> SMTPUTF8
+S: 503 5.5.0 Sender already specified
+C: RCPT TO:<böb@mydomain.tld>
+S: 553 5.6.7 Non-ASCII addresses not permitted without SMTPUTF8
+C: RCPT TO:<bob@mydomain.tld>
+S: 250 2.1.5 Recipient <bob@mydomain.tld> OK
+
+# The refused parameters can be sent again
+C: RSET
+S: 250 2.0.0 OK
+C: MAIL FROM:<matthieu@yopmail.com> SMTPUTF8 X-UNKNOWN=1
+S: 555 5.5.4 Unrecognized or unsupported option: X-UNKNOWN
+C: MAIL FROM:<matthieu@yopmail.com> SMTPUTF8
+S: 250 2.1.0 Sender <matthieu@yopmail.com> OK

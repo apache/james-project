@@ -81,4 +81,9 @@ public abstract class SmtpStarttlsCommandTest {
     void rsetWithAnArgumentShouldBeRejectedWithASyntaxErrorInParameters() throws Exception {
         scriptedTest.run("rset_with_argument");
     }
+
+    @Test
+    void refusedMailShouldNotAlterTheTransactionState() throws Exception {
+        scriptedTest.run("mail_refused");
+    }
 }
