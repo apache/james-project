@@ -1,0 +1,29 @@
+S: 220 mydomain.tld smtp
+
+C: ehlo yopmail.com
+S: 250.*
+S: 250-AUTH LOGIN PLAIN
+S: 250-PIPELINING
+S: 250-ENHANCEDSTATUSCODES
+S: 250-8BITMIME
+S: 250-SMTPUTF8
+S: 250 STARTTLS
+
+C: MAIL FROM:<matthieu@yopmail.com>
+S: 250 2.1.0 Sender <matthieu@yopmail.com> OK
+
+# Neither a refused parameter nor a hook refusing the recipient adds it to the transaction
+C: RCPT TO:<bob@mydomain.tld> X-UNKNOWN=1
+S: 555 5.5.4 Unrecognized or unsupported option: X-UNKNOWN
+C: RCPT TO:<bob@relay-denied.tld>
+S: 5.*
+C: DATA
+S: 503 5.5.0 No recipients specified
+
+# The transaction goes on with the next recipient
+C: RCPT TO:<bob@mydomain.tld>
+S: 250 2.1.5 Recipient <bob@mydomain.tld> OK
+C: RCPT TO:<other@mydomain.tld> X-UNKNOWN=1
+S: 555 5.5.4 Unrecognized or unsupported option: X-UNKNOWN
+C: DATA
+S: 354 Ok Send data ending with <CRLF>.<CRLF>
