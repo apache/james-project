@@ -80,11 +80,4 @@ class RabbitMQPassthroughDeletedMessageVaultIntegrationTest extends DeletedMessa
     public void vaultExportShouldExportZipContainsVaultMessagesToShareeWhenImapDeletedMailbox(GuiceJamesServer jmapServer) {
 
     }
-
-    @Disabled("Deduplication only: without it, vault entries with the same content do not share a blob")
-    @Test
-    @Override
-    public void vaultDeleteShouldDeleteAllMessagesHavingSameBlobContent(GuiceJamesServer jmapServer) {
-
-    }
 }
