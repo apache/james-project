@@ -36,6 +36,7 @@ import org.apache.james.protocols.smtp.utils.BaseFakeSMTPSession;
 import org.apache.mailet.DsnParameters;
 import org.junit.jupiter.api.Test;
 
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 
 class DSNRcptParameterHookTest {
@@ -157,5 +158,32 @@ class DSNRcptParameterHookTest {
         assertThat(session.getAttachment(DSNRcptParameterHook.DSN_RCPT_PARAMETERS, Transaction).get().build())
             .containsOnly(Map.entry(new MailAddress("rcpt@localhost"),
                 DsnParameters.RecipientDsnParameters.of(EnumSet.of(DsnParameters.Notify.FAILURE))));
+    }
+
+    @Test
+    void parametersOfARefusedRecipientShouldNotApplyWhenItIsGivenAgainWithoutParameters() throws Exception {
+        DSNRcptParameterHook hook = new DSNRcptParameterHook();
+        SMTPSession session = newSession();
+        MailAddress rcpt = new MailAddress("rcpt@localhost");
+
+        // Refused by a later hook: not added to RCPT_LIST
+        hook.doRcpt(session, MaybeSender.nullSender(), rcpt, ImmutableMap.of("NOTIFY", "NEVER"));
+        hook.doRcpt(session, MaybeSender.nullSender(), rcpt, ImmutableMap.of());
+
+        assertThat(session.getAttachment(DSNRcptParameterHook.DSN_RCPT_PARAMETERS, Transaction).get().build()).isEmpty();
+    }
+
+    @Test
+    void parametersOfAnAcceptedRecipientShouldBeKeptWhenItIsGivenAgainWithoutParameters() throws Exception {
+        DSNRcptParameterHook hook = new DSNRcptParameterHook();
+        SMTPSession session = newSession();
+        MailAddress rcpt = new MailAddress("rcpt@localhost");
+
+        hook.doRcpt(session, MaybeSender.nullSender(), rcpt, ImmutableMap.of("NOTIFY", "NEVER"));
+        session.setAttachment(SMTPSession.RCPT_LIST, ImmutableList.of(rcpt), Transaction);
+        hook.doRcpt(session, MaybeSender.nullSender(), rcpt, ImmutableMap.of());
+
+        assertThat(session.getAttachment(DSNRcptParameterHook.DSN_RCPT_PARAMETERS, Transaction).get().build())
+            .containsOnlyKeys(rcpt);
     }
 }
