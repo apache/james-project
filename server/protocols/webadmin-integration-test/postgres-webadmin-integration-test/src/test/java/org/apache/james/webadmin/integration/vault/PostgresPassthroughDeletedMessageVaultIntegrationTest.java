@@ -21,7 +21,6 @@ package org.apache.james.webadmin.integration.vault;
 
 import static org.apache.james.data.UsersRepositoryModuleChooser.Implementation.DEFAULT;
 
-import org.apache.james.GuiceJamesServer;
 import org.apache.james.JamesServerBuilder;
 import org.apache.james.JamesServerExtension;
 import org.apache.james.PostgresJamesConfiguration;
@@ -32,8 +31,6 @@ import org.apache.james.modules.TestJMAPServerModule;
 import org.apache.james.modules.blobstore.BlobStoreConfiguration;
 import org.apache.james.vault.VaultConfiguration;
 import org.apache.james.webadmin.integration.probe.DeletedMessageVaultProbeModule;
-import org.junit.jupiter.api.Disabled;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 class PostgresPassthroughDeletedMessageVaultIntegrationTest extends DeletedMessageVaultIntegrationTest {
@@ -62,13 +59,6 @@ class PostgresPassthroughDeletedMessageVaultIntegrationTest extends DeletedMessa
 
     @Override
     protected void awaitSearchUpToDate() {
-
-    }
-
-    @Disabled("Deduplication only: without it, vault entries with the same content do not share a blob")
-    @Test
-    @Override
-    public void vaultDeleteShouldDeleteAllMessagesHavingSameBlobContent(GuiceJamesServer jmapServer) {
 
     }
 }
