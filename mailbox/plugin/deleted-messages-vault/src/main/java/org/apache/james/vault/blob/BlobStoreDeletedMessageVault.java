@@ -116,7 +116,8 @@ public class BlobStoreDeletedMessageVault implements DeletedMessageVault {
             .then();
     }
 
-    // Derived from the owner and the message id: a second copy of the same message, or a retried one, overwrites the same blob
+    // Derived from the owner and the message id: a second copy of the same message, or a retried one, overwrites the same blob,
+    // as long as neither the monthly bucket nor the generation of the blob id changed in between
     private BlobStore.BlobIdProvider<InputStream> ownerAndMessageBlobId(DeletedMessage deletedMessage) {
         String ownerAndMessage = deletedMessage.getOwner().asString() + "/" + deletedMessage.getMessageId().serialize();
         BlobId blobId = blobIdFactory.of(UUID.nameUUIDFromBytes(ownerAndMessage.getBytes(StandardCharsets.UTF_8)).toString());
