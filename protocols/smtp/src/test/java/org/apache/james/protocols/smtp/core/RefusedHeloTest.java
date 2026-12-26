@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.InetSocketAddress;
 import java.util.stream.Stream;
 
+import org.apache.james.core.MaybeSender;
 import org.apache.james.metrics.tests.RecordingMetricFactory;
 import org.apache.james.protocols.api.BaseRequest;
 import org.apache.james.protocols.api.ProtocolSession.State;
@@ -78,6 +79,20 @@ class RefusedHeloTest {
         assertThat(handler.onCommand(session, new BaseRequest(command, "refused.org")).getRetCode()).isEqualTo("554");
 
         assertThat(session.getAttachment(SMTPSession.CURRENT_HELO_NAME, State.Connection)).contains("accepted.org");
+    }
+
+    @ParameterizedTest
+    @MethodSource("handlers")
+    void refusedCommandShouldNotAlterTheTransaction(String command, AbstractHookableCmdHandler<HeloHook> handler) {
+        handler.wireExtensions(HeloHook.class, ImmutableList.of(DENY_REFUSED_HOST));
+        session.setAttachment(SMTPSession.SENDER, MaybeSender.nullSender(), State.Transaction);
+
+        assertThat(handler.onCommand(session, new BaseRequest(command, "refused.org")).getRetCode()).isEqualTo("554");
+        assertThat(handler.onCommand(session, new BaseRequest(command, "in valid")).getRetCode()).isEqualTo("501");
+        assertThat(session.getAttachment(SMTPSession.SENDER, State.Transaction)).isPresent();
+
+        assertThat(handler.onCommand(session, new BaseRequest(command, "accepted.org")).getRetCode()).isEqualTo("250");
+        assertThat(session.getAttachment(SMTPSession.SENDER, State.Transaction)).isEmpty();
     }
 
     @ParameterizedTest

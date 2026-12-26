@@ -65,7 +65,7 @@ public class HeloCmdHandler extends AbstractHookableCmdHandler<HeloHook> {
 
     @Override
     public Response onCommand(SMTPSession session, Request request) {
-        return EhloCmdHandler.restoringHeloNameWhenRefused(session, () -> super.onCommand(session, request));
+        return EhloCmdHandler.restoringStateWhenRefused(session, () -> super.onCommand(session, request));
     }
 
     @Override

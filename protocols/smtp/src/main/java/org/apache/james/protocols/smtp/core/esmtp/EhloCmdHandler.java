@@ -22,6 +22,7 @@ package org.apache.james.protocols.smtp.core.esmtp;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -29,6 +30,7 @@ import jakarta.inject.Inject;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.james.metrics.api.MetricFactory;
+import org.apache.james.protocols.api.ProtocolSession.AttachmentKey;
 import org.apache.james.protocols.api.ProtocolSession.State;
 import org.apache.james.protocols.api.Request;
 import org.apache.james.protocols.api.Response;
@@ -45,6 +47,7 @@ import org.slf4j.LoggerFactory;
 import com.google.common.base.CharMatcher;
 import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Sets;
 import com.google.common.net.InetAddresses;
@@ -84,7 +87,7 @@ public class EhloCmdHandler extends AbstractHookableCmdHandler<HeloHook> impleme
 
     @Override
     public Response onCommand(SMTPSession session, Request request) {
-        return restoringHeloNameWhenRefused(session, () -> super.onCommand(session, request));
+        return restoringStateWhenRefused(session, () -> super.onCommand(session, request));
     }
 
     /**
@@ -113,10 +116,11 @@ public class EhloCmdHandler extends AbstractHookableCmdHandler<HeloHook> impleme
     }
 
     /**
-     * Runs a HELO/EHLO command. The name is stored before the hooks are called: when they refuse the command the name
-     * of the last accepted one is set back.
+     * Runs a HELO/EHLO command. RFC 5321 section 4.1.4: the server must stay, after refusing it, in the state it was in
+     * before receiving it. The open transaction and the name of the last accepted command are thus set back.
      */
-    public static Response restoringHeloNameWhenRefused(SMTPSession session, Supplier<Response> command) {
+    public static Response restoringStateWhenRefused(SMTPSession session, Supplier<Response> command) {
+        Map<AttachmentKey<?>, Object> previousState = ImmutableMap.copyOf(session.getState());
         Optional<String> previousName = session.getAttachment(SMTPSession.CURRENT_HELO_NAME, State.Connection);
         boolean accepted = false;
         try {
@@ -125,6 +129,8 @@ public class EhloCmdHandler extends AbstractHookableCmdHandler<HeloHook> impleme
             return response;
         } finally {
             if (!accepted) {
+                session.getState().clear();
+                session.getState().putAll(previousState);
                 previousName.ifPresentOrElse(
                     name -> session.setAttachment(SMTPSession.CURRENT_HELO_NAME, name, State.Connection),
                     () -> session.removeAttachment(SMTPSession.CURRENT_HELO_NAME, State.Connection));
