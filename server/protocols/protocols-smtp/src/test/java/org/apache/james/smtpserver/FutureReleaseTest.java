@@ -29,6 +29,7 @@ import java.net.InetSocketAddress;
 import java.time.Instant;
 import java.time.chrono.ChronoZonedDateTime;
 import java.util.Base64;
+import java.util.Optional;
 
 import org.apache.commons.net.smtp.SMTPClient;
 import org.apache.james.queue.api.ManageableMailQueue;
@@ -131,6 +132,57 @@ class FutureReleaseTest {
         assertThat(browse.hasNext()).isTrue();
         assertThat(browse.next().getNextDelivery().map(ChronoZonedDateTime::toInstant))
             .contains(Instant.parse("2023-04-14T10:30:00Z"));
+    }
+
+    @Test
+    void refusedMailShouldNotHoldTheNextMail() throws Exception {
+        SMTPClient smtpProtocol = new SMTPClient();
+        InetSocketAddress bindedAddress = testSystem.getBindedAddress();
+        smtpProtocol.connect(bindedAddress.getAddress().getHostAddress(), bindedAddress.getPort());
+        authenticate(smtpProtocol);
+
+        smtpProtocol.sendCommand("EHLO localhost");
+        smtpProtocol.sendCommand("MAIL FROM: <bob@localhost> HOLDFOR=83200 X-UNKNOWN=1");
+        assertThat(smtpProtocol.getReplyCode()).isEqualTo(555);
+        smtpProtocol.sendCommand("MAIL FROM: <bob@localhost>");
+        assertThat(smtpProtocol.getReplyCode()).isEqualTo(250);
+        smtpProtocol.sendCommand("RCPT TO:<rcpt@localhost>");
+        smtpProtocol.sendShortMessageData("From: bob@localhost\r\n\r\nSubject: test mail\r\n\r\nTest body\r\n.\r\n");
+
+        ManageableMailQueue.MailQueueIterator browse = testSystem.queue.browse();
+        assertThat(browse.hasNext()).isTrue();
+        assertThat(browse.next().getNextDelivery().map(ChronoZonedDateTime::toInstant))
+            .isNotEqualTo(Optional.of(DATE.plusSeconds(83200)));
+    }
+
+    @Test
+    void holdForShouldBeAcceptedAfterARefusedMail() throws Exception {
+        SMTPClient smtpProtocol = new SMTPClient();
+        InetSocketAddress bindedAddress = testSystem.getBindedAddress();
+        smtpProtocol.connect(bindedAddress.getAddress().getHostAddress(), bindedAddress.getPort());
+        authenticate(smtpProtocol);
+
+        smtpProtocol.sendCommand("EHLO localhost");
+        smtpProtocol.sendCommand("MAIL FROM: <bob@localhost> HOLDFOR=83200 X-UNKNOWN=1");
+        assertThat(smtpProtocol.getReplyCode()).isEqualTo(555);
+        smtpProtocol.sendCommand("MAIL FROM: <bob@localhost> HOLDFOR=83200");
+
+        assertThat(smtpProtocol.getReplyCode()).isEqualTo(250);
+    }
+
+    @Test
+    void holdForShouldBeAcceptedAfterAMailFailure() throws Exception {
+        SMTPClient smtpProtocol = new SMTPClient();
+        InetSocketAddress bindedAddress = testSystem.getBindedAddress();
+        smtpProtocol.connect(bindedAddress.getAddress().getHostAddress(), bindedAddress.getPort());
+        authenticate(smtpProtocol);
+
+        smtpProtocol.sendCommand("EHLO localhost");
+        smtpProtocol.sendCommand("MAIL FROM: <bob@localhost> HOLDFOR=83200 HOLDUNTIL=BAD");
+        assertThat(smtpProtocol.getReplyCode()).isNotEqualTo(250);
+        smtpProtocol.sendCommand("MAIL FROM: <bob@localhost> HOLDFOR=83200");
+
+        assertThat(smtpProtocol.getReplyCode()).isEqualTo(250);
     }
 
     @Test
