@@ -21,6 +21,7 @@ package org.apache.james.jmap.api.projections;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -51,6 +52,7 @@ class MessageFastViewProjectionDeletionListenerTest {
     private static final TestMessageId MESSAGE_ID = TestMessageId.of(42);
 
     private MessageFastViewProjection messageFastViewProjection;
+    private MessageIdMapper messageIdMapper;
     private MessageFastViewProjectionDeletionListener testee;
 
     @BeforeEach
@@ -58,7 +60,7 @@ class MessageFastViewProjectionDeletionListenerTest {
         messageFastViewProjection = mock(MessageFastViewProjection.class);
         when(messageFastViewProjection.delete(any())).thenReturn(Mono.empty());
 
-        MessageIdMapper messageIdMapper = mock(MessageIdMapper.class);
+        messageIdMapper = mock(MessageIdMapper.class);
         when(messageIdMapper.findMailboxesReactive(MESSAGE_ID)).thenReturn(Flux.empty());
         MailboxSessionMapperFactory mapperFactory = mock(MailboxSessionMapperFactory.class);
         when(mapperFactory.getMessageIdMapper(any())).thenReturn(messageIdMapper);
@@ -81,6 +83,15 @@ class MessageFastViewProjectionDeletionListenerTest {
         Mono.from(testee.reactiveEvent(contentDeletionEvent(false))).block();
 
         verify(messageFastViewProjection, times(1)).delete(MESSAGE_ID);
+    }
+
+    @Test
+    void previewOfAStillReferencedMessageShouldBeKept() {
+        when(messageIdMapper.findMailboxesReactive(MESSAGE_ID)).thenReturn(Flux.just(TestId.of(36)));
+
+        Mono.from(testee.reactiveEvent(contentDeletionEvent(true))).block();
+
+        verify(messageFastViewProjection, never()).delete(any());
     }
 
     private MessageContentDeletionEvent contentDeletionEvent(boolean hasAdditionalReferences) {
