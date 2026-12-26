@@ -95,15 +95,10 @@ public class OidcAuthenticationStrategy implements AuthenticationStrategy {
     }
 
     private boolean isAudienceAccepted(Optional<List<Aud>> maybeTokenAudiences) {
-        return maybeTokenAudiences.map(tokenAudiences -> {
-                for (Aud aud: auds) {
-                    if (tokenAudiences.contains(aud)) {
-                        return true;
-                    }
-                }
-                return false;
-            })
-            .orElse(true); // if no audience is present in the introspection response, we ignore audience validation
+        // Audiences are configured: a token whose introspection response has none was not issued for James
+        return maybeTokenAudiences
+            .map(tokenAudiences -> auds.stream().anyMatch(tokenAudiences::contains))
+            .orElse(false);
     }
 
     @Override
