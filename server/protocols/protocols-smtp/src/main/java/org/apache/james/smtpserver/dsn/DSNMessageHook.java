@@ -21,7 +21,6 @@ package org.apache.james.smtpserver.dsn;
 
 import static org.apache.james.smtpserver.dsn.DSNMailParameterHook.DSN_ENVID;
 import static org.apache.james.smtpserver.dsn.DSNMailParameterHook.DSN_RET;
-import static org.apache.james.smtpserver.dsn.DSNRcptParameterHook.DSN_RCPT_PARAMETERS;
 
 import java.time.ZonedDateTime;
 import java.util.Map;
@@ -47,9 +46,7 @@ public class DSNMessageHook implements JamesMessageHook {
         Optional<DsnParameters.Ret> ret = session.getAttachment(DSN_RET, ProtocolSession.State.Transaction);
         Optional<DsnParameters.EnvId> envId = session.getAttachment(DSN_ENVID, ProtocolSession.State.Transaction);
         ImmutableMap<MailAddress, DsnParameters.RecipientDsnParameters> rcptParameters =
-            session.getAttachment(DSN_RCPT_PARAMETERS, ProtocolSession.State.Transaction)
-                .map(builder -> parametersOfAcceptedRecipients(builder, mail))
-                .orElse(ImmutableMap.of());
+            parametersOfMailRecipients(DSNRcptParameterHook.parametersOfAcceptedRecipients(session), mail);
 
         DsnParameters.of(envId, ret, rcptParameters)
             .ifPresent(mail::setDsnParameters);
@@ -57,10 +54,10 @@ public class DSNMessageHook implements JamesMessageHook {
         return HookResult.DECLINED;
     }
 
-    // The recipients a later RCPT hook refused are not recipients of the mail
-    private ImmutableMap<MailAddress, DsnParameters.RecipientDsnParameters> parametersOfAcceptedRecipients(DSNRcptParameterHook.Builder builder, Mail mail) {
+    // Message hooks can also remove recipients from the mail
+    private ImmutableMap<MailAddress, DsnParameters.RecipientDsnParameters> parametersOfMailRecipients(ImmutableMap<MailAddress, DsnParameters.RecipientDsnParameters> parameters, Mail mail) {
         ImmutableSet<MailAddress> recipients = ImmutableSet.copyOf(mail.getRecipients());
-        return builder.build()
+        return parameters
             .entrySet()
             .stream()
             .filter(entry -> recipients.contains(entry.getKey()))

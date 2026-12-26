@@ -153,9 +153,11 @@ class DSNRcptParameterHookTest {
         SMTPSession session = newSession();
 
         hook.doRcpt(session, MaybeSender.nullSender(), new MailAddress("rcpt@localhost"), ImmutableMap.of("NOTIFY", "DELAY"));
+        accept(session, new MailAddress("rcpt@localhost"));
         hook.doRcpt(session, MaybeSender.nullSender(), new MailAddress("RCPT@localhost"), ImmutableMap.of("NOTIFY", "FAILURE"));
+        accept(session, new MailAddress("RCPT@localhost"));
 
-        assertThat(session.getAttachment(DSNRcptParameterHook.DSN_RCPT_PARAMETERS, Transaction).get().build())
+        assertThat(DSNRcptParameterHook.parametersOfAcceptedRecipients(session))
             .containsOnly(Map.entry(new MailAddress("rcpt@localhost"),
                 DsnParameters.RecipientDsnParameters.of(EnumSet.of(DsnParameters.Notify.FAILURE))));
     }
@@ -169,8 +171,9 @@ class DSNRcptParameterHookTest {
         // Refused by a later hook: not added to RCPT_LIST
         hook.doRcpt(session, MaybeSender.nullSender(), rcpt, ImmutableMap.of("NOTIFY", "NEVER"));
         hook.doRcpt(session, MaybeSender.nullSender(), rcpt, ImmutableMap.of());
+        accept(session, rcpt);
 
-        assertThat(session.getAttachment(DSNRcptParameterHook.DSN_RCPT_PARAMETERS, Transaction).get().build()).isEmpty();
+        assertThat(DSNRcptParameterHook.parametersOfAcceptedRecipients(session)).isEmpty();
     }
 
     @Test
@@ -180,10 +183,32 @@ class DSNRcptParameterHookTest {
         MailAddress rcpt = new MailAddress("rcpt@localhost");
 
         hook.doRcpt(session, MaybeSender.nullSender(), rcpt, ImmutableMap.of("NOTIFY", "NEVER"));
-        session.setAttachment(SMTPSession.RCPT_LIST, ImmutableList.of(rcpt), Transaction);
+        accept(session, rcpt);
         hook.doRcpt(session, MaybeSender.nullSender(), rcpt, ImmutableMap.of());
+        accept(session, rcpt);
 
-        assertThat(session.getAttachment(DSNRcptParameterHook.DSN_RCPT_PARAMETERS, Transaction).get().build())
-            .containsOnlyKeys(rcpt);
+        assertThat(DSNRcptParameterHook.parametersOfAcceptedRecipients(session)).containsOnlyKeys(rcpt);
+    }
+
+    @Test
+    void parametersOfARefusedCommandShouldNotReplaceTheAcceptedOnes() throws Exception {
+        DSNRcptParameterHook hook = new DSNRcptParameterHook();
+        SMTPSession session = newSession();
+        MailAddress rcpt = new MailAddress("rcpt@localhost");
+
+        hook.doRcpt(session, MaybeSender.nullSender(), rcpt, ImmutableMap.of("NOTIFY", "FAILURE"));
+        accept(session, rcpt);
+        hook.doRcpt(session, MaybeSender.nullSender(), rcpt, ImmutableMap.of("NOTIFY", "NEVER"));
+
+        assertThat(DSNRcptParameterHook.parametersOfAcceptedRecipients(session))
+            .containsOnly(Map.entry(rcpt, DsnParameters.RecipientDsnParameters.of(EnumSet.of(DsnParameters.Notify.FAILURE))));
+    }
+
+    private void accept(SMTPSession session, MailAddress recipient) {
+        ImmutableList<MailAddress> recipients = ImmutableList.<MailAddress>builder()
+            .addAll(session.getAttachment(SMTPSession.RCPT_LIST, Transaction).orElse(ImmutableList.of()))
+            .add(recipient)
+            .build();
+        session.setAttachment(SMTPSession.RCPT_LIST, recipients, Transaction);
     }
 }

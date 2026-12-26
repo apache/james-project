@@ -24,7 +24,9 @@ import static org.apache.mailet.DsnParameters.NOTIFY_PARAMETER;
 import static org.apache.mailet.DsnParameters.ORCPT_PARAMETER;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import org.apache.james.core.MailAddress;
@@ -41,40 +43,61 @@ import org.apache.mailet.DsnParameters.RecipientDsnParameters;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 
 public class DSNRcptParameterHook implements RcptHook {
     private static final Logger LOGGER = LoggerFactory.getLogger(DSNRcptParameterHook.class);
 
+    /**
+     * The parameters of the last RCPT command are pending, as a later hook can still refuse it: they are only retained
+     * once its recipient was added to the recipients of the mail.
+     */
     public static class Builder {
+        private record Pending(MailAddress recipient, RecipientDsnParameters parameters, int position) {
+            private boolean isAccepted(List<MailAddress> recipients) {
+                return recipients.size() > position && recipients.get(position).equals(recipient);
+            }
+        }
+
         private final Map<MailAddress, RecipientDsnParameters> entries;
+        private Optional<Pending> pending;
 
         public Builder() {
             entries = new LinkedHashMap<>();
+            pending = Optional.empty();
         }
 
-        public Builder add(MailAddress recipient, RecipientDsnParameters parameters) {
-            entries.put(recipient, parameters);
+        private void add(MailAddress recipient, RecipientDsnParameters parameters, List<MailAddress> acceptedRecipients) {
+            pending = Optional.of(new Pending(recipient, parameters, acceptedRecipients.size()));
+        }
+
+        private Builder settle(List<MailAddress> acceptedRecipients) {
+            pending.filter(last -> last.isAccepted(acceptedRecipients))
+                .ifPresent(last -> entries.put(last.recipient(), last.parameters()));
+            pending = Optional.empty();
             return this;
         }
 
-        public boolean contains(MailAddress recipient) {
-            return entries.containsKey(recipient);
-        }
-
-        public Builder remove(MailAddress recipient) {
-            entries.remove(recipient);
-            return this;
-        }
-
-        public ImmutableMap<MailAddress, RecipientDsnParameters> build() {
+        private ImmutableMap<MailAddress, RecipientDsnParameters> build() {
             return ImmutableMap.copyOf(entries);
         }
     }
 
     public static final ProtocolSession.AttachmentKey<Builder> DSN_RCPT_PARAMETERS =
         ProtocolSession.AttachmentKey.of("DSN_RCPT_PARAMETERS", Builder.class);
+
+    public static ImmutableMap<MailAddress, RecipientDsnParameters> parametersOfAcceptedRecipients(SMTPSession session) {
+        return session.getAttachment(DSN_RCPT_PARAMETERS, Transaction)
+            .map(builder -> builder.settle(acceptedRecipients(session)).build())
+            .orElse(ImmutableMap.of());
+    }
+
+    private static List<MailAddress> acceptedRecipients(SMTPSession session) {
+        return session.getAttachment(SMTPSession.RCPT_LIST, Transaction)
+            .orElse(ImmutableList.of());
+    }
 
     private static HookResult syntaxError(String description) {
         return HookResult.builder()
@@ -91,31 +114,20 @@ public class DSNRcptParameterHook implements RcptHook {
 
     @Override
     public HookResult doRcpt(SMTPSession session, MaybeSender sender, MailAddress rcpt, Map<String, String> parameters) {
+        List<MailAddress> acceptedRecipients = acceptedRecipients(session);
+        Builder builder = session.getAttachment(DSN_RCPT_PARAMETERS, Transaction)
+            .orElseGet(Builder::new)
+            .settle(acceptedRecipients);
         try {
-            Builder builder = session.getAttachment(DSN_RCPT_PARAMETERS, Transaction)
-                .orElseGet(Builder::new);
             DsnParameters.RecipientDsnParameters.fromSMTPArgLine(parameters)
-                .ifPresentOrElse(rcptParameters ->
-                        session.setAttachment(DSN_RCPT_PARAMETERS, builder.add(rcpt, rcptParameters), Transaction),
-                    () -> forgetRefusedRecipient(session, builder, rcpt));
+                .ifPresent(rcptParameters -> {
+                    builder.add(rcpt, rcptParameters, acceptedRecipients);
+                    session.setAttachment(DSN_RCPT_PARAMETERS, builder, Transaction);
+                });
             return HookResult.DECLINED;
         } catch (IllegalArgumentException e) {
             LOGGER.debug("Invalid DSN RCPT parameters {} for <{}>", parameters, rcpt.asString(), e);
             return syntaxError("Invalid NOTIFY or ORCPT parameter value");
-        }
-    }
-
-    // Parameters known for a recipient that is not part of the mail come from a RCPT command that a later hook refused
-    private void forgetRefusedRecipient(SMTPSession session, Builder builder, MailAddress rcpt) {
-        if (!builder.contains(rcpt)) {
-            // Most RCPT commands: do not walk the recipient list for each of them
-            return;
-        }
-        boolean alreadyAccepted = session.getAttachment(SMTPSession.RCPT_LIST, Transaction)
-            .filter(recipients -> recipients.contains(rcpt))
-            .isPresent();
-        if (!alreadyAccepted) {
-            builder.remove(rcpt);
         }
     }
 }
