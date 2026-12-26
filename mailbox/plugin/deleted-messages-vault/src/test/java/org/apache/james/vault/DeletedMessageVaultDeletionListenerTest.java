@@ -88,7 +88,7 @@ class DeletedMessageVaultDeletionListenerTest {
             .defaultBucketName()
             .passthrough();
         vault = new BlobStoreDeletedMessageVault(new RecordingMetricFactory(), new MemoryDeletedMessageMetadataVault(),
-            blobStore, blobStoreDAO, new BucketNameGenerator(clock), clock, VaultConfiguration.ENABLED_DEFAULT);
+            blobStore, blobStoreDAO, blobIdFactory, new BucketNameGenerator(clock), clock, VaultConfiguration.ENABLED_DEFAULT);
         messageIdManager = mock(MessageIdManager.class);
         lostAccess();
 

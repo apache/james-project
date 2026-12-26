@@ -53,6 +53,8 @@ import org.apache.james.core.MaybeSender;
 import org.apache.james.core.Username;
 import org.apache.james.metrics.tests.RecordingMetricFactory;
 import org.apache.james.server.blob.deduplication.BlobStoreFactory;
+import org.apache.james.server.blob.deduplication.GenerationAwareBlobId;
+import org.apache.james.server.blob.deduplication.MinIOGenerationAwareBlobId;
 import org.apache.james.utils.UpdatableTickingClock;
 import org.apache.james.vault.DeletedMessage;
 import org.apache.james.vault.DeletedMessageVault;
@@ -78,13 +80,17 @@ class BlobStoreDeletedMessageVaultTest implements DeletedMessageVaultContract, D
         clock = new UpdatableTickingClock(NOW.toInstant());
         metricFactory = new RecordingMetricFactory();
         blobStoreDAO = new MemoryBlobStoreDAO();
-        messageVault = new BlobStoreDeletedMessageVault(metricFactory, new MemoryDeletedMessageMetadataVault(),
+        messageVault = createVault(new PlainBlobId.Factory());
+    }
+
+    private BlobStoreDeletedMessageVault createVault(BlobId.Factory blobIdFactory) {
+        return new BlobStoreDeletedMessageVault(metricFactory, new MemoryDeletedMessageMetadataVault(),
             BlobStoreFactory.builder()
                 .blobStoreDAO(blobStoreDAO)
-                .blobIdFactory(new PlainBlobId.Factory())
+                .blobIdFactory(blobIdFactory)
                 .defaultBucketName()
                 .passthrough(),
-            blobStoreDAO, new BucketNameGenerator(clock), clock, VaultConfiguration.ENABLED_DEFAULT);
+            blobStoreDAO, blobIdFactory, new BucketNameGenerator(clock), clock, VaultConfiguration.ENABLED_DEFAULT);
     }
 
     @Override
@@ -146,6 +152,21 @@ class BlobStoreDeletedMessageVaultTest implements DeletedMessageVaultContract, D
         Mono.from(messageVault.append(DELETED_MESSAGE_2, new ByteArrayInputStream(CONTENT))).block();
 
         assertThat(vaultBlobs()).hasSize(2);
+    }
+
+    @Test
+    void appendShouldKeepTheFolderHierarchyOfTheConfiguredBlobIdFactory() {
+        BlobStoreDeletedMessageVault vault = createVault(
+            new MinIOGenerationAwareBlobId.Factory(clock, GenerationAwareBlobId.Configuration.DEFAULT, new PlainBlobId.Factory()));
+
+        Mono.from(vault.append(DELETED_MESSAGE, new ByteArrayInputStream(CONTENT))).block();
+        Mono.from(vault.append(DELETED_MESSAGE, new ByteArrayInputStream(CONTENT))).block();
+
+        assertThat(vaultBlobs())
+            .hasSize(1)
+            .allSatisfy(blobId -> assertThat(blobId.asString()).matches("1/\\d+/\\w/\\w/[^/]+"));
+        assertThat(Mono.from(vault.loadMimeMessage(USERNAME, MESSAGE_ID)).blockOptional())
+            .hasValueSatisfying(content -> assertThat(content).hasSameContentAs(new ByteArrayInputStream(CONTENT)));
     }
 
     private List<BlobId> vaultBlobs() {
