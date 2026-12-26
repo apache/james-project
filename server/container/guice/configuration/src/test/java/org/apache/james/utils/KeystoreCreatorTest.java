@@ -20,6 +20,7 @@
 package org.apache.james.utils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.File;
 import java.io.InputStream;
@@ -82,12 +83,23 @@ class KeystoreCreatorTest {
     }
 
     @Test
-    void symbolicLinkShouldNotBeFollowed() throws Exception {
+    void linkedKeystoreShouldBeKept() throws Exception {
         Path target = directory.resolve("target");
+        Files.writeString(target, "existing");
         Files.createSymbolicLink(keystoreFile, target);
 
         testee.generateKeystore("keystore", PASSWORD, "PKCS12");
 
+        assertThat(target).hasContent("existing");
+    }
+
+    @Test
+    void symbolicLinkToAMissingFileShouldBeRejected() throws Exception {
+        Path target = directory.resolve("target");
+        Files.createSymbolicLink(keystoreFile, target);
+
+        assertThatThrownBy(() -> testee.generateKeystore("keystore", PASSWORD, "PKCS12"))
+            .hasMessageContaining("Error when creating Keystore file");
         assertThat(target).doesNotExist();
     }
 }

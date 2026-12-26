@@ -19,6 +19,7 @@
 
 package org.apache.james.utils;
 
+import java.io.ByteArrayOutputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -96,19 +97,27 @@ public class KeystoreCreator {
     private void storeFile(String location, char[] password, KeyStore keystore) throws KeyStoreException, NoSuchAlgorithmException, CertificateException, FileNotFoundException {
         Path keystoreFile = fileSystem.getFile(location).toPath();
 
-        if (!Files.exists(keystoreFile, LinkOption.NOFOLLOW_LINKS)) {
+        if (!Files.exists(keystoreFile)) {
             try {
+                // Serialized first: a failure to do so must not leave an empty file, taken for a keystore at next start
+                ByteArrayOutputStream serializedKeystore = new ByteArrayOutputStream();
+                keystore.store(serializedKeystore, password);
+                // Fails upon a symbolic link to a missing file, which is not followed
                 createOwnerOnly(keystoreFile);
-                try (OutputStream outputStream = Files.newOutputStream(keystoreFile, LinkOption.NOFOLLOW_LINKS)) {
-                    keystore.store(outputStream, password);
-                } catch (IOException e) {
-                    Files.deleteIfExists(keystoreFile);
-                    throw e;
-                }
+                write(keystoreFile, serializedKeystore.toByteArray());
                 LOGGER.info("Generated keystore file: {}", keystoreFile);
             } catch (IOException e) {
                 throw new RuntimeException("Error when creating Keystore file: " + keystoreFile, e);
             }
+        }
+    }
+
+    private static void write(Path file, byte[] content) throws IOException {
+        try (OutputStream outputStream = Files.newOutputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+            outputStream.write(content);
+        } catch (IOException e) {
+            Files.deleteIfExists(file);
+            throw e;
         }
     }
 
