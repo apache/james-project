@@ -19,7 +19,11 @@
 
 package org.apache.james.sieverepository.api;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import nl.jqno.equalsverifier.EqualsVerifier;
 
@@ -28,5 +32,17 @@ public class ScriptNameTest {
     public void shouldMatchBeanContract() {
         EqualsVerifier.forClass(ScriptName.class)
             .verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0x00, 0x09, 0x0A, 0x0D, 0x1F, 0x7F, 0x80, 0x9F, 0x2028, 0x2029})
+    void prohibitedCharactersShouldBeDetected(int character) {
+        assertThat(new ScriptName("a" + Character.toString(character) + "b").hasProhibitedCharacters()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "script", "my script", "a\"b\\c", "été"})
+    void otherCharactersShouldBeAllowed(String name) {
+        assertThat(new ScriptName(name).hasProhibitedCharacters()).isFalse();
     }
 }

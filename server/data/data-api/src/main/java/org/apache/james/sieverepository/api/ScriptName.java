@@ -25,8 +25,11 @@ import com.google.common.base.CharMatcher;
 import com.google.common.base.MoreObjects;
 
 public class ScriptName {
+    private static final char LINE_SEPARATOR = 0x2028;
+    private static final char PARAGRAPH_SEPARATOR = 0x2029;
     private static final CharMatcher PROHIBITED_CHARACTERS = CharMatcher.javaIsoControl()
-        .or(CharMatcher.anyOf("\u2028\u2029"));
+        .or(CharMatcher.is(LINE_SEPARATOR))
+        .or(CharMatcher.is(PARAGRAPH_SEPARATOR));
 
     private final String value;
 
