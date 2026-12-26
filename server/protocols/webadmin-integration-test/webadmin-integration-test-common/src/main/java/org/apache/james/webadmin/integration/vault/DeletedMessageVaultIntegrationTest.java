@@ -972,7 +972,7 @@ public abstract class DeletedMessageVaultIntegrationTest {
     }
 
     @Test
-    public void vaultDeleteShouldDeleteAllMessagesHavingSameBlobContent(GuiceJamesServer jmapServer) throws Exception {
+    void vaultDeleteShouldKeepTheSameMessageInTheVaultOfAnotherUser(GuiceJamesServer jmapServer) throws Exception {
         bartSendMessageToHomerAndJack();
         WAIT_TWO_MINUTES.untilAsserted(() -> assertThat(listMessageIdsForAccount(homerCredential)).hasSize(1));
 
@@ -989,13 +989,9 @@ public abstract class DeletedMessageVaultIntegrationTest {
 
         WAIT_TWO_MINUTES.untilAsserted(() -> assertThat(listMessagesOfUserFromVault(jmapServer, Username.of(jack))).hasSize(1));
 
-        // delete from homer's vault, expecting the message contains the same blob in jack's vault will be deleted
         deleteFromVault(webAdminApi, homer, homerInboxMessageId);
 
-        String fileLocationOfBartMessages = exportAndGetFileLocationFromLastMail(exportAllJackMessagesToHomer, homerCredential);
-        try (ZipAssert zipAssert = assertThatZip(new FileInputStream(fileLocationOfBartMessages))) {
-            zipAssert.hasNoEntry();
-        }
+        assertJackVaultExportContains(jackInboxMessageId);
     }
 
     @Test
@@ -1018,13 +1014,16 @@ public abstract class DeletedMessageVaultIntegrationTest {
 
         WAIT_TWO_MINUTES.untilAsserted(() -> assertThat(listMessagesOfUserFromVault(jmapServer, Username.of(jack))).hasSize(1));
 
-        // delete from homer's vault, expecting jack's vault still be intact
         deleteFromVault(webAdminApi, homer, homerInboxMessageId);
 
-        String fileLocationOfBartMessages = exportAndGetFileLocationFromLastMail(exportAllJackMessagesToHomer, homerCredential);
-        try (ZipAssert zipAssert = assertThatZip(new FileInputStream(fileLocationOfBartMessages))) {
+        assertJackVaultExportContains(jackInboxMessageId);
+    }
+
+    private void assertJackVaultExportContains(String messageId) throws Exception {
+        String fileLocationOfJackMessages = exportAndGetFileLocationFromLastMail(exportAllJackMessagesToHomer, homerCredential);
+        try (ZipAssert zipAssert = assertThatZip(new FileInputStream(fileLocationOfJackMessages))) {
             zipAssert.hasEntriesSize(1)
-                .allSatisfies(entry -> hasName(jackInboxMessageId + ".eml"));
+                .allSatisfies(entry -> hasName(messageId + ".eml"));
         }
     }
 

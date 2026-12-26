@@ -115,12 +115,13 @@ class DeletedMessageVaultHookTest {
     void setUp() throws Exception {
         clock = Clock.fixed(DELETION_DATE.toInstant(), ZoneOffset.UTC);
         MemoryBlobStoreDAO blobStoreDAO = new MemoryBlobStoreDAO();
+        PlainBlobId.Factory blobIdFactory = new PlainBlobId.Factory();
         messageVault = new BlobStoreDeletedMessageVault(new RecordingMetricFactory(), new MemoryDeletedMessageMetadataVault(),
             BlobStoreFactory.builder()
                 .blobStoreDAO(blobStoreDAO)
-                .blobIdFactory(new PlainBlobId.Factory())
+                .blobIdFactory(blobIdFactory)
                 .defaultBucketName()
-                .passthrough(), blobStoreDAO, new BucketNameGenerator(clock), clock,
+                .passthrough(), blobStoreDAO, blobIdFactory, new BucketNameGenerator(clock), clock,
             VaultConfiguration.ENABLED_DEFAULT);
 
         DeletedMessageConverter deletedMessageConverter = new DeletedMessageConverter();

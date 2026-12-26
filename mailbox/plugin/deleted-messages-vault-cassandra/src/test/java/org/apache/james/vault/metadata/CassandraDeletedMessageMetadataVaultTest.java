@@ -20,6 +20,9 @@
 package org.apache.james.vault.metadata;
 
 import static org.apache.james.backends.cassandra.Scenario.Builder.fail;
+import static org.apache.james.vault.DeletedMessageFixture.CONTENT;
+import static org.apache.james.vault.DeletedMessageFixture.MESSAGE_ID;
+import static org.apache.james.vault.DeletedMessageFixture.NOW;
 import static org.apache.james.vault.DeletedMessageFixture.USERNAME;
 import static org.apache.james.vault.metadata.DeletedMessageMetadataDataDefinition.MODULE;
 import static org.apache.james.vault.metadata.DeletedMessageVaultMetadataFixture.BUCKET_NAME;
@@ -27,14 +30,24 @@ import static org.apache.james.vault.metadata.DeletedMessageVaultMetadataFixture
 import static org.apache.james.vault.metadata.DeletedMessageVaultMetadataFixture.DELETED_MESSAGE_2;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayInputStream;
 import java.util.Optional;
 import java.util.stream.Stream;
 
 import org.apache.james.backends.cassandra.CassandraCluster;
 import org.apache.james.backends.cassandra.CassandraClusterExtension;
+import org.apache.james.blob.api.BucketName;
 import org.apache.james.blob.api.PlainBlobId;
+import org.apache.james.blob.memory.MemoryBlobStoreDAO;
 import org.apache.james.mailbox.inmemory.InMemoryId;
 import org.apache.james.mailbox.inmemory.InMemoryMessageId;
+import org.apache.james.metrics.tests.RecordingMetricFactory;
+import org.apache.james.server.blob.deduplication.BlobStoreFactory;
+import org.apache.james.utils.UpdatableTickingClock;
+import org.apache.james.vault.DeletedMessageFixture;
+import org.apache.james.vault.VaultConfiguration;
+import org.apache.james.vault.blob.BlobStoreDeletedMessageVault;
+import org.apache.james.vault.blob.BucketNameGenerator;
 import org.apache.james.vault.dto.DeletedMessageWithStorageInformationConverter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
@@ -186,6 +199,37 @@ public class CassandraDeletedMessageMetadataVaultTest implements DeletedMessageM
 
             assertThat(Flux.from(metadataVault().listRelatedBuckets()).collectList().block())
                 .containsExactly(BUCKET_NAME);
+        }
+
+        @Test
+        void vaultDeletionShouldDeleteTheBlobAndTheStorageInformationOfAHalfWrittenEntry(CassandraCluster cassandra) {
+            MemoryBlobStoreDAO blobStoreDAO = new MemoryBlobStoreDAO();
+            UpdatableTickingClock clock = new UpdatableTickingClock(NOW.toInstant());
+            PlainBlobId.Factory blobIdFactory = new PlainBlobId.Factory();
+            BlobStoreDeletedMessageVault vault = new BlobStoreDeletedMessageVault(new RecordingMetricFactory(), testee,
+                BlobStoreFactory.builder()
+                    .blobStoreDAO(blobStoreDAO)
+                    .blobIdFactory(blobIdFactory)
+                    .defaultBucketName()
+                    .passthrough(),
+                blobStoreDAO, blobIdFactory, new BucketNameGenerator(clock), clock, VaultConfiguration.ENABLED_DEFAULT);
+            cassandra.getConf()
+                .registerScenario(fail()
+                    .times(1)
+                    .whenQueryStartsWith("INSERT INTO deletedmessagemetadata (bucketname,owner,messageid,payload)"));
+            try {
+                Mono.from(vault.append(DeletedMessageFixture.DELETED_MESSAGE, new ByteArrayInputStream(CONTENT))).block();
+            } catch (Exception e) {
+                // ignored
+            }
+
+            assertThat(storageInformationDAO.retrieveStorageInformation(USERNAME, MESSAGE_ID).blockOptional()).isPresent();
+            assertThat(Mono.from(testee.retrieveStorageInformation(USERNAME, MESSAGE_ID)).blockOptional()).isEmpty();
+
+            Mono.from(vault.delete(USERNAME, MESSAGE_ID)).block();
+
+            assertThat(storageInformationDAO.retrieveStorageInformation(USERNAME, MESSAGE_ID).blockOptional()).isEmpty();
+            assertThat(Flux.from(blobStoreDAO.listBlobs(BucketName.of("deleted-messages-2015-10-01"))).collectList().block()).isEmpty();
         }
 
         @Disabled("The bucket being not referenced, the entry will not be dropped. Note that this get corrected by next " +

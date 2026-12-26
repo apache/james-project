@@ -115,13 +115,14 @@ public abstract class DeletedMessageVaultWithoutDeduplicationContract {
 
         Clock clock = Clock.systemUTC();
         MemoryBlobStoreDAO vaultBlobStoreDAO = new MemoryBlobStoreDAO();
+        PlainBlobId.Factory blobIdFactory = new PlainBlobId.Factory();
         BlobStore vaultBlobStore = BlobStoreFactory.builder()
             .blobStoreDAO(vaultBlobStoreDAO)
-            .blobIdFactory(new PlainBlobId.Factory())
+            .blobIdFactory(blobIdFactory)
             .defaultBucketName()
             .passthrough();
         vault = new BlobStoreDeletedMessageVault(new RecordingMetricFactory(), new MemoryDeletedMessageMetadataVault(),
-            vaultBlobStore, vaultBlobStoreDAO, new BucketNameGenerator(clock), clock, VaultConfiguration.ENABLED_DEFAULT);
+            vaultBlobStore, vaultBlobStoreDAO, blobIdFactory, new BucketNameGenerator(clock), clock, VaultConfiguration.ENABLED_DEFAULT);
         StoreMessageIdManager messageIdManager = new StoreMessageIdManager(mailboxManager, mailboxManager.getMapperFactory(),
             mailboxManager.getEventBus(), mailboxManager.getQuotaComponents().getQuotaManager(),
             mailboxManager.getQuotaComponents().getQuotaRootResolver(), PreDeletionHooks.NO_PRE_DELETION_HOOK);

@@ -159,7 +159,7 @@ being rewritten - safeties similar to versioning, without its costs.
 Only enable this against an object storage implementation supporting conditional writes (AWS S3 and MinIO do). This only
 brings benefits with the `deduplication` storage strategy: blob ids are then content addressed, thus a blob that is
 already stored necessarily holds the very same content. The `passthrough` strategy generates a distinct blob id per
-write, thus no write is ever skipped.
+write, thus no write is ever skipped, but a repeated copy of the same message to the deleted message vault.
 
 | objectstorage.s3.multipart.threshold
 | optional: Size, defaults to `500M`. Blobs larger than this size are uploaded with an S3 multipart upload rather than
