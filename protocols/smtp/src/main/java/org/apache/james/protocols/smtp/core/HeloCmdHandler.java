@@ -27,6 +27,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.james.metrics.api.MetricFactory;
 import org.apache.james.protocols.api.ProtocolSession;
 import org.apache.james.protocols.api.ProtocolSession.State;
+import org.apache.james.protocols.api.Request;
 import org.apache.james.protocols.api.Response;
 import org.apache.james.protocols.smtp.SMTPResponse;
 import org.apache.james.protocols.smtp.SMTPRetCode;
@@ -60,6 +61,11 @@ public class HeloCmdHandler extends AbstractHookableCmdHandler<HeloHook> {
     @Inject
     public HeloCmdHandler(MetricFactory metricFactory) {
         super(metricFactory);
+    }
+
+    @Override
+    public Response onCommand(SMTPSession session, Request request) {
+        return EhloCmdHandler.restoringHeloNameWhenRefused(session, () -> super.onCommand(session, request));
     }
 
     @Override
