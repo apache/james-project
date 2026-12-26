@@ -71,6 +71,7 @@ class KeystoreCreatorTest {
         assertThat(KeyStore.getInstance(keystoreFile.toFile(), PASSWORD.toCharArray()).isKeyEntry("james")).isTrue();
         assertThat(Files.getPosixFilePermissions(keystoreFile))
             .containsOnly(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE);
+        assertThat(directory).isDirectoryNotContaining("glob:**.tmp");
     }
 
     @Test
@@ -101,5 +102,6 @@ class KeystoreCreatorTest {
         assertThatThrownBy(() -> testee.generateKeystore("keystore", PASSWORD, "PKCS12"))
             .hasMessageContaining("Error when creating Keystore file");
         assertThat(target).doesNotExist();
+        assertThat(directory).isDirectoryNotContaining("glob:**.tmp");
     }
 }

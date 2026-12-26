@@ -22,10 +22,8 @@ package org.apache.james.utils;
 import java.io.ByteArrayOutputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.math.BigInteger;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -95,15 +93,12 @@ public class KeystoreCreator {
     }
 
     private void storeFile(String location, char[] password, KeyStore keystore) throws KeyStoreException, NoSuchAlgorithmException, CertificateException, FileNotFoundException {
-        Path keystoreFile = fileSystem.getFile(location).toPath();
+        Path keystoreFile = fileSystem.getFile(location).toPath().toAbsolutePath();
 
         if (!Files.exists(keystoreFile)) {
             try {
-                // Serialized first: a failure to do so must not leave an empty file, taken for a keystore at next start
                 ByteArrayOutputStream serializedKeystore = new ByteArrayOutputStream();
                 keystore.store(serializedKeystore, password);
-                // Fails upon a symbolic link to a missing file, which is not followed
-                createOwnerOnly(keystoreFile);
                 write(keystoreFile, serializedKeystore.toByteArray());
                 LOGGER.info("Generated keystore file: {}", keystoreFile);
             } catch (IOException e) {
@@ -112,12 +107,17 @@ public class KeystoreCreator {
         }
     }
 
+    /**
+     * Written aside then renamed: an interrupted write must not leave a partial file, taken for a keystore at next start.
+     */
     private static void write(Path file, byte[] content) throws IOException {
-        try (OutputStream outputStream = Files.newOutputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-            outputStream.write(content);
-        } catch (IOException e) {
-            Files.deleteIfExists(file);
-            throw e;
+        Path temporaryFile = createOwnerOnlyTemporaryFile(file);
+        try {
+            Files.write(temporaryFile, content);
+            // Fails upon a symbolic link to a missing file, which is not replaced
+            Files.move(temporaryFile, file);
+        } finally {
+            Files.deleteIfExists(temporaryFile);
         }
     }
 
@@ -125,11 +125,11 @@ public class KeystoreCreator {
      * Readable by its owner only where the file system supports POSIX permissions. Elsewhere (Windows), the file gets
      * the access rights of its directory.
      */
-    private static void createOwnerOnly(Path file) throws IOException {
+    private static Path createOwnerOnlyTemporaryFile(Path file) throws IOException {
+        String prefix = file.getFileName().toString();
         if (file.getFileSystem().supportedFileAttributeViews().contains("posix")) {
-            Files.createFile(file, PosixFilePermissions.asFileAttribute(OWNER_ONLY));
-        } else {
-            Files.createFile(file);
+            return Files.createTempFile(file.getParent(), prefix, ".tmp", PosixFilePermissions.asFileAttribute(OWNER_ONLY));
         }
+        return Files.createTempFile(file.getParent(), prefix, ".tmp");
     }
 }
