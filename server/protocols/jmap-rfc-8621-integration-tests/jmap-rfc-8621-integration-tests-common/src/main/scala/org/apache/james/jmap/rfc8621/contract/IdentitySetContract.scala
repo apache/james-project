@@ -39,6 +39,7 @@ import org.apache.james.jmap.core.UuidState.INSTANCE
 import org.apache.james.jmap.http.UserCredential
 import org.apache.james.jmap.rfc8621.contract.Fixture.{ACCEPT_RFC8621_VERSION_HEADER, BOB, BOB_PASSWORD, DOMAIN, authScheme, baseRequestSpecBuilder}
 import org.apache.james.jmap.rfc8621.contract.IdentitySetContract.TestContext
+import org.apache.james.jmap.rfc8621.contract.probe.DelegationProbe
 import org.apache.james.utils.DataProbeImpl
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.{BeforeEach, Test}
@@ -3168,5 +3169,46 @@ trait IdentitySetContract {
     assertThatJson(response.body.asString)
       .inPath("methodResponses[0][1].notUpdated")
       .isEqualTo(s"""{"$previousId": ${error("bcc")}}""")
+  }
+
+  @Test
+  def delegateeShouldReadButNotChangeTheIdentitiesOfTheDelegator(server: GuiceJamesServer): Unit = {
+    val identityId = createIdentityInAPreviousRequest("previous")
+    val delegatee = Username.fromLocalPartWithDomain(s"david${UUID.randomUUID().toString.replace("-", "").take(8)}", DOMAIN)
+    server.getProbe(classOf[DataProbeImpl]).addUser(delegatee.asString, BOB_PASSWORD)
+    server.getProbe(classOf[DelegationProbe]).addAuthorizedUser(bobUsername, delegatee)
+
+    val response = `given`(baseRequestSpecBuilder(server)
+        .setAuth(authScheme(UserCredential(delegatee, BOB_PASSWORD)))
+        .addHeader(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+        .build)
+      .body(s"""{
+        |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:submission"],
+        |  "methodCalls": [
+        |    ["Identity/set", {"accountId": "$bobAccountId", "create": {"x": {"name": "created", "email": "${bobUsername.asString}"}}}, "c1"],
+        |    ["Identity/set", {"accountId": "$bobAccountId", "update": {"$identityId": {"name": "renamed"}}}, "c2"],
+        |    ["Identity/set", {"accountId": "$bobAccountId", "destroy": ["$identityId"]}, "c3"],
+        |    ["Identity/get", {"accountId": "$bobAccountId", "ids": null, "properties": ["name"]}, "c4"]
+        |  ]
+        |}""".stripMargin)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    def forbidden(callId: String): String =
+      s"""["error", {"type": "forbidden", "description": "Access to other accounts settings is forbidden"}, "$callId"]"""
+
+    assertThatJson(response).inPath("methodResponses[0]").isEqualTo(forbidden("c1"))
+    assertThatJson(response).inPath("methodResponses[1]").isEqualTo(forbidden("c2"))
+    assertThatJson(response).inPath("methodResponses[2]").isEqualTo(forbidden("c3"))
+    assertThatJson(response).inPath("methodResponses[3][1].list[*].name")
+      .isArray
+      .contains("previous")
+      .doesNotContain("created", "renamed")
   }
 }
