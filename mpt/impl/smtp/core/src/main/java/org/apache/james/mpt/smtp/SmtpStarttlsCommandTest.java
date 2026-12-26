@@ -88,6 +88,11 @@ public abstract class SmtpStarttlsCommandTest {
     }
 
     @Test
+    void refusedRcptShouldNotAlterTheTransactionState() throws Exception {
+        scriptedTest.run("rcpt_refused");
+    }
+
+    @Test
     void refusedEhloShouldNotAlterTheTransactionState() throws Exception {
         scriptedTest.run("ehlo_refused");
     }
