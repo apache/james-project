@@ -177,8 +177,9 @@ public class CoreProcessor implements CoreCommands {
     public String putScript(Session session, String name, String content) {
         return handleCommandExecution(() -> {
             authenticationCheck(session);
+            ScriptName scriptName = newScriptName(name);
             List<String> warnings = parser.parse(content);
-            sieveRepository.putScript(session.getUser(), new ScriptName(name), new ScriptContent(content));
+            sieveRepository.putScript(session.getUser(), scriptName, new ScriptContent(content));
             return manageWarnings(warnings);
         }, session);
     }
@@ -187,7 +188,7 @@ public class CoreProcessor implements CoreCommands {
     public String renameScript(Session session, String oldName, String newName) {
         return handleCommandExecution(() -> {
             authenticationCheck(session);
-            sieveRepository.renameScript(session.getUser(), new ScriptName(oldName), new ScriptName(newName));
+            sieveRepository.renameScript(session.getUser(), new ScriptName(oldName), newScriptName(newName));
             return "OK";
         }, session);
     }
@@ -271,6 +272,14 @@ public class CoreProcessor implements CoreCommands {
         }  catch (IOException e) {
             return no(String.valueOf(e.getMessage()));
         }
+    }
+
+    private static ScriptName newScriptName(String name) throws SyntaxException {
+        ScriptName scriptName = new ScriptName(name);
+        if (scriptName.hasProhibitedCharacters()) {
+            throw new SyntaxException("A script name can not contain control characters");
+        }
+        return scriptName;
     }
 
     protected void authenticationCheck(Session session) throws AuthenticationRequiredException {

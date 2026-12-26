@@ -137,6 +137,21 @@ class SieveScriptRoutesTest {
     }
 
     @Test
+    void defineAddActiveSieveScriptShouldReturnBadRequestWhenScriptNameHasControlCharacters() throws Exception {
+        given()
+            .pathParam("userName", "userA")
+            .pathParam("scriptName", "script%0AA")
+            .body(sieveContent)
+        .when()
+            .put("sieve/{userName}/scripts/{scriptName}")
+        .then()
+            .statusCode(HttpStatus.BAD_REQUEST_400)
+            .body("message", equalTo("Invalid Sieve script name"));
+
+        assertThat(sieveRepository.listScripts(Username.of("userA"))).isEmpty();
+    }
+
+    @Test
     void defineAddActiveSieveScriptShouldReturnNotFoundWhenUserNameWhiteSpace() {
         String errorBody =
             "{\"statusCode\": 400," +

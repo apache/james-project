@@ -108,4 +108,28 @@ class CoreProcessorTest {
 
         assertThat(processor.listScripts(session)).isEqualTo("\"a\\\"b\"\r\n\"c\\\\\" ACTIVE\r\n{5}\r\né\r\nf\r\nOK");
     }
+
+    @Test
+    void controlCharactersShouldBeRefusedInTheNameOfNewScriptsOnly() throws Exception {
+        List<String> calls = new ArrayList<>();
+        SieveRepository repository = (SieveRepository) Proxy.newProxyInstance(SieveRepository.class.getClassLoader(),
+            new Class<?>[] {SieveRepository.class},
+            (proxy, method, args) -> {
+                calls.add(method.getName());
+                return null;
+            });
+        CoreProcessor processor = new CoreProcessor(repository, new Parser(), ImmutableList.of());
+        SettableSession session = new SettableSession();
+        session.setUser(Username.of("bob"));
+        session.setState(Session.State.AUTHENTICATED);
+
+        String refusal = "NO \"Syntax Error: A script name can not contain control characters\"";
+        assertThat(processor.putScript(session, "a\nb", "keep;")).isEqualTo(refusal);
+        assertThat(processor.renameScript(session, "a", "a\tb")).isEqualTo(refusal);
+        assertThat(calls).isEmpty();
+
+        assertThat(processor.renameScript(session, "a\nb", "a")).isEqualTo("OK");
+        assertThat(processor.deleteScript(session, "a\nb")).isEqualTo("OK");
+        assertThat(calls).containsExactly("renameScript", "deleteScript");
+    }
 }
