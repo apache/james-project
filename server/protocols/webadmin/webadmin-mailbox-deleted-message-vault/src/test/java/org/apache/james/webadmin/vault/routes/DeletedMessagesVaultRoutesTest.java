@@ -198,7 +198,7 @@ class DeletedMessagesVaultRoutesTest {
             .passthrough());
         clock = new UpdatableTickingClock(OLD_DELETION_DATE.toInstant());
         vault = spy(new BlobStoreDeletedMessageVault(new RecordingMetricFactory(), new MemoryDeletedMessageMetadataVault(),
-            blobStore, blobStoreDAO, new BucketNameGenerator(clock), clock,
+            blobStore, blobStoreDAO, blobIdFactory, new BucketNameGenerator(clock), clock,
             VaultConfiguration.ENABLED_DEFAULT));
         InMemoryIntegrationResources inMemoryResource = InMemoryIntegrationResources.defaultResources();
         mailboxManager = spy(inMemoryResource.getMailboxManager());

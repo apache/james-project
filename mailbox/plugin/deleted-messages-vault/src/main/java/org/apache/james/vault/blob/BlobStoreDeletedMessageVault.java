@@ -36,7 +36,6 @@ import org.apache.james.blob.api.BlobStore;
 import org.apache.james.blob.api.BlobStoreDAO;
 import org.apache.james.blob.api.BucketName;
 import org.apache.james.blob.api.ObjectNotFoundException;
-import org.apache.james.blob.api.PlainBlobId;
 import org.apache.james.core.Username;
 import org.apache.james.mailbox.model.MessageId;
 import org.apache.james.metrics.api.MetricFactory;
@@ -74,6 +73,7 @@ public class BlobStoreDeletedMessageVault implements DeletedMessageVault {
     private final DeletedMessageMetadataVault messageMetadataVault;
     private final BlobStore blobStore;
     private final BlobStoreDAO blobStoreDAO;
+    private final BlobId.Factory blobIdFactory;
     private final BucketNameGenerator nameGenerator;
     private final Clock clock;
     private final VaultConfiguration vaultConfiguration;
@@ -81,13 +81,14 @@ public class BlobStoreDeletedMessageVault implements DeletedMessageVault {
 
     @Inject
     public BlobStoreDeletedMessageVault(MetricFactory metricFactory, DeletedMessageMetadataVault messageMetadataVault,
-                                        BlobStore blobStore, BlobStoreDAO blobStoreDAO, BucketNameGenerator nameGenerator,
-                                        Clock clock,
+                                        BlobStore blobStore, BlobStoreDAO blobStoreDAO, BlobId.Factory blobIdFactory,
+                                        BucketNameGenerator nameGenerator, Clock clock,
                                         VaultConfiguration vaultConfiguration) {
         this.metricFactory = metricFactory;
         this.messageMetadataVault = messageMetadataVault;
         this.blobStore = blobStore;
         this.blobStoreDAO = blobStoreDAO;
+        this.blobIdFactory = blobIdFactory;
         this.nameGenerator = nameGenerator;
         this.clock = clock;
         this.vaultConfiguration = vaultConfiguration;
@@ -116,9 +117,9 @@ public class BlobStoreDeletedMessageVault implements DeletedMessageVault {
     }
 
     // Derived from the owner and the message id: a second copy of the same message, or a retried one, overwrites the same blob
-    private static BlobStore.BlobIdProvider<InputStream> ownerAndMessageBlobId(DeletedMessage deletedMessage) {
+    private BlobStore.BlobIdProvider<InputStream> ownerAndMessageBlobId(DeletedMessage deletedMessage) {
         String ownerAndMessage = deletedMessage.getOwner().asString() + "/" + deletedMessage.getMessageId().serialize();
-        BlobId blobId = new PlainBlobId(UUID.nameUUIDFromBytes(ownerAndMessage.getBytes(StandardCharsets.UTF_8)).toString());
+        BlobId blobId = blobIdFactory.of(UUID.nameUUIDFromBytes(ownerAndMessage.getBytes(StandardCharsets.UTF_8)).toString());
         return data -> Mono.just(Tuples.of(blobId, data));
     }
 

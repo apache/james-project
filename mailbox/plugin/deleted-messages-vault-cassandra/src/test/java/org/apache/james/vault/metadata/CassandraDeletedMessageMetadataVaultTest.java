@@ -205,13 +205,14 @@ public class CassandraDeletedMessageMetadataVaultTest implements DeletedMessageM
         void vaultDeletionShouldDeleteTheBlobAndTheStorageInformationOfAHalfWrittenEntry(CassandraCluster cassandra) {
             MemoryBlobStoreDAO blobStoreDAO = new MemoryBlobStoreDAO();
             UpdatableTickingClock clock = new UpdatableTickingClock(NOW.toInstant());
+            PlainBlobId.Factory blobIdFactory = new PlainBlobId.Factory();
             BlobStoreDeletedMessageVault vault = new BlobStoreDeletedMessageVault(new RecordingMetricFactory(), testee,
                 BlobStoreFactory.builder()
                     .blobStoreDAO(blobStoreDAO)
-                    .blobIdFactory(new PlainBlobId.Factory())
+                    .blobIdFactory(blobIdFactory)
                     .defaultBucketName()
                     .passthrough(),
-                blobStoreDAO, new BucketNameGenerator(clock), clock, VaultConfiguration.ENABLED_DEFAULT);
+                blobStoreDAO, blobIdFactory, new BucketNameGenerator(clock), clock, VaultConfiguration.ENABLED_DEFAULT);
             cassandra.getConf()
                 .registerScenario(fail()
                     .times(1)
