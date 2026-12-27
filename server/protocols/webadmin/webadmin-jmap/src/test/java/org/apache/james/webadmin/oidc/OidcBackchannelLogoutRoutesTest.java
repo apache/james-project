@@ -29,6 +29,7 @@ import static org.mockito.Mockito.verify;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
+import org.apache.james.jmap.oidc.JMAPOidcConfiguration;
 import org.apache.james.oidc.OidcTokenCache;
 import org.apache.james.oidc.Sid;
 import org.apache.james.webadmin.WebAdminServer;
@@ -53,7 +54,7 @@ class OidcBackchannelLogoutRoutesTest {
     void setUp() {
         oidcTokenCache = mock(OidcTokenCache.class);
         Mockito.when(oidcTokenCache.invalidate(any())).thenReturn(Mono.empty());
-        webAdminServer = WebAdminUtils.createWebAdminServer(new OidcBackchannelLogoutRoutes(oidcTokenCache, new JsonTransformer())).start();
+        webAdminServer = WebAdminUtils.createWebAdminServer(new OidcBackchannelLogoutRoutes(oidcTokenCache, JMAPOidcConfiguration.builder().oidcEnabled(false).build(), new JsonTransformer())).start();
 
         RestAssured.requestSpecification = WebAdminUtils.buildRequestSpecification(webAdminServer)
             .setBasePath(OidcBackchannelLogoutRoutes.BASE_PATH)

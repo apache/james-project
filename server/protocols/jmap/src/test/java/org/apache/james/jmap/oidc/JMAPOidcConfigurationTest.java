@@ -20,10 +20,13 @@
 package org.apache.james.jmap.oidc;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.apache.commons.configuration2.BaseHierarchicalConfiguration;
 import org.apache.james.jmap.http.OidcAuthenticationStrategy;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class JMAPOidcConfigurationTest {
     @Test
@@ -56,6 +59,20 @@ class JMAPOidcConfigurationTest {
 
         assertThat(JMAPOidcConfiguration.parseConfiguration(configuration).getOidcEnabled())
             .isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "OidcAuthenticationStrategy,oidc.jwks.url,http://127.0.0.1/jwks",
+        "OidcAuthenticationStrategy,oidc.issuer,http://127.0.0.1",
+        "com.example.CustomStrategy,oidc.jwks.url,http://127.0.0.1/jwks",
+        "com.example.CustomStrategy,oidc.issuer,http://127.0.0.1"})
+    void parseConfigurationShouldRejectJwksUrlAndIssuerWhenNotDefinedTogether(String strategy, String property, String value) {
+        BaseHierarchicalConfiguration configuration = oidcConfiguration(strategy);
+        configuration.addProperty(property, value);
+
+        assertThatThrownBy(() -> JMAPOidcConfiguration.parseConfiguration(configuration))
+            .isInstanceOf(IllegalStateException.class);
     }
 
     private BaseHierarchicalConfiguration oidcConfiguration(String authenticationStrategy) {

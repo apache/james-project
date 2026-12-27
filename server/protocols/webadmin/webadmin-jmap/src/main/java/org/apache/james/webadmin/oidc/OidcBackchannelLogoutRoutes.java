@@ -27,15 +27,20 @@ import java.util.Optional;
 import jakarta.inject.Inject;
 
 import org.apache.commons.lang3.StringUtils;
+import org.apache.james.jmap.oidc.JMAPOidcConfiguration;
+import org.apache.james.jwt.MissingOrInvalidKeyException;
+import org.apache.james.jwt.OidcLogoutTokenVerifier;
 import org.apache.james.oidc.OidcTokenCache;
 import org.apache.james.oidc.Sid;
 import org.apache.james.webadmin.Constants;
 import org.apache.james.webadmin.PublicRoutes;
+import org.apache.james.webadmin.utils.ErrorResponder;
 import org.apache.james.webadmin.utils.JsonTransformer;
 import org.eclipse.jetty.http.HttpStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.CharMatcher;
@@ -55,12 +60,19 @@ public class OidcBackchannelLogoutRoutes implements PublicRoutes {
     private static final String SID_PROPERTY = "sid";
 
     private final OidcTokenCache oidcTokenCache;
+    private final Optional<OidcLogoutTokenVerifier> logoutTokenVerifier;
     private final ObjectMapper objectMapper;
     private final JsonTransformer jsonTransformer;
 
     @Inject
-    public OidcBackchannelLogoutRoutes(OidcTokenCache oidcTokenCache, JsonTransformer jsonTransformer) {
+    public OidcBackchannelLogoutRoutes(OidcTokenCache oidcTokenCache, JMAPOidcConfiguration configuration, JsonTransformer jsonTransformer) {
         this.oidcTokenCache = oidcTokenCache;
+        this.logoutTokenVerifier = configuration.getJwksUrl()
+            .flatMap(jwksUrl -> configuration.getIssuer()
+                .map(issuer -> new OidcLogoutTokenVerifier(jwksUrl, issuer, configuration.getAud())));
+        if (logoutTokenVerifier.isEmpty()) {
+            LOGGER.warn("Logout tokens are not verified: set 'oidc.jwks.url' and 'oidc.issuer' in jmap.properties to enable their verification");
+        }
         this.jsonTransformer = jsonTransformer;
         this.objectMapper = new ObjectMapper();
     }
@@ -94,28 +106,44 @@ public class OidcBackchannelLogoutRoutes implements PublicRoutes {
 
     private Sid extractSidFromLogoutToken(String token) {
         try {
-            List<String> parts = Splitter.on('.')
-                .trimResults()
-                .omitEmptyStrings()
-                .splitToList(token);
-            if (parts.size() < 2) {
-                throw new IllegalArgumentException("JWT does not contain the mandatory 2 parts");
-            }
-
-            String payloadJson = new String(BaseEncoding.base64Url().decode(parts.get(1)), StandardCharsets.UTF_8);
-            Map<String, Object> payloadMap = objectMapper.readValue(payloadJson, new TypeReference<>() {
-            });
-
-            return Optional.ofNullable(payloadMap.getOrDefault(SID_PROPERTY, null))
+            return Optional.ofNullable(extractClaims(token).get(SID_PROPERTY))
                 .map(s -> (String) s)
                 .filter(sid -> !sid.isEmpty())
                 // The sid ends up in the logs: only printable ASCII
                 .filter(sid -> CharMatcher.inRange('!', '~').matchesAllOf(sid))
                 .map(Sid::new)
                 .orElseThrow(() -> new IllegalArgumentException("Unable to extract Sid from logout token"));
+        } catch (MissingOrInvalidKeyException e) {
+            throw ErrorResponder.builder()
+                .statusCode(HttpStatus.SERVICE_UNAVAILABLE_503)
+                .type(ErrorResponder.ErrorType.SERVER_ERROR)
+                .message("The keys of the OIDC provider are unavailable")
+                .haltError();
         } catch (Exception exception) {
             // The cause is not chained: its message can quote the decoded payload
             throw new IllegalArgumentException("Unable to extract Sid from logout token");
         }
+    }
+
+    private Map<String, Object> extractClaims(String token) throws JsonProcessingException {
+        if (logoutTokenVerifier.isPresent()) {
+            return logoutTokenVerifier.get().verify(token)
+                .orElseThrow(() -> new IllegalArgumentException("Invalid logout token"));
+        }
+        return decodePayload(token);
+    }
+
+    private Map<String, Object> decodePayload(String token) throws JsonProcessingException {
+        List<String> parts = Splitter.on('.')
+            .trimResults()
+            .omitEmptyStrings()
+            .splitToList(token);
+        if (parts.size() < 2) {
+            throw new IllegalArgumentException("JWT does not contain the mandatory 2 parts");
+        }
+
+        String payloadJson = new String(BaseEncoding.base64Url().decode(parts.get(1)), StandardCharsets.UTF_8);
+        return objectMapper.readValue(payloadJson, new TypeReference<>() {
+        });
     }
 }
