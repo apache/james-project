@@ -41,6 +41,8 @@ public class JMAPOidcConfiguration {
     private static final String INTROSPECT_CREDENTIALS_PROPERTY = "oidc.introspect.credentials";
     private static final String AUDIENCE_PROPERTY = "oidc.audience";
     private static final String CLAIM_PROPERTY = "oidc.claim";
+    private static final String JWKS_URL_PROPERTY = "oidc.jwks.url";
+    private static final String ISSUER_PROPERTY = "oidc.issuer";
 
     @FunctionalInterface
     public interface RequireOidcEnabled {
@@ -53,6 +55,8 @@ public class JMAPOidcConfiguration {
         private Optional<IntrospectionEndpoint> oidcIntrospectionEndpoint = Optional.empty();
         private Optional<String> oidcIntrospectionClaim = Optional.empty();
         private Optional<List<Aud>> oidcAudience = Optional.empty();
+        private Optional<URL> oidcJwksUrl = Optional.empty();
+        private Optional<String> oidcIssuer = Optional.empty();
 
         private Builder(boolean oidcEnabled) {
             this.oidcEnabled = oidcEnabled;
@@ -78,9 +82,22 @@ public class JMAPOidcConfiguration {
             return this;
         }
 
+        public Builder oidcJwksUrl(Optional<URL> url) {
+            this.oidcJwksUrl = url;
+            return this;
+        }
+
+        public Builder oidcIssuer(Optional<String> issuer) {
+            this.oidcIssuer = issuer;
+            return this;
+        }
+
         public JMAPOidcConfiguration build() {
             if (oidcEnabled) {
                 checkOidcFieldsPresence();
+            }
+            if (oidcJwksUrl.isPresent() != oidcIssuer.isPresent()) {
+                throw new IllegalStateException("'" + JWKS_URL_PROPERTY + "' and '" + ISSUER_PROPERTY + "' must be defined together.");
             }
 
             return new JMAPOidcConfiguration(
@@ -88,7 +105,9 @@ public class JMAPOidcConfiguration {
                 oidcUserInfoUrl,
                 oidcIntrospectionEndpoint,
                 oidcIntrospectionClaim,
-                oidcAudience);
+                oidcAudience,
+                oidcJwksUrl,
+                oidcIssuer);
         }
 
         private void checkOidcFieldsPresence() {
@@ -120,6 +139,9 @@ public class JMAPOidcConfiguration {
         Optional<String> oidcIntrospectCreds = Optional.ofNullable(configuration.getString(INTROSPECT_CREDENTIALS_PROPERTY, null));
         Optional<List<Aud>> oidcAudience = Optional.of(configuration.getList(String.class, AUDIENCE_PROPERTY, ImmutableList.of()).stream().map(Aud::new).toList());
         Optional<String> oidcIntrospectionClaim = Optional.ofNullable(configuration.getString(CLAIM_PROPERTY, null));
+        Optional<URL> oidcJwksUrl = Optional.ofNullable(configuration.getString(JWKS_URL_PROPERTY, null))
+            .map(JMAPOidcConfiguration::parseUrl);
+        Optional<String> oidcIssuer = Optional.ofNullable(configuration.getString(ISSUER_PROPERTY, null));
 
         Optional<IntrospectionEndpoint> introspectionEndpoint = oidcIntrospectUrl.map(url -> new IntrospectionEndpoint(url, oidcIntrospectCreds));
 
@@ -129,6 +151,8 @@ public class JMAPOidcConfiguration {
             .oidcIntrospectionEndpoint(introspectionEndpoint)
             .oidcAudience(oidcAudience)
             .oidcClaim(oidcIntrospectionClaim)
+            .oidcJwksUrl(oidcJwksUrl)
+            .oidcIssuer(oidcIssuer)
             .build();
     }
 
@@ -150,14 +174,18 @@ public class JMAPOidcConfiguration {
     private final Optional<IntrospectionEndpoint> introspectionEndpoint;
     private final Optional<String> oidcClaim;
     private final Optional<List<Aud>> aud;
+    private final Optional<URL> jwksUrl;
+    private final Optional<String> issuer;
 
     JMAPOidcConfiguration(boolean oidcEnabled, Optional<URL> oidcUserInfoUrl, Optional<IntrospectionEndpoint> introspectionEndpoint,
-                          Optional<String> oidcClaim, Optional<List<Aud>> aud) {
+                          Optional<String> oidcClaim, Optional<List<Aud>> aud, Optional<URL> jwksUrl, Optional<String> issuer) {
         this.oidcEnabled = oidcEnabled;
         this.oidcUserInfoUrl = oidcUserInfoUrl;
         this.introspectionEndpoint = introspectionEndpoint;
         this.oidcClaim = oidcClaim;
         this.aud = aud;
+        this.jwksUrl = jwksUrl;
+        this.issuer = issuer;
     }
 
     public boolean getOidcEnabled() {
@@ -178,5 +206,13 @@ public class JMAPOidcConfiguration {
 
     public List<Aud> getAud() {
         return aud.get();
+    }
+
+    public Optional<URL> getJwksUrl() {
+        return jwksUrl;
+    }
+
+    public Optional<String> getIssuer() {
+        return issuer;
     }
 }

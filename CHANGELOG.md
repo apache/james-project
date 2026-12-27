@@ -47,6 +47,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 
  - JAMES-4210 Protocol neutral SASL SPI, allowing custom IMAP SASL mechanisms to be plugged in
  - JAMES-4195 JMAP OIDC authentication, including a Redis backed token cache and a backchannel logout route
+ - [ENHANCEMENT] JMAP OIDC: support verifying backchannel logout tokens, see `oidc.jwks.url` and `oidc.issuer` in `jmap.properties`
  - ManageSieve now supports OIDC authentication via the XOAUTH2 and OAUTHBEARER mechanisms
  - JAMES-3340 & JAMES-4166 Support `collapseThreads` for JMAP `Email/query` (Memory, Cassandra, Postgres, OpenSearch and Lucene)
  - JAMES-4148 JMAP filtering rules: `moveTo` action, flag criteria, `ANY` comparator for custom headers, date based criteria, plus webadmin routes to run a rule on a mailbox or on all users
