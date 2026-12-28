@@ -44,6 +44,7 @@ import java.util.function.Supplier;
 
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.lang3.tuple.Pair;
+import org.apache.james.imap.api.ImapConstants;
 import org.apache.james.imap.api.ImapMessage;
 import org.apache.james.imap.api.ImapSessionState;
 import org.apache.james.imap.api.message.response.StatusResponse;
@@ -52,6 +53,7 @@ import org.apache.james.imap.decode.DecodingException;
 import org.apache.james.imap.decode.ImapDecoder;
 import org.apache.james.imap.decode.ImapRequestLineReader;
 import org.apache.james.imap.message.request.CompressRequest;
+import org.apache.james.imap.message.request.EnableRequest;
 import org.apache.james.imap.message.request.IdleRequest;
 import org.apache.james.imap.message.request.StartTLSRequest;
 import org.apache.james.lifecycle.api.Disposable.LeakAware;
@@ -98,6 +100,9 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
     // The most Netty reads at once, see AdaptiveRecvByteBufAllocator
     private static final int MAX_READ_SIZE = 65536;
 
+    // Any command can follow an ENABLE, unlike an IDLE. A single read of compressed input can exceed this.
+    private static final int MAX_INPUT_HELD_FOR_ENABLE = 1024 * 1024;
+
     private final ImapDecoder decoder;
     private final int inMemorySizeLimit;
     private final int literalSizeLimit;
@@ -127,11 +132,15 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
     private volatile Optional<Long> literalToDiscardAfterFileBackedCommand = Optional.empty();
     // IDLE hands the line following it (DONE) to the line handler it installs once it runs. It runs later than it is
     // decoded when it is queued behind a running request: what follows it is held back until then, otherwise DONE would
-    // be decoded as a command, queued behind the IDLE it is meant to end. See releaseInputHeldForIdle
-    private final AtomicReference<ImapMessage> idleAwaitingLineHandler = new AtomicReference<>();
-    private final AtomicBoolean readingSuspendedForIdle = new AtomicBoolean(false);
-    // Too much input was held back for an IDLE: the connection is being closed
-    private boolean tooMuchInputHeldForIdle = false;
+    // be decoded as a command, queued behind the IDLE it is meant to end.
+    // ENABLE UTF8=ACCEPT changes how the mailbox names that follow it are decoded: what follows it is held back until it
+    // ends, as RFC 5161 section 3.1 allows not to wait for its answer. See decodeHeldInput
+    private final AtomicReference<ImapMessage> requestHoldingInput = new AtomicReference<>();
+    private final AtomicBoolean readingSuspendedByHold = new AtomicBoolean(false);
+    // The input held back is being decoded as commands, whatever the line handler and the request to hold it for
+    private boolean decodingHeldCommands = false;
+    // Too much input was held back: the connection is being closed
+    private boolean tooMuchInputHeld = false;
     private volatile ChannelHandlerContext context;
 
     public ImapRequestFrameDecoder(ImapDecoder decoder, int inMemorySizeLimit, int literalSizeLimit, int maxFrameLength) {
@@ -183,7 +192,7 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
 
     @Override
     public void channelReadComplete(ChannelHandlerContext ctx) throws Exception {
-        if (readingSuspendedForIdle.get()) {
+        if (readingSuspendedByHold.get()) {
             // Input is held back: ByteToMessageDecoder would ask for more, as it decoded nothing, even though auto read
             // is off. What is buffered would not be bounded.
             discardSomeReadBytes();
@@ -226,7 +235,7 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
 
     @SuppressWarnings("unchecked")
     private void decodeInput(ChannelHandlerContext ctx, ByteBuf in, List<Object> out) throws Exception {
-        if (commandInjectionDetected || spoolingFailed.get() || tooMuchInputHeldForIdle) {
+        if (commandInjectionDetected || spoolingFailed.get() || tooMuchInputHeld) {
             // The connection is being closed: nothing it still holds is a command (eg the rest of a literal).
             in.skipBytes(in.readableBytes());
             return;
@@ -236,8 +245,12 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
             rejectDataPipelinedAfterCompress(in);
         }
 
+        ImapMessage holdingRequest = requestHoldingInput.get();
+        // Commands sent before the line handler was installed, see decodeCommandsHeldForEnable
+        boolean commandsHeld = decodingHeldCommands
+            || (holdingRequest instanceof EnableRequest && readingSuspendedByHold.get());
         ChannelInboundHandlerAdapter override = behaviourOverrides.peekFirst();
-        if (override != null) {
+        if (override != null && !commandsHeld) {
             // The FRAMER hands a too long line over: see rejectTooLongLine
             if (rejectTooLongLine(ctx, in)) {
                 return;
@@ -253,8 +266,7 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
             return;
         }
 
-        if (idleAwaitingLineHandler.get() != null) {
-            holdInputForIdle(ctx, in);
+        if (holdingRequest != null && holdInput(ctx, in, holdingRequest)) {
             return;
         }
 
@@ -303,7 +315,7 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
         if (compress.isPresent()) {
             checkNothingPipelinedAfterCompress(ctx, in, compress.get());
         }
-        message.filter(IdleRequest.class::isInstance).ifPresent(idleAwaitingLineHandler::set);
+        message.filter(decoded -> !decodingHeldCommands && holdsInput(ctx, decoded)).ifPresent(requestHoldingInput::set);
         if (message.isPresent() && in.readableBytes() == readableBytes) {
             // The command ended within `pending`, before reaching `in`. Netty forbids decoding a
             // message without reading anything, so hand it over directly, then decode what follows:
@@ -317,22 +329,47 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
         message.ifPresent(out::add);
     }
 
-    private void holdInputForIdle(ChannelHandlerContext ctx, ByteBuf in) {
+    private static boolean holdsInput(ChannelHandlerContext ctx, ImapMessage message) {
+        return message instanceof IdleRequest
+            || (message instanceof EnableRequest enable && enablesUtf8(ctx, enable));
+    }
+
+    private static boolean enablesUtf8(ChannelHandlerContext ctx, EnableRequest enable) {
+        ImapSession session = ctx.channel().attr(IMAP_SESSION_ATTRIBUTE_KEY).get();
+        return enable.getCapabilities().contains(ImapConstants.SUPPORTS_UTF8_ACCEPT)
+            && session != null
+            && !session.utf8Enabled();
+    }
+
+    /**
+     * @return false when the input is not to be held back any longer, but decoded
+     */
+    private boolean holdInput(ChannelHandlerContext ctx, ByteBuf in, ImapMessage holdingRequest) {
         if (!in.isReadable()) {
-            return;
+            return true;
         }
         // Nothing more is read meanwhile, see channelReadComplete
-        readingSuspendedForIdle.set(true);
+        readingSuspendedByHold.set(true);
         ctx.channel().config().setAutoRead(false);
 
         // What was already read is at most a line the framer held and the read that completed it, unless it was
         // compressed: a single read can then inflate to a lot more.
+        if (holdingRequest instanceof EnableRequest) {
+            if (in.readableBytes() <= maxFrameLength + (long) MAX_INPUT_HELD_FOR_ENABLE) {
+                return true;
+            }
+            // These are valid commands: rather than closing the connection, decode them ahead of ENABLE
+            requestHoldingInput.compareAndSet(holdingRequest, null);
+            decodeHeldInput();
+            return false;
+        }
         if (in.readableBytes() > maxFrameLength + (long) MAX_READ_SIZE) {
-            tooMuchInputHeldForIdle = true;
+            tooMuchInputHeld = true;
             in.skipBytes(in.readableBytes());
             ctx.channel().writeAndFlush(Unpooled.wrappedBuffer("* BYE Too much data sent behind IDLE\r\n".getBytes(StandardCharsets.US_ASCII)))
                 .addListener(ChannelFutureListener.CLOSE);
         }
+        return true;
     }
 
     /**
@@ -437,9 +474,10 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
             return;
         }
         if (in.isReadable() || !pending.isEmpty() || framerHoldsData(ctx)) {
-            if (ImapChannelUpstreamHandler.isExecutingRequest(ctx.channel())) {
-                // Pipelined behind a running request (eg LOGIN): the state it is decoded with depends on when that
-                // request changes it. Not held back, COMPRESS is answered NO and what follows runs uncompressed.
+            if (ImapChannelUpstreamHandler.isExecutingRequest(ctx.channel()) || readingSuspendedByHold.get()) {
+                // Pipelined behind a running request (eg LOGIN), or held back behind one that just ended (ENABLE): the
+                // state it is decoded with depends on when that request changes it. Not held back, COMPRESS is answered
+                // NO and what follows runs uncompressed.
                 return;
             }
             rejectDataPipelinedAfterCompress(in);
@@ -1125,42 +1163,83 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
     @Override
     public void pushLineHandler(ChannelInboundHandlerAdapter lineHandlerUpstreamHandler) {
         behaviourOverrides.addFirst(lineHandlerUpstreamHandler);
-        // The IDLE now runs: the line following it goes to its line handler
-        if (idleAwaitingLineHandler.getAndSet(null) != null) {
-            releaseInputHeldForIdle();
+        ImapMessage holdingRequest = requestHoldingInput.get();
+        if (holdingRequest instanceof IdleRequest) {
+            // The IDLE now runs: the line following it goes to its line handler
+            requestHoldingInput.compareAndSet(holdingRequest, null);
+            decodeHeldInput();
+        } else if (holdingRequest != null) {
+            decodeCommandsHeldForEnable(holdingRequest);
         }
     }
 
     /**
-     * This IDLE ended (or is discarded) without installing its line handler, eg it was rejected: what follows it is
-     * decoded as commands.
+     * An ENABLE installs no line handler: a request it is queued behind did (eg the challenge of an AUTHENTICATE), and
+     * waits for the answer of the client. What is held back was sent before that challenge, it is not that answer:
+     * decode it as commands without waiting for ENABLE any longer, so that the connection is read again. When nothing is
+     * held back, the answer goes to the line handler and what follows it is held back until ENABLE ends.
      */
-    static void endIdle(Channel channel, Object message) {
-        if (message instanceof IdleRequest
-            && channel.pipeline().get(REQUEST_DECODER) instanceof ImapRequestFrameDecoder decoder
-            && decoder.idleAwaitingLineHandler.compareAndSet((IdleRequest) message, null)) {
-            decoder.releaseInputHeldForIdle();
-        }
-    }
-
-    private void releaseInputHeldForIdle() {
+    private void decodeCommandsHeldForEnable(ImapMessage enable) {
         ChannelHandlerContext ctx = context;
         if (ctx == null) {
             return;
         }
         ctx.executor().execute(() -> {
-            if (ctx.isRemoved() || !ctx.channel().isActive()) {
-                return;
-            }
-            if (readingSuspendedForIdle.getAndSet(false) && !ImapChannelUpstreamHandler.isReadingSuspended(ctx.channel())) {
-                ctx.channel().config().setAutoRead(true);
-            }
-            try {
-                channelRead(ctx, Unpooled.EMPTY_BUFFER);
-            } catch (Exception e) {
-                ctx.fireExceptionCaught(e);
+            if (readingSuspendedByHold.get() && requestHoldingInput.compareAndSet(enable, null)) {
+                decodingHeldCommands = true;
+                try {
+                    decodeHeldInputNow(ctx);
+                } finally {
+                    decodingHeldCommands = false;
+                }
             }
         });
+    }
+
+    /**
+     * This request ended (or is discarded): what follows it, if still held back, is decoded as commands. It is the case
+     * of an ENABLE UTF8=ACCEPT, and of an IDLE that did not install its line handler, eg it was rejected.
+     */
+    static void endInputHold(Channel channel, Object message) {
+        if (message instanceof ImapMessage request
+            && channel.pipeline().get(REQUEST_DECODER) instanceof ImapRequestFrameDecoder decoder
+            && decoder.requestHoldingInput.compareAndSet(request, null)) {
+            decoder.decodeHeldInput();
+        }
+    }
+
+    /**
+     * Whether reading the connection is suspended as input is held back, see {@link #holdInput}. To be called from the
+     * event loop.
+     */
+    static boolean isReadingSuspendedByHold(Channel channel) {
+        return channel.pipeline().get(REQUEST_DECODER) instanceof ImapRequestFrameDecoder decoder
+            && decoder.readingSuspendedByHold.get();
+    }
+
+    private void decodeHeldInput() {
+        ChannelHandlerContext ctx = context;
+        if (ctx == null) {
+            return;
+        }
+        ctx.executor().execute(() -> decodeHeldInputNow(ctx));
+    }
+
+    private void decodeHeldInputNow(ChannelHandlerContext ctx) {
+        if (ctx.isRemoved() || !ctx.channel().isActive()) {
+            return;
+        }
+        try {
+            channelRead(ctx, Unpooled.EMPTY_BUFFER);
+        } catch (Exception e) {
+            ctx.fireExceptionCaught(e);
+        }
+        // Unless a request that was held back holds back what follows it in turn
+        if (requestHoldingInput.get() == null
+            && readingSuspendedByHold.getAndSet(false)
+            && !ImapChannelUpstreamHandler.isReadingSuspended(ctx.channel())) {
+            ctx.channel().config().setAutoRead(true);
+        }
     }
 
     @Override

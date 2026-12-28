@@ -143,6 +143,33 @@ class IMAPServerPipeliningLimitTest extends AbstractIMAPServerTest {
             .contains("a2 OK IDLE completed.");
     }
 
+    @Test
+    void commandsPipelinedBehindAQueuedEnableUtf8ShouldBeReadAsUtf8() throws Exception {
+        start(128, 4096);
+        clientConnection.write(ByteBuffer.wrap(("a1 SELECT INBOX\r\na2 ENABLE UTF8=ACCEPT\r\na3 CREATE \"R&D\"\r\na4 CREATE \"A&-B\"\r\n"
+            + "a5 STATUS \"R&D\" (MESSAGES)\r\na6 APPEND \"A&-B\" {4+}\r\nBODY\r\n").getBytes(StandardCharsets.UTF_8)));
+        // SELECT is still in flight: received while reading is suspended
+        Thread.sleep(100);
+        clientConnection.write(ByteBuffer.wrap("a7 LIST \"\" \"*&*\"\r\n".getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(String.join("", readStringUntil(clientConnection, s -> s.contains("a7 OK"))))
+            .contains("a2 OK", "a3 OK", "a4 OK", "a5 OK", "a6 OK", "\"R&D\"", "\"A&-B\"");
+    }
+
+    @Test
+    void inputHeldBehindAnEnableShouldNotBeReadWhenTheQueuedRequestsAreDrained() throws Exception {
+        // ENABLE is the request that suspends reading: both reasons to suspend it apply at once
+        start(2, 1000);
+        String noops = IntStream.range(0, 5000)
+            .mapToObj(i -> "n" + i + " NOOP\r\n")
+            .collect(Collectors.joining());
+        clientConnection.write(ByteBuffer.wrap(("a1 SELECT INBOX\r\na2 NOOP\r\na3 ENABLE UTF8=ACCEPT\r\n" + noops).getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(String.join("", readStringUntil(clientConnection, s -> s.contains("n4999 OK") || s.contains("* BYE"))))
+            .contains("a3 OK")
+            .doesNotContain("* BYE");
+    }
+
     /**
      * Writes until the server did not take anything for a second, or took {@code limit} bytes.
      */
