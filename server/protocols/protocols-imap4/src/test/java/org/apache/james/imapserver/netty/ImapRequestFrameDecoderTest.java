@@ -38,6 +38,9 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.apache.james.imap.api.ImapMessage;
+import org.apache.james.imap.api.process.ImapSession;
+import org.apache.james.imap.decode.ImapDecoder;
+import org.apache.james.imap.decode.ImapRequestLineReader;
 import org.apache.james.imap.encode.FakeImapSession;
 import org.apache.james.imap.main.DefaultImapDecoderFactory;
 import org.junit.jupiter.api.AfterEach;
@@ -1174,5 +1177,58 @@ class ImapRequestFrameDecoderTest {
         assertThat((Object) channel.readOutbound()).isNull();
         assertThat(channel.readInbound().toString()).contains("BAD");
         channel.finishAndReleaseAll();
+    }
+
+    private static class CountingDecoder implements ImapDecoder {
+        private final ImapDecoder delegate = new DefaultImapDecoderFactory().buildImapDecoder();
+        private int attempts = 0;
+
+        @Override
+        public ImapMessage decode(ImapRequestLineReader request, ImapSession session) {
+            attempts++;
+            return delegate.decode(request, session);
+        }
+    }
+
+    private static int parseAttempts(Collector collector, byte[] stream) {
+        CountingDecoder decoder = new CountingDecoder();
+        EmbeddedChannel channel = new EmbeddedChannel();
+        FakeImapSession session = new FakeImapSession() {
+            @Override
+            public boolean needsCommandInjectionDetection() {
+                return false;
+            }
+        };
+        session.authenticated();
+        channel.attr(NettyConstants.IMAP_SESSION_ATTRIBUTE_KEY).set(session);
+        channel.attr(NettyConstants.FRAME_DECODE_ATTACHMENT_ATTRIBUTE_KEY).set(new ConcurrentHashMap<>());
+        channel.pipeline().addLast(NettyConstants.FRAMER, new SwitchableLineBasedFrameDecoder(channel.pipeline(), 65536, false));
+        channel.pipeline().addLast("decoder", new ImapRequestFrameDecoder(decoder, 1024 * 1024, 0, 65536));
+        channel.pipeline().addLast("collector", collector);
+
+        byteByByte(stream).forEach(chunk -> channel.writeInbound(Unpooled.wrappedBuffer(chunk)));
+        channel.finishAndReleaseAll();
+        return decoder.attempts;
+    }
+
+    @Test
+    void aLiteralReceivedByteByByteShouldNotBeParsedOnEachSegment() {
+        Collector collector = new Collector();
+        byte[] stream = ("a APPEND INBOX {20000+}\r\n" + "x".repeat(20_000) + "\r\nb NOOP\r\n").getBytes(StandardCharsets.US_ASCII);
+
+        // For APPEND: its line, its literal, the CR then the LF ending it
+        assertThat(parseAttempts(collector, stream)).isLessThanOrEqualTo(5);
+        assertThat(collector.messages).hasSize(2);
+    }
+
+    @Test
+    void theLineFollowingALiteralReceivedByteByByteShouldNotBeParsedOnEachSegment() {
+        Collector collector = new Collector();
+        byte[] stream = ("a SETMETADATA INBOX (/private/comment {3+}\r\nabc" + " ".repeat(20_000) + "/shared/comment \"def\")\r\nb NOOP\r\n")
+            .getBytes(StandardCharsets.US_ASCII);
+
+        // For SETMETADATA: its line, its literal, the line following it
+        assertThat(parseAttempts(collector, stream)).isLessThanOrEqualTo(4);
+        assertThat(collector.messages).hasSize(2);
     }
 }
