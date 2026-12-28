@@ -215,6 +215,22 @@ public abstract class DeletedMessageVaultWithoutDeduplicationContract {
     }
 
     @Test
+    void purgingTheMessageFromTheVaultOfTheOwnerShouldKeepTheCopyOfTheSharee() throws Exception {
+        MessageId m1 = bobCopiesM1FromAliceSharedMailbox();
+        unshareAliceMailbox();
+        deleteAll(aliceMailbox, aliceSession);
+        deleteAll(bobMailbox, bobSession);
+
+        Mono.from(vault.delete(ALICE, m1)).block();
+
+        assertSoftly(softly -> {
+            softly.assertThat(vaultMessages(ALICE)).isEmpty();
+            softly.assertThat(vaultMessages(BOB)).containsExactly(m1);
+            softly.assertThat(vaultContent(BOB, m1)).isEqualTo(M1);
+        });
+    }
+
+    @Test
     void shareeDeletingHisMailboxShouldFindHisCopyInHisVaultWhileTheOwnerKeepsTheMessage() throws Exception {
         MessageId m1 = bobCopiesM1FromAliceSharedMailbox();
         unshareAliceMailbox();
