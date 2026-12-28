@@ -25,22 +25,37 @@ import org.apache.james.jmap.api.model.TypeName
 import org.apache.james.jmap.core.OutboundMessage
 import org.reactivestreams.Publisher
 import reactor.core.publisher.Sinks
-import reactor.core.publisher.Sinks.EmitFailureHandler.FAIL_FAST
+import reactor.core.publisher.Sinks.EmitResult
 import reactor.core.scala.publisher.SMono
 
-case class StateChangeListener(types: Set[TypeName], sink: Sinks.Many[OutboundMessage]) extends ReactiveEventListener {
+object StateChangeListener {
+  // A unicast sink buffers until it is subscribed: once full, it reports the lack of subscriber
+  def isOverflow(result: EmitResult): Boolean =
+    result == EmitResult.FAIL_OVERFLOW || result == EmitResult.FAIL_ZERO_SUBSCRIBER
+}
+
+/**
+ * @param onOverflow called when the sink is bounded and full: its consumer is too slow, or gone
+ */
+case class StateChangeListener(types: Set[TypeName], sink: Sinks.Many[OutboundMessage], onOverflow: () => Unit = () => ()) extends ReactiveEventListener {
   override def reactiveEvent(event: Event): Publisher[Void] =
     event match {
       case stateChangeEvent: StateChangeEvent =>
         SMono.fromCallable(() =>
           stateChangeEvent.asStateChange.filter(types)
-            .foreach(next => {
-              sink.synchronized {
-                sink.emitNext(next, FAIL_FAST)
-              }
-            }))
+            .foreach(emit))
           .asJava().`then`()
       case _ => SMono.empty
+    }
+
+  private def emit(message: OutboundMessage): Unit =
+    sink.synchronized {
+      sink.tryEmitNext(message)
+    } match {
+      case result if StateChangeListener.isOverflow(result) => onOverflow()
+      case result@EmitResult.FAIL_NON_SERIALIZED => result.orThrow()
+      // The connection is over
+      case _ => ()
     }
 
   override def isHandling(event: Event): Boolean = event match {

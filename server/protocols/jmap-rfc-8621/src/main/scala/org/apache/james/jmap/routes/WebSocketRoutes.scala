@@ -54,6 +54,7 @@ import reactor.core.scala.publisher.{SFlux, SMono}
 import reactor.core.scheduler.Schedulers
 import reactor.netty.http.server.{HttpServerRequest, HttpServerResponse, WebsocketServerSpec}
 import reactor.netty.http.websocket.{WebsocketInbound, WebsocketOutbound}
+import reactor.util.concurrent.Queues
 
 import scala.concurrent.duration.Duration
 import scala.jdk.CollectionConverters._
@@ -63,14 +64,33 @@ object WebSocketRoutes {
   val LOGGER: Logger = LoggerFactory.getLogger(classOf[WebSocketRoutes])
 }
 
+object ClientContext {
+  private val LOGGER: Logger = LoggerFactory.getLogger(classOf[ClientContext])
+  // Pushes waiting for the client to read the former ones
+  val MAX_PENDING_PUSHES: Int = 256
+
+  def pushSink(): Sinks.Many[OutboundMessage] =
+    Sinks.many().unicast().onBackpressureBuffer(Queues.get[OutboundMessage](MAX_PENDING_PUSHES).get())
+}
+
 case class ClientContext(outbound: Sinks.Many[OutboundMessage], pushRegistration: AtomicReference[Registration], session: MailboxSession,
-                         closeSignal: Sinks.Empty[Void] = Sinks.empty[Void]()) {
+                         closeSignal: Sinks.Empty[Void] = Sinks.empty[Void](),
+                         closeConnection: () => Unit = () => ()) {
   def withRegistration(registration: Registration): Unit = withRegistration(Some(registration))
 
   // Completing the push sink leaves the socket open: the client only reconnects once it is closed
   def close(): Unit = {
     clean()
     closeSignal.tryEmitEmpty()
+  }
+
+  // A client that does not read what it is sent can not be told that the connection ends: it is closed right away. The
+  // client gets the states it missed once connected again.
+  def onOverflow(): Unit = {
+    ClientContext.LOGGER.info("Closing a JMAP push connection of {}: {} pushes are waiting to be read",
+      session.getUser.asString(), ClientContext.MAX_PENDING_PUSHES)
+    close()
+    closeConnection()
   }
 
   def clean(): Unit ={
@@ -124,10 +144,11 @@ class WebSocketRoutes @Inject() (@Named(InjectionKeys.RFC_8621) val authenticato
       .`then`()
 
   private def handleWebSocketConnection(session: MailboxSession)(in: WebsocketInbound, out: WebsocketOutbound): Mono[Void] = {
-    val sink: Sinks.Many[OutboundMessage] = Sinks.many().unicast().onBackpressureBuffer()
+    val sink: Sinks.Many[OutboundMessage] = ClientContext.pushSink()
     openingConnectionsMetric.increment()
 
-    val context = ClientContext(sink, new AtomicReference[Registration](), session)
+    val context = ClientContext(sink, new AtomicReference[Registration](), session,
+      closeConnection = () => out.withConnection(connection => connection.channel().close()))
     // Known from its opening, whatever it sends, so that a disconnect finds it
     connectedUsers.put(context, context)
     val responseFlux: SFlux[OutboundMessage] = SFlux[WebSocketFrame](in.aggregateFrames()
@@ -186,7 +207,7 @@ class WebSocketRoutes @Inject() (@Named(InjectionKeys.RFC_8621) val authenticato
               .map(username => AccountIdRegistrationKey.of(username).asInstanceOf[RegistrationKey])
               .collectSeq()
               .flatMap(keys => SMono(eventBus.register(
-                StateChangeListener(pushEnable.dataTypes.getOrElse(typeStateFactory.all.toSet), clientContext.outbound),
+                StateChangeListener(pushEnable.dataTypes.getOrElse(typeStateFactory.all.toSet), clientContext.outbound, () => clientContext.onOverflow()),
                 keys.asJavaCollection)))
               .doOnNext(newRegistration => clientContext.withRegistration(newRegistration))
               .`then`(sendPushStateIfRequested(pushEnable, clientContext))

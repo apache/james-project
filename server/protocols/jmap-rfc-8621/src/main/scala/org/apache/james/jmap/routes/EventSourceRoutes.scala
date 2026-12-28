@@ -185,21 +185,27 @@ class EventSourceRoutes@Inject() (@Named(InjectionKeys.RFC_8621) val authenticat
       .`then`()
 
   private def registerSSE(response: HttpServerResponse, session: MailboxSession, options: EventSourceOptions): SMono[Unit] = {
-    val sink: Sinks.Many[OutboundMessage] = Sinks.many().unicast().onBackpressureBuffer()
-    val context = ClientContext(sink, new AtomicReference[Registration](), session)
+    val sink: Sinks.Many[OutboundMessage] = ClientContext.pushSink()
+    val context = ClientContext(sink, new AtomicReference[Registration](), session,
+      closeConnection = () => response.withConnection(connection => connection.channel().close()))
     connectedUsers.put(context, context)
 
     val pingDisposable = options.pingPolicy
       .asFlux()
-      .subscribe(ping => context.outbound.synchronized {
-        context.outbound.tryEmitNext(ping)
+      .subscribe(ping => {
+        val result = context.outbound.synchronized {
+          context.outbound.tryEmitNext(ping)
+        }
+        if (StateChangeListener.isOverflow(result)) {
+          context.onOverflow()
+        }
       })
 
     SMono.just(session.getUser)
       .concatWith(SFlux.fromPublisher(delegationStore.delegatedUsers(session.getUser)))
       .map(username => AccountIdRegistrationKey.of(username).asInstanceOf[RegistrationKey])
       .collectSeq()
-      .flatMap(keys => SMono(eventBus.register(StateChangeListener(options.types, context.outbound), keys.asJavaCollection)))
+      .flatMap(keys => SMono(eventBus.register(StateChangeListener(options.types, context.outbound, () => context.onOverflow()), keys.asJavaCollection)))
       .doOnNext(newRegistration => context.withRegistration(newRegistration))
       .subscribeOn(Schedulers.boundedElastic())
       .subscribe()
