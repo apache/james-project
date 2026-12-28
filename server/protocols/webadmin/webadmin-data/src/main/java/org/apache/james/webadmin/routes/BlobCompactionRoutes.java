@@ -86,7 +86,10 @@ public class BlobCompactionRoutes implements Routes {
     public void define(Service service) {
         TaskFromRequest fromRequest = this::compactionTask;
         service.post(getBasePath(), (request, response) -> {
-            // Serialize check-and-submit on this server. Cluster-wide execution relies on the task manager.
+            // Serialize check-and-submit on this server. Cluster-wide serialization relies on the
+            // distributed work queue defaults (james.task.rabbitmq.singleActive.enabled=true,
+            // james.task.rabbitmq.qos=1) and can still overlap on disconnects or overrides until
+            // the compactedOn age check is in place.
             synchronized (this) {
                 return fromRequest.asRoute(taskManager).handle(request, response);
             }
