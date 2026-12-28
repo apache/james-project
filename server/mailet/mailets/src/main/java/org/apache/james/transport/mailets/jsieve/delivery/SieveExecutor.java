@@ -53,6 +53,11 @@ public class SieveExecutor {
     private static final Logger LOGGER = LoggerFactory.getLogger(SieveExecutor.class);
     public static final AttributeName SIEVE_NOTIFICATION = AttributeName.of("SieveNotification");
 
+    /**
+     * Default number of characters the comparisons of a single script evaluation may compare: about a second of work.
+     */
+    public static final long DEFAULT_COMPARISON_BUDGET = 1_000_000_000L;
+
     public static Builder builder() {
         return new Builder();
     }
@@ -64,6 +69,12 @@ public class SieveExecutor {
         private NotificationRegistry notificationRegistry;
         private AutomaticallySentMailDetector automaticallySentMailDetector;
         private UserAddresses userAddresses = UserAddresses.NONE;
+        private long comparisonBudget = DEFAULT_COMPARISON_BUDGET;
+
+        public Builder comparisonBudget(long comparisonBudget) {
+            this.comparisonBudget = comparisonBudget;
+            return this;
+        }
 
         public Builder userAddresses(UserAddresses userAddresses) {
             this.userAddresses = userAddresses;
@@ -102,7 +113,7 @@ public class SieveExecutor {
             Preconditions.checkNotNull(notificationRegistry);
             Preconditions.checkNotNull(automaticallySentMailDetector);
             Preconditions.checkNotNull(userAddresses);
-            return new SieveExecutor(mailetContext, sievePoster, resourceLocator, notificationRegistry, automaticallySentMailDetector, userAddresses);
+            return new SieveExecutor(mailetContext, sievePoster, resourceLocator, notificationRegistry, automaticallySentMailDetector, userAddresses, comparisonBudget);
         }
     }
 
@@ -121,16 +132,25 @@ public class SieveExecutor {
     public SieveExecutor(MailetContext mailetContext, SievePoster sievePoster,
                          ResourceLocator resourceLocator, NotificationRegistry notificationRegistry,
                          AutomaticallySentMailDetector automaticallySentMailDetector, UserAddresses userAddresses) throws MessagingException {
+        this(mailetContext, sievePoster, resourceLocator, notificationRegistry, automaticallySentMailDetector, userAddresses, DEFAULT_COMPARISON_BUDGET);
+    }
+
+    public SieveExecutor(MailetContext mailetContext, SievePoster sievePoster,
+                         ResourceLocator resourceLocator, NotificationRegistry notificationRegistry,
+                         AutomaticallySentMailDetector automaticallySentMailDetector, UserAddresses userAddresses,
+                         long comparisonBudget) throws MessagingException {
         this.mailetContext = mailetContext;
         this.sievePoster = sievePoster;
         this.resourceLocator = resourceLocator;
-        this.factory = createFactory();
+        this.factory = createFactory(comparisonBudget);
         this.actionDispatcher = new ActionDispatcher(notificationRegistry, automaticallySentMailDetector, userAddresses);
     }
 
-    private SieveFactory createFactory() throws MessagingException {
+    private SieveFactory createFactory(long comparisonBudget) throws MessagingException {
         try {
-            return new ConfigurationManager().build();
+            ConfigurationManager configurationManager = new ConfigurationManager();
+            configurationManager.setComparisonBudget(comparisonBudget);
+            return configurationManager.build();
         } catch (SieveConfigurationException e) {
             throw new MessagingException("Failed to load standard Sieve configuration.", e);
         }

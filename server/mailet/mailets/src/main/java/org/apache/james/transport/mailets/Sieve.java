@@ -40,8 +40,19 @@ import reactor.core.publisher.Mono;
 
 /**
  * Execute Sieve scripts for incoming emails, and set the result of the execution as attributes of the mail
+ *
+ * <p>The optional <code>comparisonBudget</code> parameter is the number of characters the comparisons of a single script
+ * evaluation may compare (default: 1000000000). A body test costs the size of the mail for each of its keys. The
+ * evaluation fails once the budget is exhausted: the mail is kept and the user notified.</p>
+ *
+ * <pre><code>
+ * &lt;mailet match="All" class="Sieve"&gt;
+ *     &lt;comparisonBudget&gt;1000000000&lt;/comparisonBudget&gt;
+ * &lt;/mailet&gt;
+ * </code></pre>
  */
 public class Sieve extends GenericMailet {
+    private static final String COMPARISON_BUDGET = "comparisonBudget";
 
     private final UsersRepository usersRepository;
     private final ResourceLocator resourceLocator;
@@ -99,7 +110,21 @@ public class Sieve extends GenericMailet {
             .notificationRegistry(notificationRegistry)
             .automaticallySentMailDetector(automaticallySentMailDetector)
             .userAddresses(userAddresses)
+            .comparisonBudget(comparisonBudget())
             .build();
+    }
+
+    private long comparisonBudget() throws MessagingException {
+        String value = getInitParameter(COMPARISON_BUDGET, String.valueOf(SieveExecutor.DEFAULT_COMPARISON_BUDGET));
+        try {
+            long comparisonBudget = Long.parseLong(value.trim());
+            if (comparisonBudget > 0) {
+                return comparisonBudget;
+            }
+        } catch (NumberFormatException e) {
+            // reported below
+        }
+        throw new MessagingException("'" + COMPARISON_BUDGET + "' should be a strictly positive number, got '" + value + "'");
     }
 
     @Override
