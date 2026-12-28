@@ -19,12 +19,14 @@
 
 package org.apache.james.jmap.pushsubscription
 
+import java.io.IOException
 import java.nio.charset.StandardCharsets
-import java.time.Clock
+import java.time.{Clock, Duration}
 import java.util.Base64
 
 import com.google.common.annotations.VisibleForTesting
 import com.google.common.hash.Hashing
+import io.netty.channel.ChannelException
 import jakarta.inject.Inject
 import org.apache.james.events.EventListener.ReactiveGroupEventListener
 import org.apache.james.events.{Event, Group}
@@ -34,17 +36,28 @@ import org.apache.james.jmap.api.pushsubscription.PushSubscriptionRepository
 import org.apache.james.jmap.change.{EmailDeliveryTypeName, StateChangeEvent}
 import org.apache.james.jmap.core.StateChange
 import org.apache.james.jmap.json.PushSerializer
-import org.apache.james.jmap.pushsubscription.PushListener.extractTopic
+import org.apache.james.jmap.pushsubscription.PushListener.{LOGGER, RETRY_WHEN_UNAVAILABLE, extractTopic}
 import org.apache.james.jmap.pushsubscription.PushTopic.PushTopic
 import org.apache.james.user.api.DelegationStore
 import org.apache.james.util.ReactorUtils
 import org.reactivestreams.Publisher
+import org.slf4j.{Logger, LoggerFactory}
 import play.api.libs.json.Json
 import reactor.core.scala.publisher.SMono
+import reactor.util.retry.Retry
 
 case class PushListenerGroup() extends Group {}
 
 object PushListener {
+  private val LOGGER: Logger = LoggerFactory.getLogger(classOf[PushListener])
+  private val RETRY_WHEN_UNAVAILABLE: Retry = Retry.backoff(2, Duration.ofSeconds(1))
+    .filter {
+      // IOException: connection failures. ChannelException: response timeouts
+      case _: WebPushTemporarilyUnavailableException | _: IOException | _: ChannelException => true
+      case _ => false
+    }
+    .onRetryExhaustedThrow((_, signal) => signal.failure())
+
   @VisibleForTesting
   def extractTopic(stateChange: StateChange): PushTopic =
     PushTopic.validate(
@@ -83,11 +96,17 @@ class PushListener @Inject()(pushRepository: PushSubscriptionRepository,
 
   override def isHandling(event: Event): Boolean = event.isInstanceOf[StateChangeEvent]
 
+  // A failure is local to its subscription: failing the event would push it again to all of them, upon each retry
   private def sendNotification(pushSubscription: PushSubscription, stateChangeEvent: StateChangeEvent): Publisher[Unit] =
-    stateChangeEvent
+    SMono.defer(() => stateChangeEvent
       .asStateChange
       .filter(pushSubscription.types.toSet)
-      .fold(SMono.empty[Unit])(stateChange => SMono(webPushClient.push(pushSubscription.url, asPushRequest(stateChange, pushSubscription))))
+      .fold(SMono.empty[Unit])(stateChange => SMono(webPushClient.push(pushSubscription.url, asPushRequest(stateChange, pushSubscription)))))
+      .retryWhen(RETRY_WHEN_UNAVAILABLE)
+      .onErrorResume(e => {
+        LOGGER.warn("Failed to push a state change of {} to the push subscription {}", stateChangeEvent.username.asString(), pushSubscription.id.serialise, e)
+        SMono.empty[Unit]
+      })
 
   private def asPushRequest(stateChange: StateChange, pushSubscription: PushSubscription): PushRequest =
     PushRequest(ttl = PushTTL.ONE_WEEK,

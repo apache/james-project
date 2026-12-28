@@ -53,11 +53,12 @@ import org.apache.james.jmap.http.UserCredential
 import org.apache.james.jmap.rfc8621.contract.Fixture.{ACCEPT_RFC8621_VERSION_HEADER, BOB_PASSWORD, DOMAIN, authScheme, baseRequestSpecBuilder}
 import org.apache.james.jmap.rfc8621.contract.PushSubscriptionSetMethodContract.{TIME_FORMATTER, TestContext}
 import org.apache.james.jmap.rfc8621.contract.probe.TypeStateProbe
+import org.apache.james.jmap.rfc8621.contract.tags.CategoryTags
 import org.apache.james.utils.{DataProbeImpl, GuiceProbe, UpdatableTickingClock}
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.SoftAssertions
 import org.awaitility.Awaitility
-import org.junit.jupiter.api.{BeforeEach, Test}
+import org.junit.jupiter.api.{BeforeEach, Tag, Test}
 import org.mockserver.integration.ClientAndServer
 import org.mockserver.model.HttpRequest.request
 import org.mockserver.model.HttpResponse.response
@@ -3167,4 +3168,58 @@ trait PushSubscriptionSetMethodContract {
     assertThat(server.getProbe(classOf[PushSubscriptionProbe]).retrievePushSubscription(bobUsername, previous.id).types.asJava)
       .containsExactly(MailboxTypeName)
   }
+
+  @Tag(CategoryTags.BASIC_FEATURE)
+  @Test
+  def setMethodShouldRejectACreationBeyondTheMaximumNumberOfSubscriptions(server: GuiceJamesServer, pushServer: ClientAndServer): Unit = {
+    createMaximumNumberOfSubscriptions(server)
+
+    assertThatJson(createSubscription(pushServer, "one-too-many"))
+      .inPath("methodResponses[0][1]")
+      .isEqualTo(
+        """{
+          |  "notCreated": {
+          |    "4f29": {"type": "overQuota", "description": "A user can not have more than 32 push subscriptions"}
+          |  }
+          |}""".stripMargin)
+  }
+
+  @Tag(CategoryTags.BASIC_FEATURE)
+  @Test
+  def setMethodShouldRemoveTheExpiredSubscriptionsUponCreation(server: GuiceJamesServer, pushServer: ClientAndServer, clock: UpdatableTickingClock): Unit = {
+    val expired = createMaximumNumberOfSubscriptions(server)
+    clock.setInstant(ZonedDateTime.now().plusDays(100).toInstant)
+
+    assertThatJson(createSubscription(pushServer, "new-device"))
+      .inPath("methodResponses[0][1].created.4f29.id")
+      .isString()
+
+    val probe = server.getProbe(classOf[PushSubscriptionProbe])
+    assertThat(expired.filter(id => probe.retrievePushSubscription(bobUsername, id) != null).asJava).isEmpty()
+  }
+
+  private def createMaximumNumberOfSubscriptions(server: GuiceJamesServer): Seq[PushSubscriptionId] =
+    (1 to 32).map(i => server.getProbe(classOf[PushSubscriptionProbe])
+      .createPushSubscription(username = bobUsername,
+        url = PushSubscriptionServerURL(new URI("https://example.com/push").toURL),
+        deviceId = DeviceClientId(s"device-$i"),
+        types = Seq(MailboxTypeName)).id)
+
+  private def createSubscription(pushServer: ClientAndServer, deviceClientId: String): String =
+    `given`
+      .body(
+        s"""{
+           |  "using": ["urn:ietf:params:jmap:core"],
+           |  "methodCalls": [["PushSubscription/set", {
+           |    "create": {"4f29": {"deviceClientId": "$deviceClientId", "url": "${getPushServerUrl(pushServer)}", "types": ["Mailbox"]}}
+           |  }, "c1"]]
+           |}""".stripMargin)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
 }

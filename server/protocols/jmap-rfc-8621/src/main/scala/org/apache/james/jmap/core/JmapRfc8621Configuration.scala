@@ -28,7 +28,7 @@ import com.google.common.base.Preconditions
 import com.google.common.collect.ImmutableList
 import org.apache.commons.configuration2.Configuration
 import org.apache.james.jmap.core.CapabilityIdentifier.CapabilityIdentifier
-import org.apache.james.jmap.core.JmapRfc8621Configuration.{IDENTITY_MAX_ADDRESSES_DEFAULT, JMAP_EMAIL_GET_FULL_MAX_SIZE_DEFAULT, JMAP_MAX_OBJECT_IN_GET, JMAP_MAX_OBJECT_IN_SET, JMAP_UPLOAD_QUOTA_LIMIT_DEFAULT, MAX_ATTACHMENTS_PER_MAIL_DEFAULT, MAX_SIZE_ATTACHMENTS_PER_MAIL_DEFAULT, REQUEST_MAX_TOKENS_DEFAULT, REQUEST_OBJECT_MAX_KEYS_DEFAULT, SEND_MAX_RCPT_DEFAULT, UPLOAD_LIMIT_DEFAULT}
+import org.apache.james.jmap.core.JmapRfc8621Configuration.{IDENTITY_MAX_ADDRESSES_DEFAULT, JMAP_EMAIL_GET_FULL_MAX_SIZE_DEFAULT, JMAP_MAX_OBJECT_IN_GET, JMAP_MAX_OBJECT_IN_SET, JMAP_UPLOAD_QUOTA_LIMIT_DEFAULT, MAX_ATTACHMENTS_PER_MAIL_DEFAULT, MAX_SIZE_ATTACHMENTS_PER_MAIL_DEFAULT, REQUEST_MAX_TOKENS_DEFAULT, REQUEST_OBJECT_MAX_KEYS_DEFAULT, SEND_MAX_RCPT_DEFAULT, UPLOAD_LIMIT_DEFAULT, WEB_PUSH_MAX_SUBSCRIPTIONS_PER_USER_DEFAULT}
 import org.apache.james.jmap.pushsubscription.{PushClientConfiguration, VapidConfiguration}
 import org.apache.james.rrt.api.RecipientValidator
 import org.apache.james.util.{DurationParser, Size}
@@ -48,6 +48,7 @@ object JmapConfigProperties {
   val WEB_PUSH_ENABLED_PROPERTY: String = "webpush.enabled"
   val WEB_PUSH_MAX_TIMEOUT_SECONDS_PROPERTY: String = "webpush.maxTimeoutSeconds"
   val WEB_PUSH_MAX_CONNECTIONS_PROPERTY: String = "webpush.maxConnections"
+  val WEB_PUSH_MAX_SUBSCRIPTIONS_PER_USER_PROPERTY: String = "webpush.max.subscriptions.per.user"
   val WEB_PUSH_PREVENT_SERVER_SIDE_REQUEST_FORGERY: String = "webpush.prevent.server.side.request.forgery"
   val WEB_PUSH_VAPID_PUBLIC_KEY_PROPERTY: String = "webpush.vapid.public.key"
   val WEB_PUSH_VAPID_PRIVATE_KEY_PROPERTY: String = "webpush.vapid.private.key"
@@ -83,6 +84,7 @@ object JmapRfc8621Configuration {
   val REQUEST_MAX_TOKENS_DEFAULT: Int = 250_000
   val SEND_MAX_RCPT_DEFAULT: Int = 1000
   val IDENTITY_MAX_ADDRESSES_DEFAULT: Int = 256
+  val WEB_PUSH_MAX_SUBSCRIPTIONS_PER_USER_DEFAULT: Int = 32
 
   val LOCALHOST_CONFIGURATION: JmapRfc8621Configuration = JmapRfc8621Configuration(
     urlPrefixString = URL_PREFIX_DEFAULT,
@@ -144,6 +146,7 @@ object JmapRfc8621Configuration {
       webPushEnabled = configuration.getBoolean(WEB_PUSH_ENABLED_PROPERTY, true),
       maxTimeoutSeconds = Optional.ofNullable(configuration.getInteger(WEB_PUSH_MAX_TIMEOUT_SECONDS_PROPERTY, null)).map(Integer2int).toScala,
       maxConnections = Optional.ofNullable(configuration.getInteger(WEB_PUSH_MAX_CONNECTIONS_PROPERTY, null)).map(Integer2int).toScala,
+      maxPushSubscriptionsPerUser = positiveInt(configuration, WEB_PUSH_MAX_SUBSCRIPTIONS_PER_USER_PROPERTY, WEB_PUSH_MAX_SUBSCRIPTIONS_PER_USER_DEFAULT),
       preventServerSideRequestForgery = configuration.getBoolean(WEB_PUSH_PREVENT_SERVER_SIDE_REQUEST_FORGERY, true),
       vapid = VapidConfiguration.from(
         publicKey = Option(configuration.getString(WEB_PUSH_VAPID_PUBLIC_KEY_PROPERTY, null)),
@@ -201,7 +204,8 @@ case class JmapRfc8621Configuration(urlPrefixString: String,
                                     requestObjectMaxKeys: Int = REQUEST_OBJECT_MAX_KEYS_DEFAULT,
                                     requestMaxTokens: Int = REQUEST_MAX_TOKENS_DEFAULT,
                                     maxRecipientsOnSend: Int = SEND_MAX_RCPT_DEFAULT,
-                                    maxAddressesInIdentity: Int = IDENTITY_MAX_ADDRESSES_DEFAULT) {
+                                    maxAddressesInIdentity: Int = IDENTITY_MAX_ADDRESSES_DEFAULT,
+                                    maxPushSubscriptionsPerUser: Int = WEB_PUSH_MAX_SUBSCRIPTIONS_PER_USER_DEFAULT) {
 
   // The most keys of an object of the arguments of a method call, at any depth: at least the number of objects a call can
   // get, set or import. Arrays can be longer.

@@ -61,7 +61,7 @@ object WebPushClientHeader {
   val MESSAGE_URGENCY: String = "Urgency"
   val TOPIC: String = "Topic"
   val AUTHORIZATION: String = "Authorization"
-  val DEFAULT_TIMEOUT: Duration = Duration.of(30, ChronoUnit.SECONDS)
+  val DEFAULT_TIMEOUT: Duration = Duration.of(10, ChronoUnit.SECONDS)
 }
 
 sealed abstract class WebPushException(message: String) extends RuntimeException(message)
