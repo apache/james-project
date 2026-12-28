@@ -37,7 +37,6 @@ import jakarta.inject.Inject;
 
 import org.apache.commons.lang3.tuple.Pair;
 import org.apache.james.imap.api.display.HumanReadableText;
-import org.apache.james.imap.api.display.ModifiedUtf7;
 import org.apache.james.imap.api.message.Capability;
 import org.apache.james.imap.api.message.StatusDataItems;
 import org.apache.james.imap.api.message.response.ImapResponseMessage;
@@ -158,7 +157,7 @@ public class ListProcessor<T extends ListRequest> extends AbstractMailboxProcess
     private void respondNamespace(String referenceName, Responder responder, MailboxSession mailboxSession) {
         // An empty mailboxName signifies a request for the hierarchy
         // delimiter and root name of the referenceName argument
-        String referenceRoot = ModifiedUtf7.decodeModifiedUTF7(computeReferenceRoot(referenceName, mailboxSession));
+        String referenceRoot = computeReferenceRoot(referenceName, mailboxSession);
 
         responder.respond(createResponse(
             MailboxMetaData.Children.CHILDREN_ALLOWED_BUT_UNKNOWN,
@@ -372,7 +371,7 @@ public class ListProcessor<T extends ListRequest> extends AbstractMailboxProcess
     private Predicate<MailboxPath> subscribedPredicate(MailboxSession mailboxSession, boolean isRelative, String referenceName, String mailboxPattern) {
         MailboxNameExpression subscribeExpression = new PrefixedRegex(
             referenceName,
-            ModifiedUtf7.decodeModifiedUTF7(mailboxPattern),
+            mailboxPattern,
             mailboxSession.getPathDelimiter());
 
         PathConverter pathConverter = pathConverterFactory.forSession(mailboxSession);

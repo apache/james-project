@@ -26,7 +26,6 @@ import java.util.List;
 import jakarta.inject.Inject;
 
 import org.apache.james.imap.api.display.HumanReadableText;
-import org.apache.james.imap.api.display.ModifiedUtf7;
 import org.apache.james.imap.api.message.response.StatusResponseFactory;
 import org.apache.james.imap.api.process.ImapSession;
 import org.apache.james.imap.main.PathConverter;
@@ -84,11 +83,9 @@ public class LSubProcessor extends AbstractMailboxProcessor<LsubRequest> {
                 .<String>handle((path, sink) -> pathConverter.mailboxName(RELATIVE, path, mailboxSession).ifPresent(sink::next))
                 .collectList();
 
-            String decodedMailName = ModifiedUtf7.decodeModifiedUTF7(referenceName);
-
             MailboxNameExpression expression = new PrefixedRegex(
-                decodedMailName,
-                ModifiedUtf7.decodeModifiedUTF7(mailboxName),
+                referenceName,
+                mailboxName,
                 mailboxSession.getPathDelimiter());
 
             return mailboxesMono.doOnNext(mailboxes -> {

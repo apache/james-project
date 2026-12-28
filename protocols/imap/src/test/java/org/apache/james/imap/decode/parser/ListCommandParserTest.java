@@ -41,9 +41,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class ListCommandParserTest {
     private ListRequest decode(String input) throws DecodingException {
+        return decode(input, false);
+    }
+
+    private ListRequest decode(String input, boolean utf8Accept) throws DecodingException {
         ImapMessage message = new ListCommandParser(new UnpooledStatusResponseFactory())
-            .decode(new ImapRequestStreamLineReader(new ByteArrayInputStream(input.getBytes(StandardCharsets.US_ASCII)),
-                new ByteArrayOutputStream()), new Tag("A1"), new FakeImapSession());
+            .decode(new ImapRequestStreamLineReader(new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
+                new ByteArrayOutputStream()).setUtf8Accept(utf8Accept), new Tag("A1"), new FakeImapSession());
         assertThat(message).isInstanceOf(ListRequest.class);
         return (ListRequest) message;
     }
@@ -140,6 +144,31 @@ class ListCommandParserTest {
     @Test
     void decodeShouldRejectTooManyPatterns() {
         assertThatThrownBy(() -> decode("\"\" (" + "INBOX ".repeat(33).trim() + ")\r\n"))
+            .isInstanceOf(DecodingException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"R&D", "A & B", "Où & quand", "R&*", "A&-B", "&AOk-"})
+    void decodeShouldReadThePatternAsUtf8WhenUtf8Accept(String pattern) throws Exception {
+        int size = pattern.getBytes(StandardCharsets.UTF_8).length;
+
+        assertThat(decode("\"\" \"" + pattern + "\"\r\n", true).getMailboxPatterns()).containsExactly(pattern);
+        assertThat(decode("\"\" {" + size + "+}\r\n" + pattern + "\r\n", true).getMailboxPatterns()).containsExactly(pattern);
+        assertThat(decode("\"\" (INBOX \"" + pattern + "\")\r\n", true).getMailboxPatterns()).containsExactly("INBOX", pattern);
+    }
+
+    @Test
+    void decodeShouldDecodeModifiedUtf7OnceWithoutUtf8Accept() throws Exception {
+        ListRequest request = decode("\"R&-D.\" (\"A&-B\" \"&AOk-*\")\r\n");
+
+        assertThat(request.getBaseReferenceName()).isEqualTo("R&D.");
+        assertThat(request.getMailboxPatterns()).containsExactly("A&B", "é*");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"\" \"R&D\"\r\n", "\"\" (INBOX \"R&D\")\r\n"})
+    void decodeShouldRejectAMalformedModifiedUtf7PatternWithoutUtf8Accept(String input) {
+        assertThatThrownBy(() -> decode(input))
             .isInstanceOf(DecodingException.class);
     }
 }

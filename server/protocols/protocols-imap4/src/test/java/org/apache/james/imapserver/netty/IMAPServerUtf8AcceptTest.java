@@ -34,6 +34,8 @@ import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.google.common.collect.ImmutableList;
 
@@ -161,5 +163,76 @@ class IMAPServerUtf8AcceptTest extends AbstractIMAPServerTest {
                 return result.build();
             }
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "LIST \"\" \"R&D\"",
+        "LIST \"\" \"R&*\"",
+        "LIST \"\" {3+}\r\nR&D",
+        "LIST \"\" (\"other\" \"R&D\")",
+        "LIST (SUBSCRIBED) \"\" \"R&D\"",
+        "LSUB \"\" \"R&D\"",
+        "LSUB \"\" \"R&*\""})
+    void mailboxWithAnAmpersandShouldBeListedWhenUtf8AcceptEnabled(String command) throws Exception {
+        assertThat(replies("a1 ENABLE UTF8=ACCEPT", "a2 CREATE \"R&D\"", "a3 SUBSCRIBE \"R&D\"", "a4 " + command))
+            .contains("\"R&D\"")
+            .contains("a4 OK");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"LIST", "LSUB"})
+    void patternShouldNotBeReadAsModifiedUtf7WhenUtf8AcceptEnabled(String command) throws Exception {
+        assertThat(replies("a1 ENABLE UTF8=ACCEPT", "a2 CREATE \"A&B\"", "a3 SUBSCRIBE \"A&B\"", "a4 " + command + " \"\" \"A&-B\""))
+            .doesNotContain("\"A&B\"")
+            .contains("a4 OK");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"LIST", "LSUB"})
+    void referenceNameShouldBeReadAsUtf8WhenUtf8AcceptEnabled(String command) throws Exception {
+        assertThat(replies("a1 ENABLE UTF8=ACCEPT", "a2 CREATE \"R&D.sub\"", "a3 SUBSCRIBE \"R&D.sub\"", "a4 " + command + " \"R&D.\" \"%\""))
+            .contains("\"R&D.sub\"")
+            .contains("a4 OK");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"LIST", "LSUB"})
+    void referenceNameShouldBeDecodedOnceWithoutUtf8Accept(String command) throws Exception {
+        assertThat(replies("a2 CREATE \"R&-D.sub\"", "a3 SUBSCRIBE \"R&-D.sub\"", "a4 " + command + " \"R&-D.\" \"%\""))
+            .contains("\"R&-D.sub\"")
+            .contains("a4 OK");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"LIST", "LSUB"})
+    void malformedModifiedUtf7PatternShouldBeRejectedWithoutUtf8Accept(String command) throws Exception {
+        assertThat(replies("a4 " + command + " \"\" \"R&D\""))
+            .contains("a4 BAD");
+    }
+
+    /**
+     * Sends each command once the previous one succeeded.
+     *
+     * @return the answer to the last command
+     */
+    private String replies(String... commands) throws Exception {
+        imapServer = createImapServer("imapServer.xml");
+        StringBuilder replies = new StringBuilder();
+        try (SocketChannel c = SocketChannel.open(new InetSocketAddress(LOCALHOST_IP,
+                imapServer.getListenAddresses().getFirst().getPort()))) {
+            readUtf8Bytes(c);
+            c.write(ByteBuffer.wrap(String.format("a0 LOGIN %s %s\r\n", USER.asString(), USER_PASS).getBytes(StandardCharsets.UTF_8)));
+            readUtf8Until(c, s -> s.contains("a0 OK"));
+            for (String command : commands) {
+                // The previous commands set the test up: a failure there must not go unnoticed
+                assertThat(replies.toString()).doesNotContainPattern("(?m)^a\\d (NO|BAD)");
+                String tag = command.substring(0, command.indexOf(' ') + 1);
+                c.write(ByteBuffer.wrap((command + "\r\n").getBytes(StandardCharsets.UTF_8)));
+                replies.setLength(0);
+                readUtf8Until(c, s -> replies.append(s).toString().contains(tag) && s.endsWith("\r\n"));
+            }
+        }
+        return replies.toString();
     }
 }
