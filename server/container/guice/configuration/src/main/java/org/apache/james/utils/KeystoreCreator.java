@@ -19,12 +19,14 @@
 
 package org.apache.james.utils;
 
-import java.io.File;
+import java.io.ByteArrayOutputStream;
 import java.io.FileNotFoundException;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.math.BigInteger;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.KeyStore;
@@ -37,6 +39,7 @@ import java.security.cert.X509Certificate;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
+import java.util.Set;
 
 import jakarta.inject.Inject;
 
@@ -51,6 +54,7 @@ import org.slf4j.LoggerFactory;
 
 public class KeystoreCreator {
     private static final Logger LOGGER = LoggerFactory.getLogger(KeystoreCreator.class);
+    private static final Set<PosixFilePermission> OWNER_ONLY = Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE);
 
     private final FileSystem fileSystem;
 
@@ -89,15 +93,43 @@ public class KeystoreCreator {
     }
 
     private void storeFile(String location, char[] password, KeyStore keystore) throws KeyStoreException, NoSuchAlgorithmException, CertificateException, FileNotFoundException {
-        File keystoreFile = fileSystem.getFile(location);
+        Path keystoreFile = fileSystem.getFile(location).toPath().toAbsolutePath();
 
-        if (!keystoreFile.exists()) {
-            try (OutputStream outputStream = new FileOutputStream(keystoreFile)) {
-                keystore.store(outputStream, password);
-                LOGGER.info("Generated keystore file: {}", keystoreFile.getPath());
+        if (!Files.exists(keystoreFile)) {
+            try {
+                ByteArrayOutputStream serializedKeystore = new ByteArrayOutputStream();
+                keystore.store(serializedKeystore, password);
+                write(keystoreFile, serializedKeystore.toByteArray());
+                LOGGER.info("Generated keystore file: {}", keystoreFile);
             } catch (IOException e) {
-                throw new RuntimeException("Error when creating Keystore file: " + keystoreFile.getPath(), e);
+                throw new RuntimeException("Error when creating Keystore file: " + keystoreFile, e);
             }
         }
+    }
+
+    /**
+     * Written aside then renamed: an interrupted write must not leave a partial file, taken for a keystore at next start.
+     */
+    private static void write(Path file, byte[] content) throws IOException {
+        Path temporaryFile = createOwnerOnlyTemporaryFile(file);
+        try {
+            Files.write(temporaryFile, content);
+            // Fails upon a symbolic link to a missing file, which is not replaced
+            Files.move(temporaryFile, file);
+        } finally {
+            Files.deleteIfExists(temporaryFile);
+        }
+    }
+
+    /**
+     * Readable by its owner only where the file system supports POSIX permissions. Elsewhere (Windows), the file gets
+     * the access rights of its directory.
+     */
+    private static Path createOwnerOnlyTemporaryFile(Path file) throws IOException {
+        String prefix = file.getFileName().toString();
+        if (file.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            return Files.createTempFile(file.getParent(), prefix, ".tmp", PosixFilePermissions.asFileAttribute(OWNER_ONLY));
+        }
+        return Files.createTempFile(file.getParent(), prefix, ".tmp");
     }
 }
