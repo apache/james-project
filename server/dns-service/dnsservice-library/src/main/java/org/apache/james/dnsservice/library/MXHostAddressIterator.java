@@ -38,6 +38,7 @@ import org.slf4j.LoggerFactory;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.Iterables;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
 
@@ -52,10 +53,16 @@ public class MXHostAddressIterator implements Iterator<HostAddress> {
     private static final Pattern HOST_NAME = Pattern.compile("[\\p{L}\\p{M}\\p{N}._-]+");
     private static final int MAX_PORT = 65535;
 
+    // Most preferred first: trying more of them only delays the outcome of the delivery
+    private static final int MAX_MX_HOSTS = 10;
+    private static final int MAX_ADDRESSES_PER_MX_HOST = 10;
+
     public static final boolean SKIP_LOCAL_INTERFACE_ADDRESSES = true;
 
     /**
      * Host names coming from MX records are not parsed as host:port: the default port of the protocol is used.
+     *
+     * Only the first 10 hosts are resolved, and only the first 10 addresses of each of them are used.
      */
     public static MXHostAddressIterator forMxRecords(Iterator<String> mxRecords, DNSService dns, boolean useSingleIP, boolean smtps) {
         return forMxRecords(mxRecords, dns, useSingleIP, smtps, SKIP_LOCAL_INTERFACE_ADDRESSES);
@@ -87,8 +94,9 @@ public class MXHostAddressIterator implements Iterator<HostAddress> {
         checkNotNull(dns, "Dns is null");
         final List<HostAddress> hAddresses = Lists.newArrayList();
         boolean skippedThisServer = false;
+        int resolvedHosts = 0;
 
-        while (hosts.hasNext()) {
+        while (hosts.hasNext() && !(mxRecords && resolvedHosts >= MAX_MX_HOSTS)) {
             String nextHostname = hosts.next();
 
             Map.Entry<String, Optional<String>> hostAndPort;
@@ -106,6 +114,7 @@ public class MXHostAddressIterator implements Iterator<HostAddress> {
                 }
             }
 
+            resolvedHosts++;
             try {
                 final Collection<InetAddress> addrs;
                 if (useSingleIP) {
@@ -113,7 +122,7 @@ public class MXHostAddressIterator implements Iterator<HostAddress> {
                 } else {
                     addrs = dns.getAllByName(hostAndPort.getKey());
                 }
-                for (InetAddress addr : addrs) {
+                for (InetAddress addr : Iterables.limit(addrs, mxRecords ? MAX_ADDRESSES_PER_MX_HOST : Integer.MAX_VALUE)) {
                     if (mxRecords && isThisServer(addr, skipLocalInterfaceAddresses)) {
                         // Like Postfix "mail for X loops back to myself": delivering there would make the mail loop
                         LOGGER.warn("Ignoring {} for {} as it loops back to this server", addr.getHostAddress(), hostAndPort.getKey());
