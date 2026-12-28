@@ -20,14 +20,16 @@
 package org.apache.james.transport.matchers;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Optional;
-import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
 
 import jakarta.mail.MessagingException;
@@ -36,21 +38,14 @@ import jakarta.mail.Part;
 import org.apache.james.core.MailAddress;
 import org.apache.james.mime4j.codec.DecodeMonitor;
 import org.apache.james.mime4j.codec.DecoderUtil;
-import org.apache.james.mime4j.dom.field.ContentDispositionField;
-import org.apache.james.mime4j.dom.field.ContentTypeField;
-import org.apache.james.mime4j.field.ContentDispositionFieldLenientImpl;
-import org.apache.james.mime4j.field.ContentTypeFieldLenientImpl;
-import org.apache.james.mime4j.stream.RawFieldParser;
-import org.apache.james.mime4j.util.ContentUtil;
-import org.apache.james.mime4j.util.MimeParameterMapping;
 import org.apache.james.mime4j.util.MimeUtil;
 import org.apache.james.transport.matchers.utils.MimeWalk;
+import org.apache.james.transport.matchers.utils.PartFileNames;
 import org.apache.mailet.Mail;
 import org.apache.mailet.base.GenericMatcher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.annotations.VisibleForTesting;
 
 /**
@@ -80,6 +75,9 @@ public class AttachmentFileNameIs extends GenericMatcher {
     
     /** Match string for zip files. */
     protected static final String ZIP_SUFFIX = ".zip";
+
+    private static final long MAX_INFLATED_BYTES = 10 * 1024 * 1024;
+    private static final boolean MATCH_WHEN_TOO_LARGE = true;
     
     /**
      * represents a single parsed file name mask.
@@ -108,21 +106,8 @@ public class AttachmentFileNameIs extends GenericMatcher {
     }
 
     private boolean partMatch(Part part) throws MessagingException, IOException {
-        Optional<ContentDispositionField> contentDispositionField = Optional.ofNullable(part.getHeader("Content-Disposition"))
-            .map(headers -> headers[0])
-            .map(value -> "Content-Disposition: " + value)
-            .map(ContentUtil::encode)
-            .map(Throwing.function(RawFieldParser.DEFAULT::parseField))
-            .map(raw -> ContentDispositionFieldLenientImpl.PARSER.parse(raw, DecodeMonitor.SILENT));
-        Optional<ContentTypeField> contentTypeField = Optional.ofNullable(part.getHeader("Content-Type"))
-            .map(headers -> headers[0])
-            .map(value -> "Content-Type: " + value)
-            .map(ContentUtil::encode)
-            .map(Throwing.function(RawFieldParser.DEFAULT::parseField))
-            .map(raw -> ContentTypeFieldLenientImpl.PARSER.parse(raw, DecodeMonitor.SILENT));
-
-        List<String> fileNames = Stream.of(extractContentTypeName(contentTypeField), contentDispositionField.map(ContentDispositionField::getFilename))
-            .flatMap(Optional::stream)
+        List<String> fileNames = PartFileNames.declaredBy(part)
+            .stream()
             .map(MimeUtil::unscrambleHeaderValue)
             .map(AttachmentFileNameIs::cleanFileName)
             .distinct()
@@ -146,49 +131,6 @@ public class AttachmentFileNameIs extends GenericMatcher {
             || part.isMimeType("application/x-zip-compressed");
     }
 
-    private Optional<String> extractContentTypeName(Optional<ContentTypeField> contentTypeField) {
-        Comparator<Map.Entry<String, String>> comparingName = (e1, e2) -> extractParameterName(e1.getKey()).compareTo(extractParameterName(e2.getKey()));
-        Comparator<Map.Entry<String, String>> comparingPartNumbers = (e1, e2) -> Integer.compare(extractPartNumber(e1.getKey()),
-            extractPartNumber(e2.getKey()));
-
-        return contentTypeField
-            .flatMap(field -> {
-                MimeParameterMapping mimeParameterMapping = new MimeParameterMapping();
-                field.getParameters().entrySet().stream()
-                    .sorted(comparingName.thenComparing(comparingPartNumbers))
-                    .forEach(e -> mimeParameterMapping.addParameter(e.getKey(), e.getValue()));
-                return Optional.ofNullable(mimeParameterMapping.get("name"));
-            });
-    }
-
-    String extractParameterName(String name) {
-        int separatorPosition = name.indexOf('*');
-        if (separatorPosition > 0) {
-            return name.substring(0, separatorPosition);
-        }
-        return name;
-    }
-
-    String removeTrailingSeparator(String name) {
-        int separatorPosition = name.indexOf('*');
-        if (separatorPosition > 0) {
-            return name.substring(0, separatorPosition);
-        }
-        return name;
-    }
-
-    int extractPartNumber(String name) {
-        int separatorPosition = name.indexOf('*');
-        if (separatorPosition > 0) {
-            try {
-                return Integer.parseInt(removeTrailingSeparator(name.substring(separatorPosition + 1)));
-            } catch (NumberFormatException e) {
-                return 0;
-            }
-        }
-        return 0;
-    }
-
     /**
      * Checks if <I>fileName</I> matches with at least one of the <CODE>masks</CODE>.
      * 
@@ -209,22 +151,69 @@ public class AttachmentFileNameIs extends GenericMatcher {
      *@param part
      */
     protected boolean matchFoundInZip(Part part) throws MessagingException, IOException {
-        try (ZipInputStream zis = new ZipInputStream(part.getInputStream())) {
-            while (true) {
-                ZipEntry zipEntry = zis.getNextEntry();
-                if (zipEntry == null) {
-                    break;
-                }
-                String fileName = cleanFileName(zipEntry.getName());
-                if (matchFound(fileName)) {
-                    if (configuration.unzipIsRequested()) {
-                        LOGGER.debug("matched {}({})", part.getFileName(), fileName);
-                    }
+        Path file = Files.createTempFile("AttachmentFileNameIs", ZIP_SUFFIX);
+        try {
+            try (InputStream content = part.getInputStream()) {
+                Files.copy(content, file, StandardCopyOption.REPLACE_EXISTING);
+            }
+            return matchFoundInZip(file);
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    private boolean matchFoundInZip(Path file) throws IOException {
+        // Reads the names from the central directory, as unzip tools do: no entry is inflated
+        try (ZipFile zipFile = new ZipFile(file.toFile())) {
+            if (zipFile.stream().anyMatch(this::matchFound)) {
+                return true;
+            }
+        } catch (ZipException e) {
+            LOGGER.debug("Zip without a readable central directory, looking for its entries", e);
+            return matchFoundInZipEntries(file, MATCH_WHEN_TOO_LARGE);
+        }
+        try {
+            // The central directory only lists the last archive of concatenated ones
+            return matchFoundInZipEntries(file, !MATCH_WHEN_TOO_LARGE);
+        } catch (ZipException e) {
+            LOGGER.debug("Entries that can not be read in sequence, relying on the central directory", e);
+            return false;
+        }
+    }
+
+    /**
+     * Best effort: an entry has to be inflated to find the next one, which is only done up to MAX_INFLATED_BYTES.
+     *
+     * @param matchWhenTooLarge the result beyond that limit, the other names being unknown
+     */
+    private boolean matchFoundInZipEntries(Path file, boolean matchWhenTooLarge) throws IOException {
+        try (ZipInputStream zis = new ZipInputStream(Files.newInputStream(file))) {
+            byte[] buffer = new byte[8192];
+            long inflated = 0;
+            ZipEntry zipEntry;
+            while ((zipEntry = zis.getNextEntry()) != null) {
+                if (matchFound(zipEntry)) {
                     return true;
+                }
+                int read;
+                while ((read = zis.read(buffer)) >= 0) {
+                    inflated += read;
+                    if (inflated > MAX_INFLATED_BYTES) {
+                        LOGGER.debug("Zip inflating to more than {} bytes, its next entries are not read", MAX_INFLATED_BYTES);
+                        return matchWhenTooLarge;
+                    }
                 }
             }
             return false;
         }
     }
-}
 
+    private boolean matchFound(ZipEntry zipEntry) {
+        String fileName = cleanFileName(zipEntry.getName());
+        boolean matching = matchFound(fileName);
+        if (matching && configuration.isDebug()) {
+            LOGGER.debug("matched zip entry {}", fileName);
+        }
+        return matching;
+    }
+}
