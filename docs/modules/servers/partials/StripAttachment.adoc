@@ -18,3 +18,13 @@ Configuration:
 
 At least one of pattern, notpattern and mimeType is required.
 
+A part matches the patterns when any of its file names does: the one of its `Content-Disposition` or the one of its
+`Content-Type`.
+
+The body of a message that is not a multipart can be removed too: it is then emptied. With `all`, it is when it has an
+attachment disposition or is neither plain text nor HTML (this includes S/MIME messages and bare invitations). With
+`matched`, it is when it matches; a plain text or HTML body needs a file name or an attachment disposition for that.
+`matched` also removes the matching attachments of the attached messages.
+
+When attachments have to be removed, processing the mail fails if a matching one can not be saved.
+

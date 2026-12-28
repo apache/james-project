@@ -33,6 +33,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
@@ -63,6 +64,9 @@ import org.apache.mailet.base.test.FakeMailetConfig;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 
 import com.github.fge.lambdas.Throwing;
@@ -1577,5 +1581,317 @@ class StripAttachmentTest {
             .getBytes(StandardCharsets.US_ASCII)));
 
         assertThat(mailet.getFilename(part)).isEqualTo("virus.exe");
+    }
+
+    private static final String SINGLE_PART_EXE = String.join("\r\n",
+        "Message-ID: <single@domain.tld>",
+        "Subject: hello",
+        "MIME-Version: 1.0",
+        "Content-Type: application/octet-stream; name=\"x.exe\"",
+        "Content-Disposition: attachment; filename=\"x.exe\"",
+        "",
+        "payload",
+        "");
+
+    private static Mail strip(String remove, String pattern, String message) throws Exception {
+        StripAttachment mailet = new StripAttachment();
+        mailet.init(FakeMailetConfig.builder()
+            .mailetName("Test")
+            .setProperty("remove", remove)
+            .setProperty("pattern", pattern)
+            .build());
+        Mail mail = FakeMail.from(MimeMessageUtil.mimeMessageFromString(message));
+        mailet.service(mail);
+        return mail;
+    }
+
+    private static List<String> removed(Mail mail) {
+        return AttributeUtils.getValueAndCastFromMail(mail, StripAttachment.REMOVED_ATTACHMENTS, COLLECTION_STRING_CLASS)
+            .orElse(List.of())
+            .stream()
+            .map(AttributeValue::value)
+            .toList();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"all,.*", "matched,.*\\.exe"})
+    void serviceShouldEmptyASinglePartMessageThatIsAnAttachment(String remove, String pattern) throws Exception {
+        Mail mail = strip(remove, pattern, SINGLE_PART_EXE);
+
+        assertThat(MimeMessageUtil.asString(mail.getMessage()))
+            .contains("Subject: hello")
+            .contains("Content-Type: text/plain")
+            .doesNotContain("payload")
+            .doesNotContain("x.exe");
+        assertThat(removed(mail)).containsExactly("x.exe");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"no,.*", "matched,.*\\.pdf"})
+    void serviceShouldKeepASinglePartMessageThatIsNotToBeRemoved(String remove, String pattern) throws Exception {
+        assertThat(MimeMessageUtil.asString(strip(remove, pattern, SINGLE_PART_EXE).getMessage()))
+            .isEqualTo(SINGLE_PART_EXE);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"all", "matched"})
+    void serviceShouldKeepTheTextOfAMessageWithoutAttachment(String remove) throws Exception {
+        String message = "Subject: hello\r\nContent-Type: text/plain\r\n\r\ntext\r\n";
+
+        // The random name given to unnamed parts matches
+        assertThat(MimeMessageUtil.asString(strip(remove, ".*", message).getMessage())).isEqualTo(message);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"a.pdf,a.exe", "a.exe,a.pdf"})
+    void serviceShouldMatchBothFileNamesOfAPart(String fileName, String name) throws Exception {
+        Mail mail = strip("matched", ".*\\.exe", String.join("\r\n",
+            "Content-Type: multipart/mixed; boundary=b",
+            "",
+            "--b",
+            "Content-Type: text/plain",
+            "",
+            "text",
+            "--b",
+            "Content-Type: application/octet-stream; name=\"" + name + "\"",
+            "Content-Disposition: attachment; filename=\"" + fileName + "\"",
+            "",
+            "payload",
+            "--b--",
+            ""));
+
+        assertThat(MimeMessageUtil.asString(mail.getMessage()))
+            .contains("text")
+            .doesNotContain("payload");
+        assertThat(removed(mail)).containsExactly("a.exe");
+    }
+
+    private static String forwarding(String attachedMessage) {
+        return String.join("\r\n",
+            "Content-Type: multipart/mixed; boundary=outer",
+            "",
+            "--outer",
+            "Content-Type: text/plain",
+            "",
+            "see attached",
+            "--outer",
+            "Content-Type: message/rfc822",
+            "",
+            attachedMessage,
+            "--outer--",
+            "");
+    }
+
+    @Test
+    void serviceShouldRemoveTheMatchingAttachmentsOfAnAttachedMessage() throws Exception {
+        Mail mail = strip("matched", ".*\\.exe", forwarding(String.join("\r\n",
+            "Message-ID: <attached@domain.tld>",
+            "Subject: forwarded",
+            "Content-Type: multipart/mixed; boundary=inner",
+            "",
+            "--inner",
+            "Content-Type: text/plain",
+            "",
+            "forwarded text",
+            "--inner",
+            "Content-Type: application/octet-stream; name=\"x.exe\"",
+            "",
+            "payload",
+            "--inner--",
+            "")));
+
+        assertThat(MimeMessageUtil.asString(mail.getMessage()))
+            .contains("see attached")
+            .contains("Message-ID: <attached@domain.tld>")
+            .contains("Subject: forwarded")
+            .contains("forwarded text")
+            .doesNotContain("payload");
+        assertThat(removed(mail)).containsExactly("x.exe");
+    }
+
+    @Test
+    void serviceShouldEmptyAMatchingSinglePartAttachedMessage() throws Exception {
+        Mail mail = strip("matched", ".*\\.exe", forwarding(SINGLE_PART_EXE));
+
+        assertThat(MimeMessageUtil.asString(mail.getMessage()))
+            .contains("see attached")
+            .contains("Message-ID: <single@domain.tld>")
+            .contains("Subject: hello")
+            .doesNotContain("payload");
+    }
+
+    @Test
+    void serviceShouldNotChangeAnAttachedMessageWithoutMatchingAttachment() throws Exception {
+        String message = forwarding(SINGLE_PART_EXE);
+
+        assertThat(MimeMessageUtil.asString(strip("matched", ".*\\.pdf", message).getMessage())).isEqualTo(message);
+    }
+
+    @Test
+    void serviceShouldNotCollectThePartsOfAttachedMessagesWhenNoRemovalIsConfigured() throws Exception {
+        StripAttachment mailet = new StripAttachment();
+        mailet.init(FakeMailetConfig.builder()
+            .mailetName("Test")
+            .setProperty("mimeType", "text/calendar")
+            .setProperty("attribute", "rawIcalendar")
+            .build());
+        Mail mail = FakeMail.from(MimeMessageUtil.mimeMessageFromString(forwarding("Content-Type: text/calendar\r\n\r\nBEGIN:VCALENDAR\r\n")));
+
+        mailet.service(mail);
+
+        // The invitation of a forwarded message is not addressed to the recipient
+        assertThat(mail.getAttribute(AttributeName.of("rawIcalendar"))).isEmpty();
+    }
+
+    @Test
+    void serviceShouldFailWhenRemovalIsConfiguredAndAttachedMessagesAreDeeplyNested() {
+        String message = "Content-Type: message/rfc822\r\n\r\n".repeat(1_000) + SINGLE_PART_EXE;
+
+        assertTimeoutPreemptively(Duration.ofSeconds(10),
+            () -> assertThatThrownBy(() -> strip("matched", ".*\\.exe", message)).isInstanceOf(MailetException.class));
+    }
+
+    @Test
+    void anUndecodableFileNameShouldNotHideTheOtherOne() throws Exception {
+        StripAttachment mailet = new StripAttachment();
+        mailet.init(FakeMailetConfig.builder()
+            .mailetName("Test")
+            .setProperty("remove", "matched")
+            .setProperty("pattern", ".*\\.exe")
+            .setProperty("decodeFilename", "true")
+            .build());
+        Mail mail = FakeMail.from(MimeMessageUtil.mimeMessageFromString(String.join("\r\n",
+            "Content-Type: application/octet-stream; name=\"=?x-bogus?Q?a?=\"",
+            "Content-Disposition: attachment; filename=\"x.exe\"",
+            "",
+            "payload",
+            "")));
+
+        mailet.service(mail);
+
+        assertThat(removed(mail)).containsExactly("x.exe");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"inline; foo", "", "\"attachment\""})
+    void serviceShouldKeepATextMessageWithAMalformedContentDisposition(String disposition) throws Exception {
+        String message = "Content-Type: text/plain\r\nContent-Disposition: " + disposition + "\r\n\r\ntext\r\n";
+
+        assertThat(MimeMessageUtil.asString(strip("matched", ".*\\.exe", message).getMessage())).isEqualTo(message);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"text", "text/plain charset=utf-8", "text/html"})
+    void removingAllAttachmentsShouldKeepTheTextOfAMessage(String contentType) throws Exception {
+        String message = "Content-Type: " + contentType + "\r\n\r\ntext\r\n";
+
+        assertThat(MimeMessageUtil.asString(strip("all", ".*", message).getMessage())).isEqualTo(message);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Content-Type: text/plain; name=\"body.txt\"", "Content-Type: text/html\r\nContent-Disposition: inline; filename=\"body.html\""})
+    void removingAllAttachmentsShouldKeepANamedTextThatIsNotAnAttachment(String fields) throws Exception {
+        String message = fields + "\r\n\r\ntext\r\n";
+
+        assertThat(MimeMessageUtil.asString(strip("all", ".*", message).getMessage())).isEqualTo(message);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "\r\n"})
+    void serviceShouldKeepAnAttachedMessageMadeOfItsHeaderOnly(String end) throws Exception {
+        String message = forwarding("Subject: original\r\nContent-Type: multipart/mixed; boundary=inner\r\n" + end);
+
+        assertThat(MimeMessageUtil.asString(strip("matched", ".*\\.exe", message).getMessage())).isEqualTo(message);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "The body was removed\r\n",
+        "--inner\r\nContent-Type: text/plain\r\n\r\ntext\r\n--inner\r\nContent-Type: multipart/alternative; boundary=cut\r\n\r\n",
+        "--inner\r\nContent-Type: multipart/alternative; boundary=cut\r\n\r\nThe body was removed\r\n--inner--\r\n"})
+    void serviceShouldKeepAnAttachedMessageHoldingAMultipartWithoutBoundary(String body) throws Exception {
+        String message = forwarding("Subject: original\r\nContent-Type: multipart/mixed; boundary=inner\r\n\r\n" + body);
+
+        assertThat(MimeMessageUtil.asString(strip("matched", ".*\\.exe", message).getMessage())).isEqualTo(message);
+    }
+
+    @Test
+    void serviceShouldFailWhenRemovalIsConfiguredAndTheContentTypeOfAnAttachedMessageIsMalformed() {
+        assertThatThrownBy(() -> strip("matched", ".*\\.exe", forwarding(MALFORMED_TOP_CONTENT_TYPE_MESSAGE)))
+            .isInstanceOf(MailetException.class);
+    }
+
+    @Test
+    void serviceShouldRemoveTheMatchingAttachmentsOfACutAttachedMessage() throws Exception {
+        String message = forwarding(String.join("\r\n",
+            "Subject: original",
+            "Content-Type: multipart/mixed; boundary=inner",
+            "",
+            "--inner",
+            "Content-Type: text/plain",
+            "",
+            "kept text",
+            "--inner",
+            "Content-Type: application/octet-stream",
+            "Content-Disposition: attachment; filename=\"a.exe\"",
+            "",
+            "removed content",
+            "--inner",
+            "Content-Type: multipart/alternative; boundary=cut",
+            "",
+            ""));
+
+        assertThat(MimeMessageUtil.asString(strip("matched", ".*\\.exe", message).getMessage()))
+            .contains("Subject: original", "kept text")
+            .doesNotContain("a.exe", "removed content");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"no", "matched", "all"})
+    void serviceShouldNotLeaveAFileNorRemoveAnAttachmentThatCannotBeDecoded(String remove, TemporaryFolder temporaryFolder) throws Exception {
+        StripAttachment mailet = new StripAttachment();
+        mailet.init(FakeMailetConfig.builder()
+            .mailetName("Test")
+            .setProperty("remove", remove)
+            .setProperty("pattern", ".*\\.ics")
+            .setProperty("directory", temporaryFolder.getFolderPath())
+            .build());
+        String message = String.join("\r\n",
+            "Content-Type: multipart/mixed; boundary=b",
+            "",
+            "--b",
+            "Content-Type: text/calendar",
+            "Content-Disposition: attachment; filename=\"invite.ics\"",
+            "Content-Transfer-Encoding: x-unknown",
+            "",
+            "BEGIN:VCALENDAR",
+            "--b--",
+            "");
+        Mail mail = FakeMail.from(MimeMessageUtil.mimeMessageFromString(message));
+
+        if (remove.equals("no")) {
+            mailet.service(mail);
+        } else {
+            assertThatThrownBy(() -> mailet.service(mail)).isInstanceOf(MailetException.class);
+        }
+
+        assertThat(new File(temporaryFolder.getFolderPath()).list()).isEmpty();
+        assertThat(MimeMessageUtil.asString(mail.getMessage())).isEqualTo(message);
+    }
+
+    @Test
+    void removingAMimeTypeShouldKeepTheTextOfAMessage() throws Exception {
+        StripAttachment mailet = new StripAttachment();
+        mailet.init(FakeMailetConfig.builder()
+            .mailetName("Test")
+            .setProperty("remove", "matched")
+            .setProperty("mimeType", "text/html")
+            .build());
+        String message = "Content-Type: text/html\r\n\r\n<p>text</p>\r\n";
+        Mail mail = FakeMail.from(MimeMessageUtil.mimeMessageFromString(message));
+
+        mailet.service(mail);
+
+        assertThat(MimeMessageUtil.asString(mail.getMessage())).isEqualTo(message);
     }
 }
