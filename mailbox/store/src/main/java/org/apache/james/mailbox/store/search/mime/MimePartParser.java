@@ -30,6 +30,7 @@ import org.apache.james.mailbox.extractor.TextExtractor;
 import org.apache.james.mailbox.model.Cid;
 import org.apache.james.mailbox.model.ContentType.MediaType;
 import org.apache.james.mailbox.model.ContentType.SubType;
+import org.apache.james.mailbox.store.mail.model.impl.MessageParserImpl;
 import org.apache.james.mime4j.MimeException;
 import org.apache.james.mime4j.codec.DecodeMonitor;
 import org.apache.james.mime4j.field.LenientFieldParser;
@@ -51,9 +52,21 @@ public class MimePartParser {
     private final MimeTokenStream stream;
     private final Deque<MimePartContainerBuilder> builderStack;
     private MimePart.ParsedMimePart result;
+    private final int maxParts;
     private MimePartContainerBuilder currentlyBuildMimePart;
+    private int partCount = 0;
 
     public MimePartParser(TextExtractor textExtractor) {
+        this(textExtractor, MessageParserImpl.MAX_ATTACHMENTS);
+    }
+
+    /**
+     * @param maxParts the text of each part is extracted: those after that number are ignored, except the message itself
+     *                 and the multiparts holding kept parts. Multiparts count too, as their headers are kept
+     */
+    public MimePartParser(TextExtractor textExtractor, int maxParts) {
+        Preconditions.checkArgument(maxParts >= 0, "The maximum number of parts should not be negative, got %s", maxParts);
+        this.maxParts = maxParts;
         this.textExtractor = textExtractor;
         this.builderStack = new LinkedList<>();
         this.currentlyBuildMimePart = new RootMimePartContainerBuilder();
@@ -86,7 +99,9 @@ public class MimePartParser {
                 currentlyBuildMimePart.addToHeaders(stream.getField());
                 break;
             case T_BODY:
-                manageBodyExtraction(stream);
+                if (!isIgnored()) {
+                    manageBodyExtraction(stream);
+                }
                 closeMimePart();
                 break;
             case T_END_MULTIPART:
@@ -108,8 +123,17 @@ public class MimePartParser {
         currentlyBuildMimePart = builderStack.pop();
     }
     
+    private boolean isIgnored() {
+        // The stack only holds the root container for the message itself, which is always kept
+        return builderStack.size() > 1 && partCount >= maxParts;
+    }
+
     private void closeMimePart() {
         MimePart.ParsedMimePart bodyMimePart = currentlyBuildMimePart.build();
+        if (isIgnored() && !bodyMimePart.hasChildren()) {
+            return;
+        }
+        partCount++;
         if (!builderStack.isEmpty()) {
             builderStack.peek().addChild(bodyMimePart);
         } else {
