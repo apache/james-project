@@ -19,6 +19,7 @@
 
 package org.apache.james.jmap.routes
 
+import java.time.Duration
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicReference}
 import java.util.concurrent.{CountDownLatch, TimeUnit}
 
@@ -30,7 +31,7 @@ import org.apache.james.jmap.core.{OutboundMessage, UuidState}
 import org.apache.james.mailbox.MailboxSessionUtil
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import reactor.core.publisher.Sinks
+import reactor.core.publisher.{Mono, Sinks}
 
 class ClientContextTest {
   private val bob = Username.of("bob")
@@ -77,5 +78,24 @@ class ClientContextTest {
 
     assertThat(failure.get()).isNull()
     assertThat(completed.get()).isTrue
+  }
+
+  @Test
+  def aClientNotReadingItsPushesShouldBeDisconnected(): Unit = {
+    val sink = ClientContext.pushSink()
+    val connectionClosed = new AtomicBoolean(false)
+    val unregistered = new CountDownLatch(1)
+    val registration: Registration = () => Mono.fromRunnable(() => unregistered.countDown())
+    val context = ClientContext(sink, new AtomicReference[Registration](registration), MailboxSessionUtil.create(bob),
+      closeConnection = () => connectionClosed.set(true))
+    val listener = StateChangeListener(Set(EmailTypeName), sink, () => context.onOverflow())
+
+    (1 to ClientContext.MAX_PENDING_PUSHES).foreach(_ => listener.event(event))
+    assertThat(connectionClosed.get()).isFalse
+    listener.event(event)
+
+    assertThat(connectionClosed.get()).isTrue
+    assertThat(unregistered.await(10, TimeUnit.SECONDS)).isTrue
+    assertThat(context.closeSignal.asMono().blockOptional(Duration.ofSeconds(10))).isEmpty()
   }
 }

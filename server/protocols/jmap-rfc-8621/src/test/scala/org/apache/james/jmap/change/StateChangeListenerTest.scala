@@ -19,6 +19,9 @@
 
 package org.apache.james.jmap.change
 
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.atomic.AtomicInteger
+
 import org.apache.james.core.Username
 import org.apache.james.events.Event.EventId
 import org.apache.james.jmap.core.{AccountId, OutboundMessage, PushState, StateChange, UuidState}
@@ -80,5 +83,24 @@ class StateChangeListenerTest {
 
     assertThat(sink.asFlux().collectList().block())
       .isEmpty()
+  }
+
+  @Test
+  def reactiveEventShouldReportAFullSink(): Unit = {
+    val sink: Sinks.Many[OutboundMessage] = Sinks.many().unicast().onBackpressureBuffer(new ArrayBlockingQueue[OutboundMessage](1))
+    val event = StateChangeEvent(eventId = eventId,
+      username = Username.of("bob"),
+      map = Map(EmailTypeName -> emailState))
+    val overflows = new AtomicInteger(0)
+    val listener = StateChangeListener(Set(EmailTypeName), sink, () => overflows.incrementAndGet())
+
+    listener.event(event)
+    assertThat(overflows.get()).isZero
+    listener.event(event)
+
+    assertThat(overflows.get()).isEqualTo(1)
+    // The pushes already accepted are kept
+    sink.emitComplete(EmitFailureHandler.FAIL_FAST)
+    assertThat(sink.asFlux().collectList().block()).hasSize(1)
   }
 }
