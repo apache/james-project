@@ -66,4 +66,11 @@ public abstract class Condstore implements ImapTestConstants {
                 ImapConfiguration.builder().isProvisionDefaultMailboxes(false).isCondstoreEnable(true).build());
         simpleScriptedTestProtocol.run("CondstoreEnable");
     }
+
+    @Test
+    public void enableShouldReturnHighestModSeqOnceWhenMailboxSelected() throws Exception {
+        system.configure(ImapConfiguration.builder().isProvisionDefaultMailboxes(false).build());
+        BasicImapCommands.selectInbox(simpleScriptedTestProtocol);
+        simpleScriptedTestProtocol.run("CondstoreEnableSelected");
+    }
 }
