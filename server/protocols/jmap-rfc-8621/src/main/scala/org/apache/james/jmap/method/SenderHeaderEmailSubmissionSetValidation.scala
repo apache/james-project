@@ -24,13 +24,14 @@ import java.text.Normalizer
 import com.google.common.base.{Ascii, CharMatcher}
 import eu.timepit.refined.auto._
 import jakarta.inject.Inject
-import jakarta.mail.internet.{InternetAddress, MimeUtility}
+import jakarta.mail.internet.InternetAddress
 import org.apache.james.core.{MailAddress, Username}
 import org.apache.james.domainlist.api.DomainList
 import org.apache.james.jmap.core.SetError.SetErrorDescription
 import org.apache.james.jmap.core.{Properties, SetError}
 import org.apache.james.mailbox.MailboxSession
 import org.apache.james.mime4j.field.address.DefaultAddressParser
+import org.apache.james.mime4j.util.MimeUtil
 import org.apache.james.server.core.{MimeMessageUtil, SubmittedHeaderFields}
 import org.apache.james.user.api.UsersRepository
 import org.apache.james.util.ReactorUtils
@@ -74,7 +75,7 @@ class SenderHeaderEmailSubmissionSetValidation @Inject()(usersRepository: UsersR
 
   // Strict: the lenient parser turns eg 'To: bob@domain.tld;' into a plain address
   private def disclosesOnly(field: String, loggedInUser: Username): Boolean = {
-    val unfolded = MimeUtility.unfold(field)
+    val unfolded = MimeUtil.unfold(field)
     Try(InternetAddress.parseHeader(unfolded, true)).toOption match {
       case Some(Array(address)) if !address.isGroup && readsTheSameMailbox(unfolded, address) =>
         Try(new MailAddress(address.getAddress)).toOption

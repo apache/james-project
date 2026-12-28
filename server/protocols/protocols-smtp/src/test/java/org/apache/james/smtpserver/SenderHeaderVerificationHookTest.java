@@ -48,6 +48,7 @@ import org.apache.james.user.api.UsersRepositoryException;
 import org.apache.mailet.Mail;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -502,5 +503,11 @@ class SenderHeaderVerificationHookTest {
     @ValueSource(strings = {"bob@bücher.example", "bob@bücher.EXAMPLE", "bob@xn--bcher-kva.example", "bob@EXAMPLE.local"})
     void senderWithADomainInCanonicalFormShouldBeAccepted(String sender) throws Exception {
         assertThat(verifySender(sender).getResult()).isEqualTo(HookReturnCode.declined());
+    }
+
+    @Test
+    @Timeout(30)
+    void senderWithManyFoldsShouldBeCheckedInLinearTime() throws Exception {
+        assertThat(verifySender(BOB.asString() + "\r\n ".repeat(1_000_000)).getResult()).isEqualTo(HookReturnCode.declined());
     }
 }

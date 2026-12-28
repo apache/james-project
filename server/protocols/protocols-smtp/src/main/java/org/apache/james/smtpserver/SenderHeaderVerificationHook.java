@@ -27,7 +27,6 @@ import jakarta.inject.Inject;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
-import jakarta.mail.internet.MimeUtility;
 
 import org.apache.james.core.MailAddress;
 import org.apache.james.core.Username;
@@ -35,6 +34,7 @@ import org.apache.james.domainlist.api.DomainList;
 import org.apache.james.domainlist.api.DomainListException;
 import org.apache.james.mime4j.field.address.DefaultAddressParser;
 import org.apache.james.mime4j.field.address.ParseException;
+import org.apache.james.mime4j.util.MimeUtil;
 import org.apache.james.protocols.api.ProtocolSession;
 import org.apache.james.protocols.api.sasl.SaslFailure;
 import org.apache.james.protocols.api.sasl.SaslIdentity;
@@ -135,7 +135,7 @@ public class SenderHeaderVerificationHook implements JamesMessageHook, SaslAuthR
             }
             for (String senderField : senderFields) {
                 if (!disclosesOnly(senderField, loggedInUser)) {
-                    LOGGER.warn("{} tried to send a mail with Sender header {}", loggedInUser.asString(), MimeUtility.unfold(senderField));
+                    LOGGER.warn("{} tried to send a mail with Sender header {}", loggedInUser.asString(), MimeUtil.unfold(senderField));
                     return SENDER_MISMATCH;
                 }
             }
@@ -148,7 +148,7 @@ public class SenderHeaderVerificationHook implements JamesMessageHook, SaslAuthR
 
     private boolean disclosesOnly(String senderField, Username loggedInUser) throws UsersRepositoryException, DomainListException {
         try {
-            String field = MimeUtility.unfold(senderField);
+            String field = MimeUtil.unfold(senderField);
             // Strict: the lenient parser turns eg 'To: bob@domain.tld;' into a plain address
             InternetAddress[] addresses = InternetAddress.parseHeader(field, true);
             if (addresses.length != 1 || addresses[0].isGroup() || !readsTheSameMailbox(field, addresses[0])) {

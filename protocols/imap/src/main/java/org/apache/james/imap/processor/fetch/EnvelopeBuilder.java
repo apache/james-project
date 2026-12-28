@@ -30,8 +30,6 @@ import java.text.ParseException;
 import java.util.ArrayList;
 import java.util.List;
 
-import jakarta.mail.internet.MimeUtility;
-
 import org.apache.james.imap.api.ImapConstants;
 import org.apache.james.imap.message.response.FetchResponse;
 import org.apache.james.mailbox.exception.MailboxException;
@@ -48,6 +46,7 @@ import org.apache.james.mime4j.field.address.LenientAddressParser;
 import org.apache.james.mime4j.stream.ParserCursor;
 import org.apache.james.mime4j.util.ByteSequence;
 import org.apache.james.mime4j.util.ContentUtil;
+import org.apache.james.mime4j.util.MimeUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -93,13 +92,7 @@ public final class EnvelopeBuilder {
         }
         // ENVELOPE header values must be unfolded
         // See IMAP-269
-        //
-        //
-        // IMAP-Servers are advised to also replace tabs with single spaces while doing the unfolding. This is what javamails
-        // unfold does. mime4j's unfold does strictly follow the rfc and so preserve them
-        //
-        // See IMAP-327 and https://mailman2.u.washington.edu/mailman/htdig/imap-protocol/2010-July/001271.html
-        return MimeUtility.unfold(value);
+        return MimeUtil.unfold(value);
     }
 
     private FetchResponse.Envelope.Address[] buildAddresses(Headers message, String headerName, FetchResponse.Envelope.Address[] defaults) throws MailboxException {
@@ -123,12 +116,7 @@ public final class EnvelopeBuilder {
         }
         // We need to unfold the header line.
         // See https://issues.apache.org/jira/browse/IMAP-154
-        //
-        // IMAP-Servers are advised to also replace tabs with single spaces while doing the unfolding. This is what javamails
-        // unfold does. mime4j's unfold does strictly follow the rfc and so preserve them
-        //
-        // See IMAP-327 and https://mailman2.u.washington.edu/mailman/htdig/imap-protocol/2010-July/001271.html
-        String value = MimeUtility.unfold(header.getValue());
+        String value = MimeUtil.unfold(header.getValue());
         if ("".equals(value.trim())) {
             return null;
         }
