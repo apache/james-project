@@ -812,12 +812,32 @@ public class ImapRequestFrameDecoder extends ByteToMessageDecoder implements Net
             return null;
         }
 
+        if (retry && !canMakeProgress(in, size, (Integer) attachment.getOrDefault(TRAILING_EOL_SIZE, 0))) {
+            return null;
+        }
+
         int pendingSize = pending.stream().mapToInt(bytes -> bytes.length).sum();
         ByteBuf buffer = pendingFollowedBy(in);
         ImapSession session = ctx.channel().attr(IMAP_SESSION_ATTRIBUTE_KEY).get();
         int continuationRequestsSent = (Integer) attachment.getOrDefault(CONTINUATION_REQUESTS_SENT, 0);
         ImapRequestLineReader reader = new NettyImapRequestLineReader(ctx.channel(), buffer, continuationRequestsSent, 0, literalSizeLimit(session), maxFrameLength);
         return new ParseAttempt(reader, size, buffer, pendingSize);
+    }
+
+    /**
+     * Each attempt parses the command again from its start, its literals included: rather than on each segment
+     * received, it is only done once the awaited literal is complete, or once the line that follows it is.
+     *
+     * @param needed what the previous attempt missed, see {@link #NEEDED_DATA}
+     * @param trailingEolSize how much of it stands for the end of line expected after the literal: not waited for, as
+     *                        it may as well be a bare LF
+     */
+    private boolean canMakeProgress(ByteBuf in, int needed, int trailingEolSize) {
+        if (needed == NettyImapRequestLineReader.NotEnoughDataException.UNKNOWN_SIZE) {
+            // A line longer than maxFrameLength is rejected by the reader, without waiting for its end
+            return bytesBeforeLineEnd(in) >= 0 || in.readableBytes() > maxFrameLength;
+        }
+        return in.readableBytes() >= needed - trailingEolSize;
     }
 
     /**
