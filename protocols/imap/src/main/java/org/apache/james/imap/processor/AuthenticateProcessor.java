@@ -205,14 +205,27 @@ public class AuthenticateProcessor extends AbstractAuthProcessor<AuthenticateReq
                 if (!awaitingResponse.compareAndSet(true, false)) {
                     return ignoreUnexpectedResponse();
                 }
-                return Mono.fromRunnable(() -> handleContinuationLine(exchange, requestSession, request, responder, data, () -> awaitingResponse.set(true)))
-                    .subscribeOn(ReactorUtils.BLOCKING_CALL_WRAPPER)
-                    .then();
+                return handleClientLine(request, responder,
+                    () -> handleContinuationLine(exchange, requestSession, request, responder, data, () -> awaitingResponse.set(true)));
             });
         } catch (RuntimeException e) {
             ImapSaslExchangeTracker.forSession(session).closeExchange(exchange);
             throw e;
         }
+    }
+
+    /**
+     * The processing of the request ended with its first step: nothing else answers an unexpected failure from there on,
+     * the client would wait for the tagged response forever.
+     */
+    private Mono<Void> handleClientLine(AuthenticateRequest request, Responder responder, Runnable handler) {
+        return Mono.fromRunnable(handler)
+            .subscribeOn(ReactorUtils.BLOCKING_CALL_WRAPPER)
+            .doOnError(e -> {
+                no(request, responder, HumanReadableText.GENERIC_FAILURE_DURING_PROCESSING);
+                responder.flush();
+            })
+            .then();
     }
 
     /**
@@ -338,9 +351,8 @@ public class AuthenticateProcessor extends AbstractAuthProcessor<AuthenticateReq
                 if (!awaitingResponse.compareAndSet(true, false)) {
                     return ignoreUnexpectedResponse();
                 }
-                return Mono.fromRunnable(() -> handleSuccessDataAcknowledgement(exchange, success, requestSession, request, responder, data))
-                    .subscribeOn(ReactorUtils.BLOCKING_CALL_WRAPPER)
-                    .then();
+                return handleClientLine(request, responder,
+                    () -> handleSuccessDataAcknowledgement(exchange, success, requestSession, request, responder, data));
             });
         } catch (RuntimeException e) {
             ImapSaslExchangeTracker.forSession(session).closeExchange(exchange);
