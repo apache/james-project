@@ -183,6 +183,97 @@ class ImapRequestFrameDecoderTest {
         channel.finishAndReleaseAll();
     }
 
+    @Test
+    void onlyAnEnableOfUtf8AcceptShouldHoldTheInputBack() {
+        Collector collector = new Collector();
+        EmbeddedChannel channel = channelWithARunningRequest(collector);
+
+        channel.writeInbound(Unpooled.wrappedBuffer("e0 ENABLE CONDSTORE\r\ne1 ENABLE UTF8=ACCEPT\r\nn0 NOOP\r\n".getBytes(StandardCharsets.US_ASCII)));
+
+        assertThat(collector.messages).hasSize(2);
+        assertThat(channel.config().isAutoRead()).isFalse();
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void commandsHeldBehindAnEnableShouldNotReachTheLineHandlerOfTheRequestItIsQueuedBehind() {
+        Collector collector = new Collector();
+        EmbeddedChannel channel = channelWithARunningRequest(collector);
+        channel.writeInbound(ascii("e0 ENABLE UTF8=ACCEPT\r\nn0 NOOP\r\nn1 NOOP\r\n"));
+
+        // The running request, eg AUTHENTICATE, sends a challenge: its handler is removed later on, from another thread
+        List<String> lines = pushLineHandler(channel);
+        channel.runPendingTasks();
+
+        assertThat(lines).isEmpty();
+        assertThat(collector.messages).hasSize(3);
+        assertThat(channel.config().isAutoRead()).isTrue();
+
+        channel.writeInbound(ascii("answer\r\n"));
+        assertThat(lines).containsExactly("answer\r\n");
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void aLineHandlerInstalledWhileAnEnableIsQueuedShouldGetTheNextLine() {
+        Collector collector = new Collector();
+        EmbeddedChannel channel = channelWithARunningRequest(collector);
+        channel.writeInbound(ascii("e0 ENABLE UTF8=ACCEPT\r\n"));
+        List<String> lines = pushLineHandler(channel);
+        channel.runPendingTasks();
+
+        channel.writeInbound(ascii("answer\r\n"));
+        channel.pipeline().get(ImapRequestFrameDecoder.class).popLineHandler();
+        channel.writeInbound(ascii("n0 NOOP\r\n"));
+
+        assertThat(lines).containsExactly("answer\r\n");
+        // NOOP is held back until ENABLE ends
+        assertThat(collector.messages).hasSize(1);
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void aLargeCommandHeldBehindAnEnableShouldNotCloseTheConnection() {
+        Collector collector = new Collector();
+        EmbeddedChannel channel = channelWithARunningRequest(collector);
+
+        // As a single read of compressed input can inflate to
+        channel.writeInbound(ascii("e0 ENABLE UTF8=ACCEPT\r\n" + ("n LOGIN user " + "p".repeat(2900) + "\r\n").repeat(100)));
+
+        assertThat(channel.isActive()).isTrue();
+        assertThat(collector.messages).hasSize(1);
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void tooMuchInputHeldBehindAnEnableShouldBeDecodedWithoutWaitingForIt() {
+        Collector collector = new Collector();
+        EmbeddedChannel channel = channelWithARunningRequest(collector);
+
+        channel.writeInbound(ascii("e0 ENABLE UTF8=ACCEPT\r\n" + ("n LOGIN user " + "p".repeat(2900) + "\r\n").repeat(500)));
+        channel.runPendingTasks();
+
+        assertThat(channel.isActive()).isTrue();
+        assertThat(collector.messages).hasSize(501);
+        assertThat(channel.config().isAutoRead()).isTrue();
+        channel.finishAndReleaseAll();
+    }
+
+    private static ByteBuf ascii(String input) {
+        return Unpooled.wrappedBuffer(input.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    private static List<String> pushLineHandler(EmbeddedChannel channel) {
+        List<String> lines = new ArrayList<>();
+        channel.pipeline().get(ImapRequestFrameDecoder.class).pushLineHandler(new ChannelInboundHandlerAdapter() {
+            @Override
+            public void channelRead(ChannelHandlerContext ctx, Object msg) {
+                lines.add(((ByteBuf) msg).toString(StandardCharsets.US_ASCII));
+            }
+        });
+        return lines;
+    }
+
     private EmbeddedChannel channelWithARunningRequest(Collector collector) {
         EmbeddedChannel channel = new EmbeddedChannel();
         FakeImapSession session = new FakeImapSession() {

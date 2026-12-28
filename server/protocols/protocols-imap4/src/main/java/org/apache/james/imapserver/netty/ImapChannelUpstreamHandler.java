@@ -273,7 +273,12 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
         Optional.ofNullable(channel.attr(LINEARIZER_ATTRIBUTE_KEY).get())
             .filter(linearizer -> !linearizer.closing.get())
             .filter(linearizer -> linearizer.readSuspended.compareAndSet(true, false))
-            .ifPresent(linearizer -> channel.eventLoop().execute(() -> channel.config().setAutoRead(true)));
+            .ifPresent(linearizer -> channel.eventLoop().execute(() -> {
+                // Otherwise reading resumes once the input held back is decoded
+                if (!ImapRequestFrameDecoder.isReadingSuspendedByHold(channel)) {
+                    channel.config().setAutoRead(true);
+                }
+            }));
     }
 
     /**
@@ -290,7 +295,7 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
             .ifPresent(linearizer -> {
                 Object queued;
                 while ((queued = linearizer.poll()) != null) {
-                    ImapRequestFrameDecoder.endIdle(ctx.channel(), queued);
+                    ImapRequestFrameDecoder.endInputHold(ctx.channel(), queued);
                     closeQuietly(queued);
                 }
             });
@@ -682,7 +687,7 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
                         } else {
                             // The pipeline stops on the failed command: this one and the ones
                             // behind it are never going to run, release what they hold.
-                            ImapRequestFrameDecoder.endIdle(ctx.channel(), waitingMessage);
+                            ImapRequestFrameDecoder.endInputHold(ctx.channel(), waitingMessage);
                             closeQuietly(waitingMessage);
                             discardPendingRequests(ctx);
                         }
@@ -698,7 +703,7 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
             .doOnError(ctx::fireExceptionCaught)
             .doFinally(Throwing.consumer(any -> {
                 endRefusedCompress(ctx, session, message);
-                ImapRequestFrameDecoder.endIdle(ctx.channel(), message);
+                ImapRequestFrameDecoder.endInputHold(ctx.channel(), message);
                 if (message instanceof Closeable) {
                     ((Closeable) message).close();
                 }

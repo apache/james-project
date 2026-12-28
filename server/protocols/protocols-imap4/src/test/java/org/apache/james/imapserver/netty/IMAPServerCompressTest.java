@@ -198,6 +198,31 @@ class IMAPServerCompressTest extends AbstractIMAPServerTest {
     }
 
     @Test
+    void compressPipelinedBehindLoginAndEnableShouldNotStartCompression() throws Exception {
+        try (Socket socket = new Socket("127.0.0.1", port)) {
+            socket.setSoTimeout(10000);
+            BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+            OutputStream out = socket.getOutputStream();
+            in.readLine();
+
+            out.write(("a LOGIN " + USER.asString() + " " + USER_PASS + "\r\ne0 ENABLE UTF8=ACCEPT\r\nc0 COMPRESS DEFLATE\r\ni0 NOOP\r\n")
+                .getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+
+            assertThat(in.readLine()).startsWith("a OK");
+            assertThat(in.readLine()).startsWith("* ENABLED");
+            assertThat(in.readLine()).startsWith("e0 OK");
+            assertThat(in.readLine()).startsWith("c0 NO");
+            assertThat(in.readLine()).startsWith("i0 OK");
+
+            // The session goes on uncompressed
+            out.write("i1 NOOP\r\n".getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            assertThat(in.readLine()).startsWith("i1 OK");
+        }
+    }
+
+    @Test
     void commandsFollowingARefusedCompressShouldBeProcessed() throws Exception {
         try (Socket socket = new Socket("127.0.0.1", port)) {
             socket.setSoTimeout(10000);
