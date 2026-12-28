@@ -45,3 +45,21 @@ S: a7 OK DELETE completed.
 
 C: a8 DELETE "Équipe"
 S: a8 OK DELETE completed.
+
+# '&' is a character like any other
+C: a9 CREATE "R&D.sub"
+S: a9 OK \[MAILBOXID \(.+\)\] CREATE completed.
+
+C: a10 LIST "" "R&D.sub"
+S: \* LIST \(\\HasNoChildren\) "\." "R&D\.sub"
+S: a10 OK LIST completed.
+
+C: a11 LIST "R&D." "%"
+S: \* LIST \(\\HasNoChildren\) "\." "R&D\.sub"
+S: a11 OK LIST completed.
+
+C: a12 LIST "" "R&-D.sub"
+S: a12 OK LIST completed.
+
+C: a13 DELETE "R&D.sub"
+S: a13 OK DELETE completed.

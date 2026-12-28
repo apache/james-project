@@ -541,17 +541,27 @@ public abstract class ImapRequestLineReader {
             }
             return mailbox;
         }
-        String mailboxUTF7 = mailboxUTF7();
+        return decodeMailboxName(mailboxUTF7());
+    }
+
+    /**
+     * Decodes a mailbox name, or a mailbox pattern, as read from the request: it is plain UTF-8 once UTF8=ACCEPT is
+     * enabled, modified UTF-7 otherwise.
+     */
+    public String decodeMailboxName(String mailboxName) throws DecodingException {
+        if (utf8Accept) {
+            return mailboxName;
+        }
         try {
-            return ModifiedUtf7.decodeModifiedUTF7(mailboxUTF7);
+            return ModifiedUtf7.decodeModifiedUTF7(mailboxName);
         } catch (MalformedUtf7Exception e) {
             throw new DecodingException(HumanReadableText.ILLEGAL_ARGUMENTS, "Invalid mailbox name: not a valid modified UTF-7 value", e);
         }
     }
 
     /**
-     * When set, {@link #mailbox()} treats the astring as UTF-8 and does not
-     * run Modified UTF-7 decoding. Callers should set this from
+     * When set, {@link #mailbox()} and {@link #decodeMailboxName(String)} treat
+     * mailbox names as UTF-8 and do not run Modified UTF-7 decoding. Callers should set this from
      * {@code ImapSession#utf8Enabled()} once the session state is known.
      */
     public ImapRequestLineReader setUtf8Accept(boolean utf8Accept) {
