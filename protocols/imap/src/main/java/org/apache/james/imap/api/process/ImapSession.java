@@ -132,7 +132,8 @@ public interface ImapSession extends CommandDetectionSession {
      * Return true if the sender needs to be throttled.
      * Return false if backpressure do not need to be applied.
      * @param restoreBackpressure will be called to restore backpressure to its current state when backpressure
-     *                            is no longer needed.
+     *                            is no longer needed. Can be called from another thread, more than once, and even
+     *                            when this returns false: it must take effect only once.
      */
     default boolean backpressureNeeded(Runnable restoreBackpressure) {
         // Naive implementation: never backpressure

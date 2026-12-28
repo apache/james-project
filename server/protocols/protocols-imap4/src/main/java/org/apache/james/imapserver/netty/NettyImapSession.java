@@ -373,11 +373,12 @@ public class NettyImapSession implements ImapSession, NettyConstants {
 
     @Override
     public boolean backpressureNeeded(Runnable restoreBackpressure) {
-        boolean writable = channel.isWritable();
-        if (!writable) {
-            channel.attr(BACKPRESSURE_CALLBACK).set(restoreBackpressure);
-            return true;
+        if (channel.isWritable()) {
+            return false;
         }
-        return false;
+        channel.attr(BACKPRESSURE_CALLBACK).set(restoreBackpressure);
+        // The event loop may have drained the socket since the first check: its writability event then came before the
+        // callback was registered, and nothing would call it
+        return !channel.isWritable();
     }
 }
