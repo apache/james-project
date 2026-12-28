@@ -83,6 +83,12 @@ public class AuthenticateProcessor extends AbstractAuthProcessor<AuthenticateReq
 
     @Override
     protected void processRequest(AuthenticateRequest request, ImapSession session, final Responder responder) {
+        // The lines of the client are answered from other threads, possibly before the end of this first step is flushed.
+        // All these responses share a composer that is not thread safe: write them from the event loop, as IDLE does
+        authenticate(request, session, session.threadSafe(responder));
+    }
+
+    private void authenticate(AuthenticateRequest request, ImapSession session, Responder responder) {
         Optional<SaslMechanism> mechanism = findMechanism(request.getAuthType());
 
         if (mechanism.isEmpty()) {
