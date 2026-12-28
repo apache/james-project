@@ -40,6 +40,7 @@ import com.google.common.annotations.VisibleForTesting;
  *
  * <P>The match is case insensitive.</P>
  * <P>Multiple content types name masks can be specified, e.g.: 'application/json,image/png'.</P>
+ * <P>The parts of the attached messages are checked too.</P>
  * <P>If '<CODE>-d</CODE>' is coded, some debug info will be logged.</P>
  */
 public class PartHasContentType extends GenericMatcher {
@@ -53,7 +54,7 @@ public class PartHasContentType extends GenericMatcher {
 
     @Override
     public Collection<MailAddress> match(Mail mail) throws MessagingException {
-        return new MimeWalk(configuration, this::partMatch)
+        return new MimeWalk(configuration, this::partMatch, MimeWalk.DESCEND_INTO_ATTACHED_MESSAGES)
             .matchMail(mail);
     }
 

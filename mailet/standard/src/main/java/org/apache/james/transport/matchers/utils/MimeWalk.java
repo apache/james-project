@@ -20,6 +20,7 @@
 package org.apache.james.transport.matchers.utils;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Locale;
@@ -28,7 +29,9 @@ import java.util.StringTokenizer;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Multipart;
 import jakarta.mail.Part;
+import jakarta.mail.internet.ContentType;
 import jakarta.mail.internet.MimeMessage;
+import jakarta.mail.internet.ParseException;
 
 import org.apache.james.core.MailAddress;
 import org.apache.james.mime4j.codec.DecodeMonitor;
@@ -116,6 +119,43 @@ public class MimeWalk {
         return DecoderUtil.decodeEncodedWords(fileName.toLowerCase(Locale.US).trim(), DecodeMonitor.SILENT);
     }
 
+    /**
+     * Some bounces cut the original message they attach, or replace its body by a text: Jakarta Mail can not parse a
+     * multipart whose boundary never shows up. It holds no part.
+     */
+    public static boolean isMultipartWithoutBoundary(Part part) throws MessagingException, IOException {
+        if (!part.isMimeType("multipart/*")) {
+            return false;
+        }
+        // Fails when malformed: the parts can not be read, yet there can be some
+        new ContentType(part.getContentType());
+        try {
+            // Jakarta Mail only reports the failure of the parsing on the first getContent, then on getCount
+            if (part.getContent() instanceof Multipart multipart) {
+                multipart.getCount();
+            }
+            return false;
+        } catch (ParseException e) {
+            return true;
+        }
+    }
+
+    /**
+     * Some bounces only attach the header of the original message.
+     */
+    public static boolean isHeaderOnly(MimeMessage message) throws IOException {
+        try (InputStream body = message.getRawInputStream()) {
+            int read = body.read();
+            while (read == '\r' || read == '\n' || read == ' ' || read == '\t') {
+                read = body.read();
+            }
+            return read == -1;
+        } catch (MessagingException e) {
+            // The content was set, not parsed
+            return false;
+        }
+    }
+
     private final Configuration configuration;
     private final PartMatch partMatch;
     private final boolean descendIntoAttachedMessages;
@@ -175,6 +215,10 @@ public class MimeWalk {
             throw new MessagingException("Multiparts nested deeper than " + MAX_MULTIPART_DEPTH + " levels");
         }
 
+        if (attachedMessageDepth > 0 && isMultipartWithoutBoundary(part)) {
+            return false;
+        }
+
         // Decided on the type: decoding the content of a leaf fails eg for an unknown charset, which must not hide it
         if (part.isMimeType("multipart/*") && part.getContent() instanceof Multipart multipart) {
             for (int i = 0; i < multipart.getCount(); i++) {
@@ -215,6 +259,7 @@ public class MimeWalk {
             LOGGER.info("Could not read an attached message", e);
             return false;
         }
-        return content instanceof MimeMessage attachedMessage && matchFound(attachedMessage, attachedMessageDepth + 1, multipartDepth);
+        return content instanceof MimeMessage attachedMessage
+            && matchFound(attachedMessage, attachedMessageDepth + 1, multipartDepth);
     }
 }

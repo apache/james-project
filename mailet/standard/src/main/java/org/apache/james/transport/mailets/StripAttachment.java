@@ -55,11 +55,8 @@ import org.apache.commons.io.output.UnsynchronizedByteArrayOutputStream;
 import org.apache.james.javax.MultipartUtil;
 import org.apache.james.mime4j.codec.DecodeMonitor;
 import org.apache.james.mime4j.codec.DecoderUtil;
-import org.apache.james.mime4j.dom.field.ContentDispositionField;
-import org.apache.james.mime4j.field.ContentDispositionFieldLenientImpl;
-import org.apache.james.mime4j.field.ContentTypeFieldLenientImpl;
-import org.apache.james.mime4j.stream.RawField;
-import org.apache.james.mime4j.util.MimeUtil;
+import org.apache.james.transport.matchers.utils.MimeWalk;
+import org.apache.james.transport.matchers.utils.PartFileNames;
 import org.apache.mailet.Attribute;
 import org.apache.mailet.AttributeName;
 import org.apache.mailet.AttributeUtils;
@@ -99,6 +96,16 @@ import com.google.common.collect.ImmutableMap;
  *   At least one of pattern, notpattern and mimeType is required.
  * </pre>
  *
+ * A part matches the patterns when any of its file names does: the one of its Content-Disposition or the one of its
+ * Content-Type.
+ *
+ * The body of a message that is not a multipart can be removed too: it is then emptied. With "all", it is when it has an
+ * attachment disposition or is neither plain text nor HTML (this includes S/MIME messages and bare invitations). With
+ * "matched", it is when it matches; a plain text or HTML body needs a file name or an attachment disposition for that.
+ * "matched" also removes the matching attachments of the attached messages.
+ *
+ * When attachments have to be removed, processing the mail fails if a matching one can not be saved.
+ *
  * Multiparts nested deeper than 32 levels are not analysed: processing the mail fails if attachments have to be removed.
  * 
  * </p>
@@ -111,6 +118,7 @@ public class StripAttachment extends GenericMailet {
     @SuppressWarnings("unchecked")
     private static final Class<List<AttributeValue<String>>> LIST_OF_STRINGS = (Class<List<AttributeValue<String>>>)(Object) List.class;
     private static final String MULTIPART_MIME_TYPE = "multipart/*";
+    private static final String ATTACHED_MESSAGE_MIME_TYPE = "message/rfc822";
     public static final String PATTERN_PARAMETER_NAME = "pattern";
     public static final String NOTPATTERN_PARAMETER_NAME = "notpattern";
     public static final String MIMETYPE_PARAMETER_NAME = "mimeType";
@@ -129,6 +137,7 @@ public class StripAttachment extends GenericMailet {
 
     public static final boolean DECODE_FILENAME_DEFAULT_VALUE = false;
     private static final int MAX_MIME_DEPTH = 32;
+    private static final boolean IN_ATTACHED_MESSAGE = true;
 
     @VisibleForTesting String removeAttachments;
     private String directoryName;
@@ -240,6 +249,8 @@ public class StripAttachment extends GenericMailet {
         MimeMessage message = getMessageFromMail(mail);
         if (isMultipart(message)) {
             processMultipartPartMessage(message, mail);
+        } else if (!removeAttachments.equals(REMOVE_NONE)) {
+            withPartContents(mail, contents -> processSinglePartMessage(message, mail, contents, 0));
         }
     }
 
@@ -286,16 +297,117 @@ public class StripAttachment extends GenericMailet {
         if (!isMultipart(part)) {
             return false;
         }
+        return withPartContents(mail, contents -> processMultipartPartMessage(part, mail, contents, 0, !IN_ATTACHED_MESSAGE));
+    }
+
+    @FunctionalInterface
+    private interface PartProcessing {
+        boolean process(PartContents contents) throws MailetException;
+    }
+
+    private boolean withPartContents(Mail mail, PartProcessing processing) throws MailetException {
         PartContents contents = new PartContents(attributeName.flatMap(name ->
             AttributeUtils.getValueAndCastFromMail(mail, name, MAP_STRING_BYTES_CLASS)));
         try {
-            return processMultipartPartMessage(part, mail, contents, 0);
+            return processing.process(contents);
         } finally {
             attributeName.ifPresent(name -> contents.storeIn(mail, name));
         }
     }
 
-    private boolean processMultipartPartMessage(Part part, Mail mail, PartContents contents, int depth) throws MailetException {
+    /**
+     * Only called when attachments have to be removed.
+     *
+     * @return True if the message was changed
+     */
+    private boolean processSinglePartMessage(MimeMessage message, Mail mail, PartContents contents, int depth) throws MailetException {
+        try {
+            if (mayBeRemoved(message) && shouldBeRemoved(message, mail, contents)) {
+                emptyBody(message);
+                return true;
+            }
+            if (removedFromAttachedMessage(message, mail, contents, depth)) {
+                saveChanges(message);
+                return true;
+            }
+            return false;
+        } catch (MailetException e) {
+            throw e;
+        } catch (Exception e) {
+            // Passing the mail on would keep attachments we were asked to remove
+            throw new MailetException("Could not analyse the mail in order to remove its attachments", e);
+        }
+    }
+
+    /**
+     * The text of the message is not an attachment, nor is it to be matched by the random name given to unnamed parts.
+     */
+    private boolean mayBeRemoved(MimeMessage message) throws MessagingException {
+        if (PartFileNames.hasAttachmentDisposition(message)) {
+            return true;
+        }
+        boolean hasFileName = !PartFileNames.declaredBy(message).isEmpty();
+        if (isText(message)) {
+            return hasFileName && removeAttachments.equals(REMOVE_MATCHED);
+        }
+        return hasFileName || removeAttachments.equals(REMOVE_ALL) || message.isMimeType(mimeType);
+    }
+
+    private boolean isText(MimeMessage message) throws MessagingException {
+        String[] contentType = message.getHeader("Content-Type");
+        if (contentType == null) {
+            return true;
+        }
+        try {
+            ContentType parsed = new ContentType(contentType[0]);
+            return parsed.match("text/plain") || parsed.match("text/html");
+        } catch (ParseException e) {
+            // RFC 2045 section 5.2: read as text/plain
+            return true;
+        }
+    }
+
+    /**
+     * An attached message that does not match itself can hold parts that do.
+     *
+     * @return True if the attached message was changed
+     */
+    private boolean removedFromAttachedMessage(Part part, Mail mail, PartContents contents, int depth) throws Exception {
+        if (!removeAttachments.equals(REMOVE_MATCHED)
+            || !part.isMimeType(ATTACHED_MESSAGE_MIME_TYPE)
+            || !(part.getContent() instanceof MimeMessage attachedMessage)
+            || MimeWalk.isHeaderOnly(attachedMessage)) {
+            return false;
+        }
+        if (depth > MAX_MIME_DEPTH) {
+            throw new MailetException("Messages nested deeper than " + MAX_MIME_DEPTH + " levels, could not remove the attachments of the mail");
+        }
+        boolean changed = isMultipart(attachedMessage)
+            ? processMultipartPartMessage(attachedMessage, mail, contents, depth + 1, IN_ATTACHED_MESSAGE)
+            : processSinglePartMessage(attachedMessage, mail, contents, depth + 1);
+        if (changed) {
+            part.setContent(attachedMessage, ATTACHED_MESSAGE_MIME_TYPE);
+        }
+        return changed;
+    }
+
+    private void emptyBody(Message message) throws MessagingException {
+        // Describes the removed content
+        message.removeHeader("Content-Disposition");
+        message.setText("");
+        saveChanges(message);
+    }
+
+    private void saveChanges(Message message) throws MessagingException {
+        String[] messageId = message.getHeader("Message-ID");
+        message.saveChanges();
+        if (messageId != null) {
+            // Jakarta Mail generates a new one for the attached messages
+            message.setHeader("Message-ID", messageId[0]);
+        }
+    }
+
+    private boolean processMultipartPartMessage(Part part, Mail mail, PartContents contents, int depth, boolean inAttachedMessage) throws MailetException {
         if (!isMultipart(part)) {
             return false;
         }
@@ -309,32 +421,36 @@ public class StripAttachment extends GenericMailet {
         }
 
         try {
+            if (inAttachedMessage && MimeWalk.isMultipartWithoutBoundary(part)) {
+                return false;
+            }
             Multipart multipart = (Multipart) part.getContent();
             boolean atLeastOneRemoved = false;
             boolean subpartHasBeenChanged = false;
             List<BodyPart> bodyParts = MultipartUtil.retrieveBodyParts(multipart);
             for (BodyPart bodyPart: bodyParts) {
                 if (isMultipart(bodyPart)) {
-                    if (processMultipartPartMessage(bodyPart, mail, contents, depth + 1)) {
+                    if (processMultipartPartMessage(bodyPart, mail, contents, depth + 1, inAttachedMessage)) {
                         subpartHasBeenChanged = true;
                     }
                     // Also covers multiparts parsed without any part (truncated input): Jakarta Mail can not write
                     // them back once an ancestor is rewritten
-                    if (isEmptyMultipart(bodyPart)) {
+                    if (isEmptyMultipart(bodyPart) || (inAttachedMessage && MimeWalk.isMultipartWithoutBoundary(bodyPart))) {
                         multipart.removeBodyPart(bodyPart);
                     }
                 } else {
                     if (shouldBeRemoved(bodyPart, mail, contents)) {
                         multipart.removeBodyPart(bodyPart);
                         atLeastOneRemoved = true;
+                    } else if (removedFromAttachedMessage(bodyPart, mail, contents, depth)) {
+                        subpartHasBeenChanged = true;
                     }
                 }
             }
             if (atLeastOneRemoved || subpartHasBeenChanged) {
                 if (multipart.getCount() == 0 && part instanceof Message) {
                     // RFC 2046 forbids empty multiparts: the parent removes empty nested ones, the message body becomes empty text
-                    part.setText("");
-                    ((Message) part).saveChanges();
+                    emptyBody((Message) part);
                 } else {
                     updateBodyPart(part, multipart);
                 }
@@ -368,7 +484,7 @@ public class StripAttachment extends GenericMailet {
         part.setContent(newPartContent);
         if (part instanceof Message) {
             ensureBoundaries(part);
-            ((Message) part).saveChanges();
+            saveChanges((Message) part);
         }
     }
 
@@ -408,14 +524,18 @@ public class StripAttachment extends GenericMailet {
         }
     }
 
-    private boolean shouldBeRemoved(BodyPart bodyPart, Mail mail, PartContents contents) throws MessagingException, Exception {
-        String fileName = getFilename(bodyPart);
+    private boolean shouldBeRemoved(Part part, Mail mail, PartContents contents) throws Exception {
+        List<String> fileNames = getFilenames(part);
+        Optional<String> matchingName = fileNames.stream()
+            .filter(name -> fileNameMatches(decodeEncodedWords(name)))
+            .findFirst();
+        String fileName = matchingName.orElse(fileNames.get(0));
 
         boolean shouldRemove = removeAttachments.equals(REMOVE_ALL);
-        String decodedName = DecoderUtil.decodeEncodedWords(fileName, DecodeMonitor.SILENT);
-        if (isMatching(bodyPart, decodedName)) {
-            storeBodyPartAsFile(bodyPart, mail, decodedName);
-            storeBodyPartAsMailAttribute(bodyPart, mail, decodedName, contents);
+        if (matchingName.isPresent() || part.isMimeType(mimeType)) {
+            String decodedName = decodeEncodedWords(fileName);
+            storeBodyPartAsFile(part, mail, decodedName);
+            storeBodyPartAsMailAttribute(part, mail, decodedName, contents);
             if (removeAttachments.equals(REMOVE_MATCHED)) {
                 shouldRemove = true;
             }
@@ -424,15 +544,17 @@ public class StripAttachment extends GenericMailet {
         return shouldRemove;
     }
 
-    private boolean isMatching(BodyPart bodyPart, String fileName) throws MessagingException {
-        return fileNameMatches(fileName) || bodyPart.isMimeType(mimeType);
+    private String decodeEncodedWords(String fileName) {
+        return DecoderUtil.decodeEncodedWords(fileName, DecodeMonitor.SILENT);
     }
 
-    private void storeBodyPartAsFile(BodyPart bodyPart, Mail mail, String fileName) throws Exception {
+    private void storeBodyPartAsFile(Part bodyPart, Mail mail, String fileName) throws Exception {
         if (directoryName != null) {
-            saveAttachmentToFile(bodyPart, Optional.of(fileName)).ifPresent(filename ->
-                    addFilenameToAttribute(mail, AttributeValue.of(filename), SAVED_ATTACHMENTS)
-            );
+            Optional<String> savedFileName = saveAttachmentToFile(bodyPart, Optional.of(fileName));
+            if (savedFileName.isEmpty() && !removeAttachments.equals(REMOVE_NONE)) {
+                throw new MailetException("Could not save an attachment to remove");
+            }
+            savedFileName.ifPresent(filename -> addFilenameToAttribute(mail, AttributeValue.of(filename), SAVED_ATTACHMENTS));
         }
     }
 
@@ -449,7 +571,7 @@ public class StripAttachment extends GenericMailet {
         mail.setAttribute(new Attribute(attributeName, AttributeValue.of(attributeValues.build())));
     }
 
-    private void storeBodyPartAsMailAttribute(BodyPart bodyPart, Mail mail, String fileName, PartContents contents) throws IOException, MessagingException {
+    private void storeBodyPartAsMailAttribute(Part bodyPart, Mail mail, String fileName, PartContents contents) throws IOException, MessagingException {
         if (attributeName.isPresent()) {
             String key = contents.add(fileName, writeAsBytes(bodyPart));
             if (!key.equals(fileName)) {
@@ -510,7 +632,7 @@ public class StripAttachment extends GenericMailet {
         }
     }
 
-    private static byte[] writeAsBytes(BodyPart bodyPart) throws IOException, MessagingException {
+    private static byte[] writeAsBytes(Part bodyPart) throws IOException, MessagingException {
         UnsynchronizedByteArrayOutputStream byteArrayOutputStream = new UnsynchronizedByteArrayOutputStream();
         bodyPart.writeTo(byteArrayOutputStream);
         return byteArrayOutputStream.toByteArray();
@@ -522,27 +644,26 @@ public class StripAttachment extends GenericMailet {
         }
     }
 
-    @VisibleForTesting String getFilename(BodyPart bodyPart) {
-        try {
-            String fileName = Optional.ofNullable(bodyPart.getHeader("Content-Disposition"))
-                .map(h -> h[0])
-                .map(h -> new RawField("Content-Disposition", MimeUtil.unfold(h)))
-                .map(h -> ContentDispositionFieldLenientImpl.PARSER.parse(h, DecodeMonitor.SILENT))
-                .map(ContentDispositionField::getFilename)
-                .or(Throwing.supplier(() -> Optional.ofNullable(bodyPart.getHeader("Content-Type"))
-                    .map(h -> h[0])
-                    .map(h -> new RawField("Content-Type", MimeUtil.unfold(h)))
-                    .map(h -> ContentTypeFieldLenientImpl.PARSER.parse(h, DecodeMonitor.SILENT))
-                    .map(field -> field.getParameter("name"))).sneakyThrow())
-                .orElse(null);
+    @VisibleForTesting String getFilename(Part part) {
+        return getFilenames(part).get(0);
+    }
 
-            if (fileName != null) {
-                return renameWithConfigurationPattern(decodeFilename(fileName));
+    /**
+     * @return the file names of the part: a random one when it has none
+     */
+    private List<String> getFilenames(Part part) {
+        try {
+            List<String> fileNames = PartFileNames.declaredBy(part)
+                .stream()
+                .map(name -> renameWithConfigurationPattern(decodeFilename(name)))
+                .toList();
+            if (!fileNames.isEmpty()) {
+                return fileNames;
             }
         } catch (Exception e) {
             LOGGER.warn("Unparsable filename, using a random filename instead.", e);
         }
-        return randomFilename();
+        return ImmutableList.of(randomFilename());
     }
 
     private String randomFilename() {
@@ -557,9 +678,13 @@ public class StripAttachment extends GenericMailet {
         return fileName;
     }
 
-    private String decodeFilename(String fileName) throws UnsupportedEncodingException {
+    private String decodeFilename(String fileName) {
         if (decodeFilename) {
-            return MimeUtility.decodeText(fileName);
+            try {
+                return MimeUtility.decodeText(fileName);
+            } catch (UnsupportedEncodingException e) {
+                LOGGER.info("File name in an unsupported charset, using it as is: {}", e.getMessage());
+            }
         }
         return fileName;
     }
@@ -600,13 +725,16 @@ public class StripAttachment extends GenericMailet {
      * @throws Exception
      */
     @VisibleForTesting Optional<String> saveAttachmentToFile(Part part, Optional<String> fileName) throws Exception {
-        try {
+        // Opened first: fails for an unknown transfer encoding
+        try (InputStream inputStream = part.getInputStream()) {
             File outputFile = outputFile(part, fileName);
 
             LOGGER.debug("saving content of {}...", outputFile.getName());
-            try (InputStream inputStream = part.getInputStream();
-                 OutputStream outputStream = new FileOutputStream(outputFile)) {
+            try (OutputStream outputStream = new FileOutputStream(outputFile)) {
                 IOUtils.copy(inputStream, outputStream);
+            } catch (Exception e) {
+                FileUtils.deleteQuietly(outputFile);
+                throw e;
             }
 
             return Optional.of(outputFile.getName());
