@@ -25,18 +25,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import jakarta.mail.internet.MimeMessage;
 
+import org.apache.james.core.MailAddress;
 import org.apache.james.core.builder.MimeMessageBuilder;
 import org.apache.james.util.MimeMessageUtil;
 import org.apache.mailet.Mail;
 import org.apache.mailet.base.test.FakeMail;
 import org.apache.mailet.base.test.FakeMatcherConfig;
 import org.junit.jupiter.api.Test;
+
+import com.google.common.primitives.Bytes;
 
 class AttachmentFileNameIsTest {
     private static byte[] zip(String entryName, byte[] content) throws IOException {
@@ -815,5 +820,76 @@ class AttachmentFileNameIsTest {
 
         assertThat(testee.match(mail))
             .containsOnly(ANY_AT_JAMES);
+    }
+
+    private static byte[] largeZip(String lastEntryName) throws IOException {
+        ByteArrayOutputStream zip = new ByteArrayOutputStream();
+        byte[] zeros = new byte[1024 * 1024];
+        try (ZipOutputStream zos = new ZipOutputStream(zip)) {
+            zos.putNextEntry(new ZipEntry("a.txt"));
+            for (int i = 0; i < 20; i++) {
+                zos.write(zeros);
+            }
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry(lastEntryName));
+            zos.closeEntry();
+        }
+        return zip.toByteArray();
+    }
+
+    private static Collection<MailAddress> matchZip(byte[] content) throws Exception {
+        AttachmentFileNameIs testee = new AttachmentFileNameIs();
+        testee.init(FakeMatcherConfig.builder()
+            .matcherName("AttachmentFileNameIs")
+            .condition("-z *.exe")
+            .build());
+        return testee.match(FakeMail.builder()
+            .name("mail")
+            .recipient(ANY_AT_JAMES)
+            .mimeMessage(MimeMessageBuilder.mimeMessageBuilder()
+                .setMultipartWithBodyParts(MimeMessageBuilder.bodyPartBuilder()
+                    .filename("sonde.zip")
+                    .type("application/zip")
+                    .data(content))
+                .build())
+            .build());
+    }
+
+    @Test
+    void shouldFindTheEntryFollowingALargeOne() throws Exception {
+        assertThat(matchZip(largeZip("b.exe"))).containsOnly(ANY_AT_JAMES);
+    }
+
+    @Test
+    void shouldNotMatchALargeZipWithoutMatchingEntry() throws Exception {
+        // Matched if its entries were inflated to list them
+        assertThat(matchZip(largeZip("b.txt"))).isNull();
+    }
+
+    @Test
+    void shouldFindTheEntryOfATruncatedZip() throws Exception {
+        byte[] content = zip("b.exe", "content".getBytes(StandardCharsets.UTF_8));
+
+        assertThat(matchZip(Arrays.copyOf(content, content.length - 30))).containsOnly(ANY_AT_JAMES);
+    }
+
+    @Test
+    void shouldMatchATruncatedZipInflatingToTooMuch() throws Exception {
+        byte[] content = largeZip("b.txt");
+
+        assertThat(matchZip(Arrays.copyOf(content, content.length - 30))).containsOnly(ANY_AT_JAMES);
+    }
+
+    @Test
+    void shouldNotMatchAFileThatIsNotAZip() throws Exception {
+        assertThat(matchZip("not a zip".getBytes(StandardCharsets.UTF_8))).isNull();
+    }
+
+    @Test
+    void shouldFindAnEntryOfTheFirstOfConcatenatedZips() throws Exception {
+        byte[] first = zip("b.exe", "content".getBytes(StandardCharsets.UTF_8));
+        byte[] second = zip("b.txt", "content".getBytes(StandardCharsets.UTF_8));
+
+        assertThat(matchZip(Bytes.concat(first, second))).containsOnly(ANY_AT_JAMES);
     }
 }
