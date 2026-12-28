@@ -22,9 +22,13 @@ package org.apache.james.imap.processor;
 import static org.apache.james.imap.ImapFixture.TAG;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -272,6 +276,35 @@ class AuthenticateProcessorTest {
         verify(responder, atLeastOnce()).respond(captor.capture());
         assertThat(captor.getValue()).matches(StatusResponseTypeMatcher.BAD_RESPONSE_MATCHER::matches);
         assertThat(exchange.closed).isTrue();
+    }
+
+    @Test
+    void everyStepShouldAnswerThroughTheThreadSafeResponder() {
+        // GIVEN an exchange with two challenges then success data
+        SaslExchange exchange = mock(SaslExchange.class);
+        when(exchange.firstStep()).thenReturn(new SaslStep.Challenge(Optional.of(bytes("challenge1"))));
+        when(exchange.onResponse(any())).thenReturn(
+            new SaslStep.Challenge(Optional.of(bytes("challenge2"))),
+            new SaslStep.Success(IDENTITY, Optional.of(bytes("server-data"))));
+        testee.configureSaslMechanisms(ImmutableList.of(new TestSaslMechanism(exchange)));
+        ImapProcessor.Responder responder = mock(ImapProcessor.Responder.class);
+        ImapProcessor.Responder threadSafeResponder = mock(ImapProcessor.Responder.class);
+        RecordingLineHandlerImapSession session = new RecordingLineHandlerImapSession() {
+            @Override
+            public ImapProcessor.Responder threadSafe(ImapProcessor.Responder unsafeResponder) {
+                return threadSafeResponder;
+            }
+        };
+
+        // WHEN the client answers both challenges then cancels instead of acknowledging the success data
+        testee.processRequest(new AuthenticateRequest(BROKEN_MECHANISM, TAG), session, responder);
+        Mono.from(session.lineHandler.onLine(session, imapLine("response1"))).block();
+        Mono.from(session.lineHandler.onLine(session, imapLine("response2"))).block();
+        Mono.from(session.lineHandler.onLine(session, "*\r\n".getBytes(StandardCharsets.US_ASCII))).block();
+
+        // THEN none of the four responses is composed concurrently with the end of the first step
+        verify(threadSafeResponder, times(4)).respond(any());
+        verifyNoInteractions(responder);
     }
 
     private static byte[] imapLine(String value) {

@@ -134,12 +134,7 @@ abstract class AbstractIMAPServerTest {
             mailboxManager.getMapperFactory(),
             mailboxManager.getEventBus());
         ImapProcessor processor = createProcessor(config, localCacheConfiguration, metricFactory, subscriptionManager, saslMechanisms);
-        IMAPServer imapServer = new IMAPServer(
-            new DefaultImapDecoderFactory().buildImapDecoder(),
-            new DefaultImapEncoderFactory().buildImapEncoder(),
-            processor,
-            new ImapMetrics(metricFactory),
-            new NoopGaugeRegistry(), connectionChecks);
+        IMAPServer imapServer = instantiateImapServer(processor, connectionChecks);
 
         FileSystemImpl fileSystem = FileSystemImpl.forTestingWithConfigurationFromClasspath();
         imapServer.setFileSystem(fileSystem);
@@ -149,6 +144,15 @@ abstract class AbstractIMAPServerTest {
         imapServer.init();
 
         return imapServer;
+    }
+
+    protected IMAPServer instantiateImapServer(ImapProcessor processor, Set<ConnectionCheck> connectionChecks) {
+        return new IMAPServer(
+            new DefaultImapDecoderFactory().buildImapDecoder(),
+            new DefaultImapEncoderFactory().buildImapEncoder(),
+            processor,
+            new ImapMetrics(metricFactory),
+            new NoopGaugeRegistry(), connectionChecks);
     }
 
     private ImapProcessor createProcessor(HierarchicalConfiguration<ImmutableNode> config,
