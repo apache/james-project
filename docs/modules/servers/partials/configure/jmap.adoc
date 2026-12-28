@@ -121,6 +121,13 @@ registered at all - no group registration is created on the JMAP event bus - and
 `PushSubscription/set` answer an `unknownMethod` JMAP error. Note that this does not affect JMAP push over
 WebSocket nor EventSource, which do not rely on push subscriptions.
 
+| webpush.maxTimeoutSeconds
+| Optional integer. Defaults to 10. Seconds a push service has to answer a Web Push request.
+
+| webpush.max.subscriptions.per.user
+| Optional positive integer. Defaults to 32. Push subscriptions a user can have, the expired ones excluded. Creations
+beyond it are rejected with `overQuota`. Concurrent creations can slightly exceed it.
+
 | webpush.prevent.server.side.request.forgery
 | Optional boolean. Prevent server side request forgery by preventing calls to the private network ranges. Defaults to true, can be disabled for testing.
 

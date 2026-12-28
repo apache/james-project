@@ -387,4 +387,42 @@ class PushListenerTest {
         .isEqualTo(PushTopic.validate("C4Q8cdY9ja_dkMGE7xZomQ==").toOption.get)
     }
   }
+
+  @Test
+  def aFailingPushShouldNotPreventTheOtherOnesNorFailTheEvent(): Unit = {
+    val failingUrl: PushSubscriptionServerURL = PushSubscriptionServerURL.from("http://localhost:9999/failing").get
+    val throwingUrl: PushSubscriptionServerURL = PushSubscriptionServerURL.from("http://localhost:9999/throwing").get
+    when(webPushClient.push(ArgumentMatchers.eq(failingUrl), any())).thenReturn(SMono.error[Unit](new RuntimeException("push failure")))
+    when(webPushClient.push(ArgumentMatchers.eq(throwingUrl), any())).thenThrow(new RuntimeException("push failure"))
+    Seq(failingUrl, throwingUrl, url).foreach(pushUrl => {
+      val id = SMono(pushSubscriptionRepository.save(bob, PushSubscriptionCreationRequest(
+        deviceClientId = DeviceClientId(pushUrl.value.toString),
+        url = pushUrl,
+        types = Some(Seq(EmailTypeName))))).block().id
+      SMono(pushSubscriptionRepository.validateVerificationCode(bob, id)).block()
+    })
+
+    SMono(testee.reactiveEvent(StateChangeEvent(EventId.random(), bob,
+      Map(EmailTypeName -> UuidState(UUID.randomUUID()))))).block()
+
+    verify(webPushClient, times(1)).push(ArgumentMatchers.eq(failingUrl), any())
+    verify(webPushClient, times(1)).push(ArgumentMatchers.eq(url), any())
+  }
+
+  @Test
+  def aPushShouldBeRetriedWhenThePushServerIsTemporarilyUnavailable(): Unit = {
+    when(webPushClient.push(ArgumentMatchers.eq(url), any()))
+      .thenReturn(SMono.error[Unit](WebPushTemporarilyUnavailableException(503, "unavailable")))
+      .thenReturn(SMono.empty[Unit])
+    val id = SMono(pushSubscriptionRepository.save(bob, PushSubscriptionCreationRequest(
+      deviceClientId = DeviceClientId("junit"),
+      url = url,
+      types = Some(Seq(EmailTypeName))))).block().id
+    SMono(pushSubscriptionRepository.validateVerificationCode(bob, id)).block()
+
+    SMono(testee.reactiveEvent(StateChangeEvent(EventId.random(), bob,
+      Map(EmailTypeName -> UuidState(UUID.randomUUID()))))).block()
+
+    verify(webPushClient, times(2)).push(ArgumentMatchers.eq(url), any())
+  }
 }
