@@ -21,9 +21,14 @@ package org.apache.james.transport.matchers;
 
 import static org.apache.mailet.base.RFC2822Headers.CONTENT_TYPE;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
+
+import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 
 import org.apache.james.core.builder.MimeMessageBuilder;
@@ -209,6 +214,46 @@ class HasMimeTypeAnySubPartTest {
             .name("mail")
             .mimeMessage(message)
             .sender(FROM)
+            .recipient(RECIPIENT)
+            .build();
+
+        assertThat(matcher.match(mail)).containsExactlyElementsOf(mail.getRecipients());
+    }
+
+    private static String nestedMessage(int depth) {
+        StringBuilder message = new StringBuilder("Subject: deep\r\nMIME-Version: 1.0\r\n");
+        for (int i = 0; i < depth; i++) {
+            message.append("Content-Type: multipart/mixed; boundary=b").append(i)
+                .append("\r\n\r\n--b").append(i).append("\r\n");
+        }
+        message.append("Content-Type: application/zip\r\n\r\nhello\r\n");
+        for (int i = depth - 1; i >= 0; i--) {
+            message.append("--b").append(i).append("--\r\n");
+        }
+        return message.toString();
+    }
+
+    @Test
+    void matchShouldFailWhenMultipartsAreDeeplyNested() throws Exception {
+        matcher.init(FakeMatcherConfig.builder()
+            .matcherName("HasMimeType")
+            .condition("application/zip")
+            .build());
+        Mail mail = FakeMail.from(MimeMessageUtil.mimeMessageFromString(nestedMessage(10_000)));
+
+        assertTimeoutPreemptively(Duration.ofSeconds(10),
+            () -> assertThatThrownBy(() -> matcher.match(mail)).isInstanceOf(MessagingException.class));
+    }
+
+    @Test
+    void matchShouldFindAPartOfReasonablyNestedMultiparts() throws Exception {
+        matcher.init(FakeMatcherConfig.builder()
+            .matcherName("HasMimeType")
+            .condition("application/zip")
+            .build());
+        Mail mail = FakeMail.builder()
+            .name("mail")
+            .mimeMessage(MimeMessageUtil.mimeMessageFromString(nestedMessage(32)))
             .recipient(RECIPIENT)
             .build();
 

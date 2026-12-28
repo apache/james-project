@@ -26,6 +26,7 @@ import java.util.Collection;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import jakarta.mail.BodyPart;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Multipart;
 import jakarta.mail.Part;
@@ -50,7 +51,8 @@ import com.google.common.collect.ImmutableSet;
 /**
  * <p>This matcher checks if the content type matches.</p>
  *
- * <p>This matcher walks down the mime tree and will try to match any of the mime parts of this message.</p>
+ * <p>This matcher walks down the mime tree and will try to match any of the mime parts of this message. It fails when
+ * multiparts are nested deeper than 32 levels, unless a part before them matches.</p>
  *
  * use: <pre><code><mailet match="HasMimeTypeAnySubPart=text/plain,text/html" class="..." /></code></pre>
  */
@@ -58,6 +60,7 @@ public class HasMimeTypeAnySubPart extends GenericMatcher {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(HasMimeTypeAnySubPart.class);
     private static final String MULTIPART_MIME_TYPE = "multipart/*";
+    private static final int MAX_MIME_DEPTH = 32;
 
     private Set<String> acceptedContentTypes;
 
@@ -68,7 +71,7 @@ public class HasMimeTypeAnySubPart extends GenericMatcher {
 
     @Override
     public Collection<MailAddress> match(Mail mail) throws MessagingException {
-        return detectMatchingMimeTypes(mail.getMessage())
+        return detectMatchingMimeTypes(mail.getMessage(), 0)
             .findAny()
             .map(any -> mail.getRecipients())
             .orElse(ImmutableList.of());
@@ -83,15 +86,19 @@ public class HasMimeTypeAnySubPart extends GenericMatcher {
         }
     }
 
-    private Stream<String> detectMatchingMimeTypes(Part part) throws MailetException {
+    private Stream<String> detectMatchingMimeTypes(Part part, int depth) throws MailetException {
         try {
             if (isMultipart(part)) {
+                if (depth > MAX_MIME_DEPTH) {
+                    // Checked before parsing the content: each level parses the remaining subtree
+                    throw new MailetException("Multiparts nested deeper than " + MAX_MIME_DEPTH + " levels");
+                }
                 Multipart multipart = (Multipart) part.getContent();
 
                 return Stream.concat(
                     MultipartUtil.retrieveBodyParts(multipart)
                         .stream()
-                        .flatMap(Throwing.function(this::detectMatchingMimeTypes).sneakyThrow()),
+                        .flatMap(Throwing.<BodyPart, Stream<String>>function(bodyPart -> detectMatchingMimeTypes(bodyPart, depth + 1)).sneakyThrow()),
                     detectMatchingMimeTypesNoRecursion(part));
             }
 

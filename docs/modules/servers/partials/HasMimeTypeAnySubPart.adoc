@@ -2,7 +2,8 @@
 
 This matcher checks if the content type matches.
 
-This matcher walks down the mime tree and will look up at all the mime parts of this message.
+This matcher walks down the mime tree and will look up at all the mime parts of this message. It fails when
+multiparts are nested deeper than 32 levels, unless a part before them matches.
 
 use:
 
