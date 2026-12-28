@@ -41,4 +41,11 @@ public interface ListScriptsContract extends HostSystemProvider {
             .withLocale(Locale.US)
             .run("listscripts");
     }
+
+    @Test
+    default void listScriptsShouldEscapeScriptNames() throws Exception {
+        listScriptsContractProtocol()
+            .withLocale(Locale.US)
+            .run("listscripts_escaped_names");
+    }
 }

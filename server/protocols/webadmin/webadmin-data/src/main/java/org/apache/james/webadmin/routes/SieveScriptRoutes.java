@@ -109,6 +109,7 @@ public class SieveScriptRoutes implements Routes {
             .map(String::trim)
             .filter(StringUtils::isNotEmpty)
             .map(ScriptName::new)
+            .filter(scriptName -> !scriptName.hasProhibitedCharacters())
             .orElseThrow(() -> throw400withInvalidArgument("Invalid Sieve script name"));
     }
 

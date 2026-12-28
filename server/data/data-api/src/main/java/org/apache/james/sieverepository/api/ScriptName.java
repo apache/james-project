@@ -21,9 +21,16 @@ package org.apache.james.sieverepository.api;
 
 import java.util.Objects;
 
+import com.google.common.base.CharMatcher;
 import com.google.common.base.MoreObjects;
 
 public class ScriptName {
+    private static final char LINE_SEPARATOR = 0x2028;
+    private static final char PARAGRAPH_SEPARATOR = 0x2029;
+    private static final CharMatcher PROHIBITED_CHARACTERS = CharMatcher.javaIsoControl()
+        .or(CharMatcher.is(LINE_SEPARATOR))
+        .or(CharMatcher.is(PARAGRAPH_SEPARATOR));
+
     private final String value;
 
     public ScriptName(String value) {
@@ -32,6 +39,14 @@ public class ScriptName {
 
     public String getValue() {
         return value;
+    }
+
+    /**
+     * RFC 5804 section 1.6: control characters, line and paragraph separators are prohibited. To be checked upon naming
+     * a script only: scripts already stored under such a name can still be read, renamed and deleted.
+     */
+    public boolean hasProhibitedCharacters() {
+        return PROHIBITED_CHARACTERS.matchesAnyOf(value);
     }
 
     @Override

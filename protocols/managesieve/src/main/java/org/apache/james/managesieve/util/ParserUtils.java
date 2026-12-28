@@ -20,16 +20,19 @@
 
 package org.apache.james.managesieve.util;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import org.apache.james.managesieve.api.ArgumentException;
 
+import com.google.common.base.CharMatcher;
 import com.google.common.collect.ImmutableList;
 
 public class ParserUtils {
 
     private static final char QUOTE = '"';
     private static final char ESCAPE = '\\';
+    private static final CharMatcher NOT_ALLOWED_IN_QUOTED_STRING = CharMatcher.anyOf("\r\n\0");
 
     /**
      * States of the automaton splitting a ManageSieve command line into its arguments.
@@ -125,6 +128,17 @@ public class ParserUtils {
         return QUOTE + value
             .replace(String.valueOf(ESCAPE), "\\\\")
             .replace(String.valueOf(QUOTE), "\\\"") + QUOTE;
+    }
+
+    /**
+     * Renders a value as a ManageSieve string: a quoted string or, for the characters RFC 5804 section 4 does not allow
+     * within it (CR, LF and NUL), a literal.
+     */
+    public static String quoteOrLiteral(String value) {
+        if (NOT_ALLOWED_IN_QUOTED_STRING.matchesAnyOf(value)) {
+            return "{" + value.getBytes(StandardCharsets.UTF_8).length + "}\r\n" + value;
+        }
+        return quote(value);
     }
 
     public static long getSize(String args) throws ArgumentException {
