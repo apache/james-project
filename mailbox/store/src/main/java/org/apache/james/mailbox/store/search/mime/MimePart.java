@@ -189,6 +189,10 @@ public class MimePart {
             this.bodyContent = bodyContent.map(Throwing.function(IOUtils::toByteArray));
         }
 
+        boolean hasChildren() {
+            return !attachments.isEmpty();
+        }
+
         public Mono<MimePart> asMimePart(TextExtractor textExtractor) {
             return Flux.fromIterable(attachments)
                 .concatMap(attachment -> attachment.asMimePart(textExtractor))

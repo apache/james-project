@@ -51,6 +51,7 @@ import org.apache.james.util.mime.SelectiveTextBodyParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.google.common.base.Preconditions;
 import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableList;
 import com.google.common.io.ByteSource;
@@ -72,9 +73,24 @@ public class MessageParserImpl implements MessageParser {
         "text/plain", "text/html", "message/disposition-notification");
     private static final Logger LOGGER = LoggerFactory.getLogger(MessageParserImpl.class);
 
+    /**
+     * Each attachment is stored, then indexed, on its own: past that number, the parts of a message are only read from
+     * the message itself.
+     */
+    public static final int MAX_ATTACHMENTS = Optional.ofNullable(System.getProperty("james.mailbox.message.max.attachments"))
+        .map(Integer::parseInt)
+        .orElse(256);
+
     private final Cid.CidParser cidParser;
+    private final int maxAttachments;
 
     public MessageParserImpl() {
+        this(MAX_ATTACHMENTS);
+    }
+
+    public MessageParserImpl(int maxAttachments) {
+        Preconditions.checkArgument(maxAttachments >= 0, "The maximum number of attachments should not be negative, got %s", maxAttachments);
+        this.maxAttachments = maxAttachments;
         cidParser = Cid.parser()
             .relaxed()
             .unwrap();
@@ -100,10 +116,15 @@ public class MessageParserImpl implements MessageParser {
         Body body = message.getBody();
         if (body instanceof Multipart) {
             Multipart multipartBody = (Multipart) body;
-            return listAttachments(multipartBody, Context.fromSubType(multipartBody.getSubType()))
+            ImmutableList<ParsedAttachment> attachments = listAttachments(multipartBody, Context.fromSubType(multipartBody.getSubType()))
+                .limit(maxAttachments)
                 .collect(ImmutableList.toImmutableList());
+            if (attachments.size() == maxAttachments) {
+                LOGGER.info("Message with {} attachments or more, the next ones are not extracted", maxAttachments);
+            }
+            return attachments;
         } else {
-            if (isAttachment(message, Context.BODY)) {
+            if (maxAttachments > 0 && isAttachment(message, Context.BODY)) {
                 return ImmutableList.of(retrieveAttachment(message));
             }
             return ImmutableList.of();

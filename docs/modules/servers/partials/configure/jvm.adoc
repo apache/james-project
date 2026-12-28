@@ -347,6 +347,19 @@ james.relaxed.mailbox.name.validation=true
 ----
 To relax validat ing `\*` and `%` characters in the mailbox name. Be careful as `%` and `*` are ambiguous for the LIST / LSUB commands that interpret those as wildcard thus returning all mailboxes matching the pattern.
 
+== Limit the number of attachments of a message
+
+The property `james.mailbox.message.max.attachments` bounds the number of attachments extracted from a message, each of
+them being stored and indexed on its own. The next ones are kept in the message, which is stored as a whole, but are
+neither listed as attachments nor searchable.
+
+Optional. Integer. Default to 256.
+
+Ex in `jvm.properties`
+----
+james.mailbox.message.max.attachments=256
+----
+
 ifndef::no-blobstore[]
 == Customizing blob deduplication settings
 

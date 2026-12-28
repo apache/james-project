@@ -20,6 +20,7 @@
 package org.apache.james.mailbox.store.mail.model.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -506,5 +507,28 @@ class MessageParserImplTest {
         assertThat(testee.retrieveAttachments(new ByteArrayInputStream(message.getBytes(StandardCharsets.UTF_8))).getAttachments())
             .singleElement()
             .satisfies(attachment -> assertThat(attachment.getName()).contains("notes.txt"));
+    }
+
+    @Test
+    void retrieveAttachmentsShouldBoundTheNumberOfAttachments() throws Exception {
+        String message = "Content-Type: multipart/mixed; boundary=b\r\n\r\n" +
+            "--b\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment\r\n\r\nx\r\n".repeat(5) +
+            "--b--\r\n";
+
+        assertThat(new MessageParserImpl(3).retrieveAttachments(new ByteArrayInputStream(message.getBytes(StandardCharsets.UTF_8))).getAttachments())
+            .hasSize(3);
+    }
+
+    @Test
+    void aNegativeNumberOfAttachmentsShouldBeRejected() {
+        assertThatThrownBy(() -> new MessageParserImpl(-1)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void noAttachmentShouldBeExtractedFromASinglePartMessageWhenTheLimitIsZero() throws Exception {
+        String message = "Content-Type: application/pdf; name=a.pdf\r\nContent-Disposition: attachment; filename=a.pdf\r\n\r\ncontent";
+
+        assertThat(new MessageParserImpl(0).retrieveAttachments(new ByteArrayInputStream(message.getBytes(StandardCharsets.UTF_8))).getAttachments())
+            .isEmpty();
     }
 }
