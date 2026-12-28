@@ -3272,6 +3272,8 @@
                                                     <fileSet>
                                                         <name>sourceDirectory</name>
                                                         <paths>
+                                                            <!-- the Scala compiler also reads the Java sources of the module -->
+                                                            <path>src/main/java</path>
                                                             <path>src/main/scala</path>
                                                         </paths>
                                                         <normalization>
@@ -3342,6 +3344,12 @@
                                                     </property>
                                                     <property>
                                                         <name>release</name>
+                                                    </property>
+                                                    <property>
+                                                        <name>reuseCompilerBridge</name>
+                                                    </property>
+                                                    <property>
+                                                        <name>reuseInProcessCompiler</name>
                                                     </property>
                                                     <property>
                                                         <name>scalaClassName</name>
@@ -3461,6 +3469,8 @@
                                                     <fileSet>
                                                         <name>testSourceDirectory</name>
                                                         <paths>
+                                                            <!-- the Scala compiler also reads the Java sources of the module -->
+                                                            <path>src/test/java</path>
                                                             <path>src/test/scala</path>
                                                         </paths>
                                                         <normalization>
@@ -3533,6 +3543,12 @@
                                                         <name>release</name>
                                                     </property>
                                                     <property>
+                                                        <name>reuseCompilerBridge</name>
+                                                    </property>
+                                                    <property>
+                                                        <name>reuseInProcessCompiler</name>
+                                                    </property>
+                                                    <property>
                                                         <name>scalaClassName</name>
                                                     </property>
                                                     <property>
@@ -3555,6 +3571,15 @@
                                                     </property>
                                                     <property>
                                                         <name>target</name>
+                                                    </property>
+                                                    <property>
+                                                        <name>testRelease</name>
+                                                    </property>
+                                                    <property>
+                                                        <name>testSource</name>
+                                                    </property>
+                                                    <property>
+                                                        <name>testTarget</name>
                                                     </property>
                                                     <property>
                                                         <name>useCanonicalPath</name>
