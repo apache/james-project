@@ -85,10 +85,8 @@ public class SMTPChannelInboundHandler extends BasicChannelInboundHandler {
      */
     @Override
     protected void cleanup(ChannelHandlerContext ctx) {
-        // Make sure we dispose everything on exit on session close
-        ExtendedSMTPSession smtpSession = (ExtendedSMTPSession) ctx.channel().attr(SMTPConstants.SMTP_SESSION_ATTRIBUTE_KEY).get();
-
-        if (smtpSession != null) {
+        // Make sure we dispose everything on exit on session close, before super.cleanup takes the session out of the channel
+        if (ctx.channel().attr(SESSION_ATTRIBUTE_KEY).get() instanceof ExtendedSMTPSession smtpSession) {
             clientHostNameResolver.cancel(smtpSession);
             smtpSession.getAttachment(SMTPConstants.MAIL, State.Transaction).ifPresent(LifecycleUtil::dispose);
             Optional.ofNullable(smtpSession.getMimeMessageWriter()).ifPresent(LifecycleUtil::dispose);

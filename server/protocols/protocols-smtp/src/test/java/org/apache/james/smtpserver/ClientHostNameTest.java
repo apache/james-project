@@ -32,12 +32,14 @@ import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import org.apache.commons.configuration2.HierarchicalConfiguration;
 import org.apache.commons.configuration2.tree.ImmutableNode;
 import org.apache.commons.net.smtp.SMTPClient;
 import org.apache.james.dnsservice.api.DNSService;
 import org.apache.james.server.core.configuration.FileConfigurationProvider;
+import org.apache.james.smtpserver.netty.ReverseDnsConfiguration;
 import org.apache.mailet.Mail;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
@@ -69,11 +71,16 @@ class ClientHostNameTest {
     }
 
     private void start(boolean reverseDnsEnabled) throws Exception {
+        start(reverseDnsEnabled, ReverseDnsConfiguration.DEFAULT_TIMEOUT);
+    }
+
+    private void start(boolean reverseDnsEnabled, Duration reverseDnsTimeout) throws Exception {
         // Behind the PROXY protocol, for the client not to be localhost
         HierarchicalConfiguration<ImmutableNode> configuration = FileConfigurationProvider.getConfig(
             ClassLoader.getSystemResourceAsStream("smtpserver-proxy.xml"));
         configuration.clearProperty("authorizedAddresses");
         configuration.setProperty("reverseDns.enabled", reverseDnsEnabled);
+        configuration.setProperty("reverseDns.timeout", reverseDnsTimeout.toSeconds() + "s");
         testSystem.smtpServer.configure(configuration);
         testSystem.smtpServer.init();
     }
@@ -140,6 +147,35 @@ class ClientHostNameTest {
         assertThat(received(mail)).startsWith("from unknown (EHLO helo.sender.tld) ([192.0.2.1])");
         assertThat(mail.getRemoteHost()).isEqualTo(CLIENT_IP);
         assertThat(RecordingInetAddressResolverProvider.REVERSE_LOOKUPS).doesNotContain(client);
+    }
+
+    @Test
+    @Timeout(60)
+    void resolutionShouldBeInterruptedWhenTheClientDisconnects() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch interrupted = new CountDownLatch(1);
+        when(dns.getConfirmedHostName(client)).thenAnswer(invocation -> {
+            started.countDown();
+            try {
+                dnsAnswer.await();
+            } catch (InterruptedException e) {
+                interrupted.countDown();
+            }
+            return Optional.empty();
+        });
+        // Way longer than the test: the timeout is not what interrupts the resolution
+        start(true, Duration.ofMinutes(10));
+
+        SMTPClient smtpClient = new SMTPClient();
+        smtpClient.connect("127.0.0.1", testSystem.getBindedAddress().getPort());
+        try {
+            smtpClient.sendCommand("PROXY TCP4 " + CLIENT_IP + " 127.0.0.1 4242 25\r\nEHLO helo.sender.tld");
+            assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            smtpClient.disconnect();
+        }
+
+        assertThat(interrupted.await(10, TimeUnit.SECONDS)).isTrue();
     }
 
     @Test

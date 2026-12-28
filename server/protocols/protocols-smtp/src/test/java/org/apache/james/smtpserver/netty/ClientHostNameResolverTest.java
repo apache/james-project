@@ -23,6 +23,8 @@ import static org.apache.james.protocols.api.ProtocolSession.State.Connection;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -192,6 +194,46 @@ class ClientHostNameResolverTest {
             assertThat(queued.getRemoteHostName()).contains("mx.sender.tld");
         } finally {
             released.countDown();
+            oneThreadAndOneSlot.dispose();
+        }
+    }
+
+    @Test
+    void cancelShouldInterruptTheRunningResolutionAndNeverStartAQueuedOne() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch neverReleased = new CountDownLatch(1);
+        CountDownLatch interrupted = new CountDownLatch(1);
+        when(dns.getConfirmedHostName(any()))
+            .thenAnswer(invocation -> {
+                started.countDown();
+                try {
+                    neverReleased.await();
+                } catch (InterruptedException e) {
+                    interrupted.countDown();
+                }
+                return Optional.empty();
+            })
+            .thenReturn(Optional.of("mx.sender.tld"));
+        Scheduler oneThreadAndOneSlot = Schedulers.newBoundedElastic(1, 1, "cancelled-reverse-dns");
+        try {
+            testee = new ClientHostNameResolver(dns, new ReverseDnsConfiguration(true, Duration.ofMinutes(5)), oneThreadAndOneSlot);
+            SMTPSession running = newSession();
+            SMTPSession queued = newSession();
+            testee.resolveInBackground(running);
+            assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+            testee.resolveInBackground(queued);
+
+            testee.cancel(queued);
+            testee.cancel(running);
+
+            assertThat(interrupted.await(10, TimeUnit.SECONDS)).isTrue();
+            // The only thread is available again
+            testee.resolveInBackground(session);
+            awaitResolution();
+            assertThat(session.getRemoteHostName()).contains("mx.sender.tld");
+            assertThat(queued.getRemoteHostName()).isEmpty();
+            verify(dns, times(2)).getConfirmedHostName(any());
+        } finally {
             oneThreadAndOneSlot.dispose();
         }
     }

@@ -41,10 +41,15 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import jakarta.mail.MessagingException;
 
+import org.apache.commons.configuration2.HierarchicalConfiguration;
+import org.apache.commons.configuration2.tree.ImmutableNode;
 import org.apache.commons.io.IOUtils;
 import org.apache.james.UserEntityValidator;
 import org.apache.james.core.Domain;
@@ -91,6 +96,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -179,9 +185,13 @@ class LmtpServerTest {
     }
 
     private LMTPServerFactory createLMTPServer(MockProtocolHandlerLoader loader, String configuration) throws Exception {
+        return createLMTPServer(loader, ConfigLoader.getConfig(ClassLoader.getSystemResourceAsStream(configuration)));
+    }
+
+    private LMTPServerFactory createLMTPServer(MockProtocolHandlerLoader loader, HierarchicalConfiguration<ImmutableNode> configuration) throws Exception {
         LMTPServerFactory lmtpServerFactory = new LMTPServerFactory(dnsService, loader, fileSystem, new RecordingMetricFactory());
         lmtpServerFactory.setEncryptionFactory(new LegacyJavaEncryptionFactory(fileSystem));
-        lmtpServerFactory.configure(ConfigLoader.getConfig(ClassLoader.getSystemResourceAsStream(configuration)));
+        lmtpServerFactory.configure(configuration);
         lmtpServerFactory.init();
         return lmtpServerFactory;
     }
@@ -277,6 +287,52 @@ class LmtpServerTest {
             assertThat(recordingMailProcessor.getMails())
                 .singleElement()
                 .satisfies(Throwing.consumer(mail -> assertThat(mail.getRecipients()).containsExactly(new MailAddress("bob@examplebis.local"))));
+        }
+    }
+
+    @Nested
+    class ClientDisconnectionTest {
+        private final CountDownLatch started = new CountDownLatch(1);
+        private final CountDownLatch interrupted = new CountDownLatch(1);
+        private final CountDownLatch dnsAnswer = new CountDownLatch(1);
+
+        @BeforeEach
+        void setUp() throws Exception {
+            dnsService = new InMemoryDNSService() {
+                @Override
+                public Optional<String> getConfirmedHostName(InetAddress address) {
+                    started.countDown();
+                    try {
+                        dnsAnswer.await();
+                    } catch (InterruptedException e) {
+                        interrupted.countDown();
+                    }
+                    return Optional.empty();
+                }
+            };
+            HierarchicalConfiguration<ImmutableNode> configuration = ConfigLoader.getConfig(ClassLoader.getSystemResourceAsStream("lmtpmailet.xml"));
+            // Way longer than the test: the timeout is not what interrupts the resolution
+            configuration.setProperty("lmtpserver.reverseDns.timeout", "10m");
+            lmtpServerFactory = createLMTPServer(createMockProtocolHandlerLoaderBase()
+                .put(binder -> binder.bind(MailProcessor.class).toInstance(new RecordingMailProcessor()))
+                .build(), configuration);
+        }
+
+        @AfterEach
+        void releaseTheResolution() {
+            dnsAnswer.countDown();
+        }
+
+        @Test
+        @Timeout(60)
+        void hostNameResolutionShouldBeInterruptedWhenTheClientDisconnects() throws Exception {
+            try (SocketChannel server = SocketChannel.open()) {
+                server.connect(new InetSocketAddress(LOCALHOST_IP, getLmtpPort(lmtpServerFactory)));
+                readBytes(server);
+                assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+            }
+
+            assertThat(interrupted.await(10, TimeUnit.SECONDS)).isTrue();
         }
     }
 
