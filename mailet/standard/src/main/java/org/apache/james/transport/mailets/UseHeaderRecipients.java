@@ -212,7 +212,7 @@ public class UseHeaderRecipients extends GenericMailet {
 
     private String sanitizeHeaderString(String header) throws MessagingException {
         try {
-            return MimeUtility.unfold(MimeUtility.decodeText(header));
+            return MimeUtil.unfold(MimeUtility.decodeText(header));
         } catch (UnsupportedEncodingException e) {
             throw new MessagingException("Can not decode header", e);
         }

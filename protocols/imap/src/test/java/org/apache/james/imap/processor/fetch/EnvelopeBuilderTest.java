@@ -32,6 +32,9 @@ import org.apache.james.mailbox.model.Headers;
 import org.apache.james.mime4j.codec.DecodeMonitor;
 import org.apache.james.mime4j.codec.DecoderUtil;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class EnvelopeBuilderTest {
     private static Headers headers(Header... headers) {
@@ -85,5 +88,44 @@ class EnvelopeBuilderTest {
             .isEqualTo("Ålice");
         assertThat(DecoderUtil.decodeEncodedWords(envelope.getSubject(), DecodeMonitor.SILENT))
             .isEqualTo("é 日本");
+    }
+
+    @Test
+    void foldsShouldBeRemoved() throws Exception {
+        FetchResponse.Envelope envelope = new EnvelopeBuilder().buildEnvelope(headers(
+            new Header("From", "Bob\r\n\t <bob@domain.tld>,\r\n alice@domain.tld"),
+            new Header("Subject", "a\r\n\tb\r\n  c\td")));
+
+        assertThat(Arrays.stream(envelope.getFrom()).map(FetchResponse.Envelope.Address::getMailboxName))
+            .containsExactly("bob", "alice");
+        assertThat(envelope.getSubject()).isEqualTo("a\tb  c\td");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"<a@b>\r", "<a@b>\r\n", "<a@\r\nb>", "<a@\rb>"})
+    void strayLineBreaksShouldBeRemoved(String value) throws Exception {
+        assertThat(new EnvelopeBuilder().buildEnvelope(headers(new Header("Message-ID", value))).getMessageId())
+            .isEqualTo("<a@b>");
+    }
+
+    @Test
+    void anEncodedSubjectEndingWithACarriageReturnShouldNotBeEncodedAgain() throws Exception {
+        FetchResponse.Envelope envelope = new EnvelopeBuilder().buildEnvelope(headers(
+            new Header("Subject", "=?UTF-8?Q?=C3=A9?=\r")));
+
+        assertThat(envelope.getSubject()).isEqualTo("=?UTF-8?Q?=C3=A9?=");
+    }
+
+    @Test
+    @Timeout(10)
+    void manyFoldsShouldBeUnfoldedInLinearTime() throws Exception {
+        String folds = "\r\n ".repeat(1_000_000);
+
+        FetchResponse.Envelope envelope = new EnvelopeBuilder().buildEnvelope(headers(
+            new Header("From", "bob@domain.tld" + folds),
+            new Header("Message-ID", "<id@domain.tld>" + folds)));
+
+        assertThat(envelope.getFrom()[0].getMailboxName()).isEqualTo("bob");
+        assertThat(envelope.getMessageId()).startsWith("<id@domain.tld>");
     }
 }

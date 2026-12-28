@@ -37,7 +37,7 @@ import org.apache.james.user.memory.MemoryUsersRepository
 import org.apache.mailet.Mail
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.BooleanAssert
-import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.{Test, Timeout}
 import org.mockito.Mockito.{mock, when}
 
 class SenderHeaderEmailSubmissionSetValidationTest {
@@ -302,4 +302,9 @@ class SenderHeaderEmailSubmissionSetValidationTest {
   @Test
   def shouldAcceptSenderWithAnInternationalizedDomainInCanonicalForm(): Unit =
     assertAccepted(validateWithUnicodeSender(Username.of("bob@bücher.example"), "bob@bücher.example"))
+
+  @Test
+  @Timeout(10)
+  def shouldUnfoldManyFoldsInLinearTime(): Unit =
+    assertAccepted(validateWithUnicodeSender(BOB, "bob@domain.tld" + "\r\n ".repeat(1000000)))
 }

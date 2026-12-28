@@ -33,6 +33,7 @@ import org.apache.mailet.base.test.FakeMailContext;
 import org.apache.mailet.base.test.FakeMailetConfig;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 class UseHeaderRecipientsTest {
 
@@ -221,5 +222,21 @@ class UseHeaderRecipientsTest {
 
         assertThat(fakeMail.getRecipients())
             .containsOnly(mailAddress1, new MailAddress("local@localhost"));
+    }
+
+    @Test
+    @Timeout(10)
+    void serviceShouldUnfoldManyFoldsInLinearTime() throws Exception {
+        FakeMail fakeMail = FakeMail.builder()
+            .name("mail")
+            .attribute(RELAY_ALLOWED)
+            .recipients(MailAddressFixture.ANY_AT_JAMES)
+            .mimeMessage(MimeMessageUtil.mimeMessageFromString("To: " + RECIPIENT1 + ",\r\n\t" + RECIPIENT2 + "\r\n ".repeat(1_000_000) + "\r\n\r\nbody\r\n"))
+            .build();
+
+        testee.service(fakeMail);
+
+        assertThat(fakeMail.getRecipients())
+            .containsOnly(mailAddress1, mailAddress2);
     }
 }
