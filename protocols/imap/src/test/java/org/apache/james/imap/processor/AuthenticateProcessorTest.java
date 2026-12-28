@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -55,6 +56,7 @@ import org.apache.james.protocols.api.sasl.SaslStep;
 import org.apache.james.protocols.sasl.JamesSaslAuthenticator;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 
 import com.google.common.collect.ImmutableList;
 
@@ -256,6 +258,28 @@ class AuthenticateProcessorTest {
         // THEN the exchange is still closed before the failure is rethrown
         assertThat(session.popCount).isEqualTo(1);
         assertThat(exchange.closed).isTrue();
+    }
+
+    @Test
+    void successDataAcknowledgementShouldBeAnsweredNoWhenItFailsUnexpectedly() {
+        // GIVEN an active final server-data acknowledgement handler
+        RecordingLineHandlerImapSession session = new RecordingLineHandlerImapSession();
+        testee.configureSaslMechanisms(ImmutableList.of(new TestSaslMechanism(new SuccessDataExchange())));
+        ImapProcessor.Responder responder = mock(ImapProcessor.Responder.class);
+        testee.processRequest(new AuthenticateRequest(BROKEN_MECHANISM, TAG), session, responder);
+        ImapLineHandler lineHandler = session.lineHandler;
+        session.throwOnPop = true;
+
+        // WHEN processing the acknowledgement line fails
+        assertThatThrownBy(() -> Mono.from(lineHandler.onLine(session, emptyLine())).block())
+            .isInstanceOf(IllegalStateException.class);
+
+        // THEN the client does not wait for the tagged response forever
+        ArgumentCaptor<ImapResponseMessage> captor = ArgumentCaptor.forClass(ImapResponseMessage.class);
+        InOrder inOrder = inOrder(responder);
+        inOrder.verify(responder, times(2)).respond(captor.capture());
+        inOrder.verify(responder).flush();
+        assertThat(captor.getValue()).matches(StatusResponseTypeMatcher.NO_RESPONSE_MATCHER::matches);
     }
 
     @Test

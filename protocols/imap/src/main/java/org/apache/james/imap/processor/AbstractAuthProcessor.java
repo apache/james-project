@@ -229,7 +229,8 @@ public abstract class AbstractAuthProcessor<R extends ImapRequest> extends Abstr
         session.setMailboxSession(mailboxSession);
         try {
             provisionInbox(session, getMailboxManager(), mailboxSession);
-        } catch (MailboxException e) {
+        } catch (Exception e) {
+            // Not only MailboxException: blocking on a reactive call wraps it in an unchecked exception
             LOGGER.error("Provisioning mailboxes failed but authentication continues", e);
         }
 
