@@ -41,7 +41,7 @@ public class MyRightsResponseEncoder implements ImapResponseEncoder<MyRightsResp
         composer.untagged();
         composer.commandName(ImapConstants.MYRIGHTS_COMMAND);
 
-        Optional.ofNullable(aclResponse.getMailboxName()).ifPresent(Throwing.consumer(value -> composer.quote(value.asString())));
+        Optional.ofNullable(aclResponse.getMailboxName()).ifPresent(Throwing.consumer(value -> composer.mailbox(value.asString())));
         Optional.ofNullable(aclResponse.getMyRights()).ifPresent(Throwing.consumer(value -> composer.quote(value.serialize())));
 
         composer.end();
