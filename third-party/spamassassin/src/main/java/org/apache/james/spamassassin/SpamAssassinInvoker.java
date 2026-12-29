@@ -21,6 +21,7 @@ package org.apache.james.spamassassin;
 
 import java.io.BufferedOutputStream;
 import java.io.BufferedReader;
+import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -37,12 +38,15 @@ import jakarta.mail.internet.MimeMessage;
 import org.apache.commons.io.IOUtils;
 import org.apache.james.core.Username;
 import org.apache.james.metrics.api.MetricFactory;
+import org.apache.james.util.Host;
+import org.apache.james.util.Size;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Splitter;
 import com.google.common.collect.Lists;
+import com.google.common.io.ByteStreams;
 
 /**
  * Sends the message through daemonized SpamAssassin (spamd), visit <a
@@ -62,6 +66,33 @@ public class SpamAssassinInvoker {
         }
     }
 
+    /**
+     * Ignores what is written past the limit
+     */
+    private static class TruncatingOutputStream extends FilterOutputStream {
+        private long remaining;
+
+        private TruncatingOutputStream(OutputStream out, long limit) {
+            super(out);
+            this.remaining = limit;
+        }
+
+        @Override
+        public void write(int b) throws IOException {
+            if (remaining > 0) {
+                out.write(b);
+                remaining--;
+            }
+        }
+
+        @Override
+        public void write(byte[] bytes, int offset, int length) throws IOException {
+            int accepted = (int) Math.min(remaining, length);
+            out.write(bytes, offset, accepted);
+            remaining -= accepted;
+        }
+    }
+
     private static final int SPAM_INDEX = 1;
     private static final int HITS_INDEX = 3;
     private static final int REQUIRED_HITS_INDEX = 5;
@@ -70,6 +101,7 @@ public class SpamAssassinInvoker {
     private final MetricFactory metricFactory;
     private final String spamdHost;
     private final int spamdPort;
+    private final long maxMessageSize;
 
     /**
      * Init the spamassassin invoker
@@ -79,9 +111,16 @@ public class SpamAssassinInvoker {
      * @param spamdPort
      */
     public SpamAssassinInvoker(MetricFactory metricFactory, String spamdHost, int spamdPort) {
+        this(metricFactory, new SpamAssassinConfiguration(Host.from(spamdHost, spamdPort)));
+    }
+
+    public SpamAssassinInvoker(MetricFactory metricFactory, SpamAssassinConfiguration configuration) {
         this.metricFactory = metricFactory;
-        this.spamdHost = spamdHost;
-        this.spamdPort = spamdPort;
+        this.spamdHost = configuration.getHost().getHostName();
+        this.spamdPort = configuration.getHost().getPort();
+        this.maxMessageSize = configuration.getMaxMessageSize()
+            .map(Size::asBytes)
+            .orElse(Long.MAX_VALUE);
     }
 
     /**
@@ -132,8 +171,8 @@ public class SpamAssassinInvoker {
             writer.flush();
 
             // pass the message to spamd
-            message.writeTo(out);
-            out.flush();
+            message.writeTo(new TruncatingOutputStream(bufferedOutputStream, maxMessageSize));
+            bufferedOutputStream.flush();
             socket.shutdownOutput();
 
             SpamAssassinResult spamAssassinResult = in.lines()
@@ -226,7 +265,7 @@ public class SpamAssassinInvoker {
 
             LOGGER.debug("Report mail as {}", messageClass);
 
-            byte[] byteArray = IOUtils.toByteArray(message);
+            byte[] byteArray = IOUtils.toByteArray(ByteStreams.limit(message, maxMessageSize));
             writer.write("TELL SPAMC/1.2");
             writer.write(CRLF);
             writer.write("Content-length: " + byteArray.length);

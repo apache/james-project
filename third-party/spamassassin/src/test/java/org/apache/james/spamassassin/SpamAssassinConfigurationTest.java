@@ -21,8 +21,12 @@ package org.apache.james.spamassassin;
 
 
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.Optional;
 
 import org.apache.james.util.Host;
+import org.apache.james.util.Size;
 import org.junit.jupiter.api.Test;
 
 import nl.jqno.equalsverifier.EqualsVerifier;
@@ -40,5 +44,11 @@ class SpamAssassinConfigurationTest {
     void isEnableShouldReturnTrueWhenConfigured() {
         assertThatCode(() -> new SpamAssassinConfiguration(Host.from("hostname", 1)))
             .doesNotThrowAnyException();
+    }
+
+    @Test
+    void maxMessageSizeShouldBePositive() {
+        assertThatThrownBy(() -> new SpamAssassinConfiguration(Host.from("hostname", 1), Optional.of(Size.parse("0"))))
+            .isInstanceOf(IllegalArgumentException.class);
     }
 }

@@ -178,7 +178,7 @@ Enabling it is a trust trade-off: anyone able to deliver a mail to a user INBOX 
 </listeners>
 ....
 
-The SpamAssassin listener requires an extra configuration file `spamassassin.properties` to configure SpamAssassin connection (optional):
+The SpamAssassin extension requires an extra configuration file `spamassassin.properties` to configure SpamAssassin connection (optional):
 
 .spamassassin.properties content
 |===
@@ -189,9 +189,12 @@ The SpamAssassin listener requires an extra configuration file `spamassassin.pro
 
 | spamassassin.port
 | Port of the SpamAssassin server. Defaults to 783.
+
+| spamassassin.max.message.size
+| Optional. Size, for instance `1M`. Only the beginning of larger messages is submitted to SpamAssassin. No limit by default.
 |===
 
-Note that this configuration file only affects the listener, and not the hook or mailet.
+This configuration file applies to the listener, the hook and the mailet.
 
 The SpamAssassin listener needs to explicitly be registered with xref:{pages-path}/configure/listeners.adoc[listeners.xml].
 

@@ -42,6 +42,7 @@ import org.apache.james.protocols.smtp.utils.BaseFakeSMTPSession;
 import org.apache.james.spamassassin.mock.MockSpamd;
 import org.apache.james.spamassassin.mock.MockSpamdExtension;
 import org.apache.james.util.Host;
+import org.apache.james.util.Size;
 import org.apache.mailet.Attribute;
 import org.apache.mailet.AttributeValue;
 import org.apache.mailet.Mail;
@@ -175,5 +176,27 @@ class SpamAssassinHandlerTest {
         assertThat(HookReturnCode.deny()).describedAs("Email was rejected").isEqualTo(response.getResult());
         assertThat(mockedMail.getAttribute(SpamAssassinResult.FLAG_MAIL)).describedAs("email was spam").contains(FLAG_MAIL_ATTRIBUTE_YES);
         assertThat(mockedMail.getAttribute(STATUS_MAIL)).withFailMessage("spam hits").isPresent();
+    }
+
+    @Test
+    void messageShouldBeTruncatedToTheMaxSize() throws Exception {
+        SMTPSession session = setupMockedSMTPSession(setupMockedMail(setupMockedMimeMessage(MockSpamd.GTUBE)));
+
+        SpamAssassinHandler handler = new SpamAssassinHandler(new RecordingMetricFactory(),
+            new SpamAssassinConfiguration(Host.from(SPAMD_HOST, spamd.getPort()), Optional.of(Size.parse("10"))));
+        handler.onMessage(session, mockedMail);
+
+        assertThat(mockedMail.getAttribute(SpamAssassinResult.FLAG_MAIL)).contains(FLAG_MAIL_ATTRIBUTE_NO);
+    }
+
+    @Test
+    void messageWithinTheMaxSizeShouldBeFullySubmitted() throws Exception {
+        SMTPSession session = setupMockedSMTPSession(setupMockedMail(setupMockedMimeMessage(MockSpamd.GTUBE)));
+
+        SpamAssassinHandler handler = new SpamAssassinHandler(new RecordingMetricFactory(),
+            new SpamAssassinConfiguration(Host.from(SPAMD_HOST, spamd.getPort()), Optional.of(Size.parse("1M"))));
+        handler.onMessage(session, mockedMail);
+
+        assertThat(mockedMail.getAttribute(SpamAssassinResult.FLAG_MAIL)).contains(FLAG_MAIL_ATTRIBUTE_YES);
     }
 }

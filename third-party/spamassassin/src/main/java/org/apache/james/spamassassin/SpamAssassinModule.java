@@ -20,12 +20,14 @@
 package org.apache.james.spamassassin;
 
 import java.io.FileNotFoundException;
+import java.util.Optional;
 
 import jakarta.inject.Singleton;
 
 import org.apache.commons.configuration2.Configuration;
 import org.apache.commons.configuration2.ex.ConfigurationException;
 import org.apache.james.util.Host;
+import org.apache.james.util.Size;
 import org.apache.james.utils.PropertiesProvider;
 
 import com.google.inject.AbstractModule;
@@ -34,6 +36,7 @@ import com.google.inject.Provides;
 public class SpamAssassinModule extends AbstractModule {
     private static final String SPAMASSASSIN_HOST = "spamassassin.host";
     private static final String SPAMASSASSIN_PORT = "spamassassin.port";
+    private static final String SPAMASSASSIN_MAX_MESSAGE_SIZE = "spamassassin.max.message.size";
     public static final String DEFAULT_HOST = "127.0.0.1";
     public static final int DEFAULT_PORT = 783;
 
@@ -45,6 +48,9 @@ public class SpamAssassinModule extends AbstractModule {
         Host host = Host.from(configuration.getString(SPAMASSASSIN_HOST, DEFAULT_HOST),
             configuration.getInteger(SPAMASSASSIN_PORT, DEFAULT_PORT));
 
-        return new SpamAssassinConfiguration(host);
+        Optional<Size> maxMessageSize = Optional.ofNullable(configuration.getString(SPAMASSASSIN_MAX_MESSAGE_SIZE, null))
+            .map(Size::parse);
+
+        return new SpamAssassinConfiguration(host, maxMessageSize);
     }
 }

@@ -21,3 +21,6 @@ Sample Configuration:
   <spamdPort>783</spamdPort>
 </mailet>
 ....
+
+SpamAssassin memory usage grows with the size of the messages. Setting `spamassassin.max.message.size` (e.g. `1M`) within
+`spamassassin.properties` submits only the beginning of larger messages. There is no limit by default.

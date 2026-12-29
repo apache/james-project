@@ -21,22 +21,38 @@ package org.apache.james.spamassassin;
 
 
 import java.util.Objects;
+import java.util.Optional;
 
 import org.apache.james.util.Host;
+import org.apache.james.util.Size;
 
 import com.google.common.base.MoreObjects;
+import com.google.common.base.Preconditions;
 
 public class SpamAssassinConfiguration {
 
     private final Host host;
+    private final Optional<Size> maxMessageSize;
 
     public SpamAssassinConfiguration(Host host) {
-        this.host = host;
+        this(host, Optional.empty());
     }
 
+    public SpamAssassinConfiguration(Host host, Optional<Size> maxMessageSize) {
+        Preconditions.checkArgument(maxMessageSize.map(Size::asBytes).orElse(1L) > 0, "The maximum message size needs to be strictly positive");
+        this.host = host;
+        this.maxMessageSize = maxMessageSize;
+    }
 
     public Host getHost() {
         return host;
+    }
+
+    /**
+     * Only the beginning of larger messages is submitted to SpamAssassin
+     */
+    public Optional<Size> getMaxMessageSize() {
+        return maxMessageSize;
     }
 
     @Override
@@ -44,20 +60,22 @@ public class SpamAssassinConfiguration {
         if (o instanceof SpamAssassinConfiguration) {
             SpamAssassinConfiguration that = (SpamAssassinConfiguration) o;
 
-            return Objects.equals(this.host, that.host);
+            return Objects.equals(this.host, that.host)
+                && Objects.equals(this.maxMessageSize, that.maxMessageSize);
         }
         return false;
     }
 
     @Override
     public final int hashCode() {
-        return Objects.hash(host);
+        return Objects.hash(host, maxMessageSize);
     }
 
     @Override
     public String toString() {
         return MoreObjects.toStringHelper(this)
             .add("host", host)
+            .add("maxMessageSize", maxMessageSize)
             .toString();
     }
 }

@@ -96,7 +96,7 @@ public class SpamAssassinHandler implements JamesMessageHook, ProtocolHandler {
     public HookResult onMessage(SMTPSession session, Mail mail) {
         try {
             MimeMessage message = mail.getMessage();
-            SpamAssassinInvoker sa = new SpamAssassinInvoker(metricFactory, spamAssassinConfiguration.getHost().getHostName(), spamAssassinConfiguration.getHost().getPort());
+            SpamAssassinInvoker sa = new SpamAssassinInvoker(metricFactory, spamAssassinConfiguration);
             SpamAssassinResult result = sa.scanMail(message);
 
             // Add the headers
