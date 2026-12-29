@@ -253,4 +253,36 @@ public class JMSCacheableMailQueueTest implements DelayedManageableMailQueueCont
 
         assertThat(item.getMail().getRecipients()).containsExactly(RECIPIENT1, RECIPIENT2);
     }
+
+    @Test
+    void closingTheBrowserShouldReleaseTheBrowsedMails() throws Exception {
+        enQueue(defaultMailNoRecipient()
+            .name("name1")
+            .recipient(RECIPIENT1)
+            .build());
+
+        Mail browsed;
+        try (ManageableMailQueue.MailQueueIterator iterator = mailQueue.browse()) {
+            browsed = iterator.next().getMail();
+            assertThat(browsed.getMessage()).isNotNull();
+        }
+
+        assertThat(browsed.getMessage()).isNull();
+    }
+
+    @Test
+    void closingTheBrowserShouldNotAlterTheQueue() throws Exception {
+        enQueue(defaultMailNoRecipient()
+            .name("name1")
+            .recipient(RECIPIENT1)
+            .build());
+
+        try (ManageableMailQueue.MailQueueIterator iterator = mailQueue.browse()) {
+            iterator.next();
+        }
+
+        MailQueue.MailQueueItem item = Flux.from(mailQueue.deQueue()).blockFirst();
+        assertThat(item.getMail().getName()).isEqualTo("name1");
+        assertThat(item.getMail().getMessage()).isNotNull();
+    }
 }
