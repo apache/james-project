@@ -312,6 +312,19 @@ class ImapRequestFrameDecoderTest {
             .last().asString().contains("tag=c, command=NOOP");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"\r\n", "\n", " \r\n", " (MAXSIZE 10)\r\n"})
+    void aGetMetadataWithoutEntriesShouldConsumeItsLineAfterALiteral(String endOfLine) {
+        List<byte[]> chunks = List.of(
+            "a GETMETADATA {5}\r\n".getBytes(StandardCharsets.US_ASCII),
+            ("INBOX" + endOfLine).getBytes(StandardCharsets.US_ASCII),
+            "b NOOP\r\n".getBytes(StandardCharsets.US_ASCII));
+
+        assertThat(decode(true, 32, 5504, 3008, chunks))
+            .hasSize(2)
+            .last().asString().contains("tag=b, command=NOOP");
+    }
+
     @Test
     void eachSynchronizingLiteralOfACommandShouldGetItsContinuationRequest() {
         Collector collector = new Collector();
