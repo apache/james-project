@@ -366,6 +366,18 @@ class SieveIntegrationTest {
     }
 
 
+    @ParameterizedTest
+    @ValueSource(strings = {"big sale!", "big sale! ", "big sale! \t", "  big sale!", "big sale!\r\n ", "=?UTF-8?Q?big_sale!?= "})
+    void headerTestShouldIgnoreSurroundingWhitespace(String subject) throws Exception {
+        prepareTestUsingScript("org/apache/james/transport/mailets/delivery/headerSurroundingWhitespace.script");
+
+        FakeMail mail = createMail();
+        mail.setMessage(MimeMessageUtil.mimeMessageFromString("Subject: " + subject + "\r\n\r\nbody\r\n"));
+        testee.service(mail);
+
+        assertThatAttribute(mail.getAttribute(ATTRIBUTE_NAME)).isEqualTo(ATTRIBUTE_SELECTED_MAILBOX);
+    }
+
     @Test
     void headerScriptShouldWorkIfHeaderIsPresent() throws Exception {
         prepareTestUsingScript("org/apache/james/transport/mailets/delivery/header.script");

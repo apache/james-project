@@ -51,6 +51,7 @@ import org.apache.mailet.MailetContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.google.common.base.CharMatcher;
 import com.google.common.collect.ImmutableList;
 
 /**
@@ -61,6 +62,8 @@ import com.google.common.collect.ImmutableList;
  */
 public class SieveMailAdapter implements MailAdapter, EnvelopeAccessors, ActionContext {
     private static final Logger LOGGER = LoggerFactory.getLogger(SieveMailAdapter.class);
+    // Includes the line breaks of the folds
+    private static final CharMatcher WHITESPACE = CharMatcher.anyOf(" \t\r\n");
 
     /**
      * The Mail being adapted.
@@ -174,7 +177,13 @@ public class SieveMailAdapter implements MailAdapter, EnvelopeAccessors, ActionC
     public List<String> getHeader(String name) throws SieveMailException {
         try {
             String[] headers = getMessage().getHeader(name);
-            return (headers == null ? new ArrayList<>(0) : Arrays.asList(headers));
+            if (headers == null) {
+                return new ArrayList<>(0);
+            }
+            // RFC 5228 section 5.7: the header test ignores leading and trailing whitespace, which jSieve does not do
+            return Arrays.stream(headers)
+                .map(WHITESPACE::trimFrom)
+                .toList();
         } catch (MessagingException ex) {
             throw new SieveMailException(ex);
         }
