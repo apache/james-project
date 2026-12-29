@@ -190,8 +190,8 @@ The SpamAssassin extension requires an extra configuration file `spamassassin.pr
 | spamassassin.port
 | Port of the SpamAssassin server. Defaults to 783.
 
-| spamassassin.max.message.size
-| Optional. Size, for instance `1M`. Only the beginning of larger messages is submitted to SpamAssassin. No limit by default.
+| spamassassin.max.part.size
+| Optional. Size, for instance `1M`. Only the beginning of larger MIME parts, typically attachments, is submitted to SpamAssassin. No limit by default.
 |===
 
 This configuration file applies to the listener, the hook and the mailet.

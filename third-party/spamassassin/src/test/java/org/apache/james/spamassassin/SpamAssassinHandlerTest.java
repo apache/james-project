@@ -179,24 +179,38 @@ class SpamAssassinHandlerTest {
     }
 
     @Test
-    void messageShouldBeTruncatedToTheMaxSize() throws Exception {
-        SMTPSession session = setupMockedSMTPSession(setupMockedMail(setupMockedMimeMessage(MockSpamd.GTUBE)));
-
-        SpamAssassinHandler handler = new SpamAssassinHandler(new RecordingMetricFactory(),
-            new SpamAssassinConfiguration(Host.from(SPAMD_HOST, spamd.getPort()), Optional.of(Size.parse("10"))));
-        handler.onMessage(session, mockedMail);
-
-        assertThat(mockedMail.getAttribute(SpamAssassinResult.FLAG_MAIL)).contains(FLAG_MAIL_ATTRIBUTE_NO);
+    void largePartsShouldBeTruncatedToTheMaxSize() throws Exception {
+        assertThat(flagWithMaxPartSize("3", setupMockedMimeMessage(MockSpamd.GTUBE))).contains(FLAG_MAIL_ATTRIBUTE_NO);
     }
 
     @Test
-    void messageWithinTheMaxSizeShouldBeFullySubmitted() throws Exception {
-        SMTPSession session = setupMockedSMTPSession(setupMockedMail(setupMockedMimeMessage(MockSpamd.GTUBE)));
+    void partsWithinTheMaxSizeShouldBeFullySubmitted() throws Exception {
+        assertThat(flagWithMaxPartSize("1M", setupMockedMimeMessage(MockSpamd.GTUBE))).contains(FLAG_MAIL_ATTRIBUTE_YES);
+    }
 
-        SpamAssassinHandler handler = new SpamAssassinHandler(new RecordingMetricFactory(),
-            new SpamAssassinConfiguration(Host.from(SPAMD_HOST, spamd.getPort()), Optional.of(Size.parse("1M"))));
-        handler.onMessage(session, mockedMail);
+    @Test
+    void largeAttachmentShouldNotHideTheFollowingParts() throws Exception {
+        MimeMessage message = MimeMessageBuilder.mimeMessageBuilder()
+            .setMultipartWithBodyParts(
+                MimeMessageBuilder.bodyPartBuilder()
+                    .data(new byte[100 * 1024])
+                    .type("application/octet-stream")
+                    .filename("large.bin"),
+                MimeMessageBuilder.bodyPartBuilder()
+                    .data(MockSpamd.GTUBE)
+                    .type("text/plain"))
+            .build();
 
-        assertThat(mockedMail.getAttribute(SpamAssassinResult.FLAG_MAIL)).contains(FLAG_MAIL_ATTRIBUTE_YES);
+        assertThat(flagWithMaxPartSize("1K", message)).contains(FLAG_MAIL_ATTRIBUTE_YES);
+    }
+
+    private Optional<Attribute> flagWithMaxPartSize(String maxPartSize, MimeMessage message) throws Exception {
+        SMTPSession session = setupMockedSMTPSession(setupMockedMail(message));
+
+        new SpamAssassinHandler(new RecordingMetricFactory(),
+            new SpamAssassinConfiguration(Host.from(SPAMD_HOST, spamd.getPort()), Optional.of(Size.parse(maxPartSize))))
+            .onMessage(session, mockedMail);
+
+        return mockedMail.getAttribute(SpamAssassinResult.FLAG_MAIL);
     }
 }

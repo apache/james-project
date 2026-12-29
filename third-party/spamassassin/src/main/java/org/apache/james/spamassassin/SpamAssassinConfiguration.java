@@ -32,16 +32,16 @@ import com.google.common.base.Preconditions;
 public class SpamAssassinConfiguration {
 
     private final Host host;
-    private final Optional<Size> maxMessageSize;
+    private final Optional<Size> maxPartSize;
 
     public SpamAssassinConfiguration(Host host) {
         this(host, Optional.empty());
     }
 
-    public SpamAssassinConfiguration(Host host, Optional<Size> maxMessageSize) {
-        Preconditions.checkArgument(maxMessageSize.map(Size::asBytes).orElse(1L) > 0, "The maximum message size needs to be strictly positive");
+    public SpamAssassinConfiguration(Host host, Optional<Size> maxPartSize) {
+        Preconditions.checkArgument(maxPartSize.map(Size::asBytes).orElse(1L) > 0, "The maximum part size needs to be strictly positive");
         this.host = host;
-        this.maxMessageSize = maxMessageSize;
+        this.maxPartSize = maxPartSize;
     }
 
     public Host getHost() {
@@ -49,10 +49,10 @@ public class SpamAssassinConfiguration {
     }
 
     /**
-     * Only the beginning of larger messages is submitted to SpamAssassin
+     * Only the beginning of larger parts of a message is submitted to SpamAssassin
      */
-    public Optional<Size> getMaxMessageSize() {
-        return maxMessageSize;
+    public Optional<Size> getMaxPartSize() {
+        return maxPartSize;
     }
 
     @Override
@@ -61,21 +61,21 @@ public class SpamAssassinConfiguration {
             SpamAssassinConfiguration that = (SpamAssassinConfiguration) o;
 
             return Objects.equals(this.host, that.host)
-                && Objects.equals(this.maxMessageSize, that.maxMessageSize);
+                && Objects.equals(this.maxPartSize, that.maxPartSize);
         }
         return false;
     }
 
     @Override
     public final int hashCode() {
-        return Objects.hash(host, maxMessageSize);
+        return Objects.hash(host, maxPartSize);
     }
 
     @Override
     public String toString() {
         return MoreObjects.toStringHelper(this)
             .add("host", host)
-            .add("maxMessageSize", maxMessageSize)
+            .add("maxPartSize", maxPartSize)
             .toString();
     }
 }

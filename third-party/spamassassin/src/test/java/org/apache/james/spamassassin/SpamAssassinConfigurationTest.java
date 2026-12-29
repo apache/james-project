@@ -47,7 +47,7 @@ class SpamAssassinConfigurationTest {
     }
 
     @Test
-    void maxMessageSizeShouldBePositive() {
+    void maxPartSizeShouldBePositive() {
         assertThatThrownBy(() -> new SpamAssassinConfiguration(Host.from("hostname", 1), Optional.of(Size.parse("0"))))
             .isInstanceOf(IllegalArgumentException.class);
     }

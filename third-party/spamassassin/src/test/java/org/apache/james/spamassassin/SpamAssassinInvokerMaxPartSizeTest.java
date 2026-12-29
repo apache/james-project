@@ -38,11 +38,11 @@ import org.junit.jupiter.api.Test;
 
 import com.github.fge.lambdas.Throwing;
 
-class SpamAssassinInvokerMaxSizeTest {
+class SpamAssassinInvokerMaxPartSizeTest {
     private static final Username USERNAME = Username.of("any@james");
 
     @Test
-    void learnedMessageShouldBeTruncatedToTheMaxSize() throws Exception {
+    void partsOfLearnedMessageShouldBeTruncatedToTheMaxSize() throws Exception {
         assertThat(submittedUponLearning("0123456789", Optional.of(Size.parse("4"))))
             .contains("Content-length: 4\r\n")
             .endsWith("\r\n\r\n0123");
@@ -55,7 +55,7 @@ class SpamAssassinInvokerMaxSizeTest {
             .endsWith("\r\n\r\n0123456789");
     }
 
-    private String submittedUponLearning(String message, Optional<Size> maxMessageSize) throws Exception {
+    private String submittedUponLearning(String message, Optional<Size> maxPartSize) throws Exception {
         try (ServerSocket spamd = new ServerSocket(0)) {
             CompletableFuture<String> submitted = CompletableFuture.supplyAsync(Throwing.supplier(() -> {
                 try (Socket client = spamd.accept()) {
@@ -63,7 +63,7 @@ class SpamAssassinInvokerMaxSizeTest {
                 }
             }));
 
-            new SpamAssassinInvoker(new RecordingMetricFactory(), new SpamAssassinConfiguration(Host.from("localhost", spamd.getLocalPort()), maxMessageSize))
+            new SpamAssassinInvoker(new RecordingMetricFactory(), new SpamAssassinConfiguration(Host.from("localhost", spamd.getLocalPort()), maxPartSize))
                 .learnAsSpam(new ByteArrayInputStream(message.getBytes(StandardCharsets.US_ASCII)), USERNAME);
 
             return submitted.get(10, TimeUnit.SECONDS);

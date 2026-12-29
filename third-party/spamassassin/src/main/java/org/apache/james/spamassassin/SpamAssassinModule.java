@@ -36,7 +36,7 @@ import com.google.inject.Provides;
 public class SpamAssassinModule extends AbstractModule {
     private static final String SPAMASSASSIN_HOST = "spamassassin.host";
     private static final String SPAMASSASSIN_PORT = "spamassassin.port";
-    private static final String SPAMASSASSIN_MAX_MESSAGE_SIZE = "spamassassin.max.message.size";
+    private static final String SPAMASSASSIN_MAX_PART_SIZE = "spamassassin.max.part.size";
     public static final String DEFAULT_HOST = "127.0.0.1";
     public static final int DEFAULT_PORT = 783;
 
@@ -48,9 +48,9 @@ public class SpamAssassinModule extends AbstractModule {
         Host host = Host.from(configuration.getString(SPAMASSASSIN_HOST, DEFAULT_HOST),
             configuration.getInteger(SPAMASSASSIN_PORT, DEFAULT_PORT));
 
-        Optional<Size> maxMessageSize = Optional.ofNullable(configuration.getString(SPAMASSASSIN_MAX_MESSAGE_SIZE, null))
+        Optional<Size> maxPartSize = Optional.ofNullable(configuration.getString(SPAMASSASSIN_MAX_PART_SIZE, null))
             .map(Size::parse);
 
-        return new SpamAssassinConfiguration(host, maxMessageSize);
+        return new SpamAssassinConfiguration(host, maxPartSize);
     }
 }

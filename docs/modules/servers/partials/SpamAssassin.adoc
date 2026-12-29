@@ -22,5 +22,6 @@ Sample Configuration:
 </mailet>
 ....
 
-SpamAssassin memory usage grows with the size of the messages. Setting `spamassassin.max.message.size` (e.g. `1M`) within
-`spamassassin.properties` submits only the beginning of larger messages. There is no limit by default.
+SpamAssassin memory usage grows with the size of the messages. Setting `spamassassin.max.part.size` (e.g. `1M`) within
+`spamassassin.properties` submits only the beginning of larger MIME parts, typically attachments. Other parts are still submitted
+in full, wherever they are. There is no limit by default.
