@@ -517,6 +517,11 @@ public abstract class AuthenticatedState extends BasicImapCommands {
     }
 
     @Test
+    public void rightsCommandsShouldEncodeMailboxNames() throws Exception {
+        simpleScriptedTestProtocol.run("RightsUtf8");
+    }
+
+    @Test
     public void testDeleteInbox() throws Exception {
         simpleScriptedTestProtocol
             .run("DeleteInbox");
