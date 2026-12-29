@@ -57,7 +57,7 @@ public class InitialCompaction {
     public record Result(long packableBlobs, long packedBlobs, long chunksWritten, long failedReferenceUpdates) {
     }
 
-    private static class Counters {
+    static final class Counters {
         private final AtomicLong packableBlobs = new AtomicLong();
         private final AtomicLong packedBlobs = new AtomicLong();
         private final AtomicLong chunksWritten = new AtomicLong();
@@ -69,7 +69,7 @@ public class InitialCompaction {
             failedReferenceUpdates.addAndGet(packing.failedReplacements());
         }
 
-        private Result result() {
+        Result result() {
             return new Result(packableBlobs.get(), packedBlobs.get(), chunksWritten.get(), failedReferenceUpdates.get());
         }
     }
@@ -99,12 +99,15 @@ public class InitialCompaction {
     }
 
     public Mono<Result> compact(CompactionTarget target) {
+        return compact(target, new Counters());
+    }
+
+    Mono<Result> compact(CompactionTarget target, Counters counters) {
         if (target.isActive(generations, clock.instant())) {
             return Mono.error(new IllegalArgumentException(target + " is still an active generation"));
         }
         return Mono.defer(() -> {
             ReferenceSet references = new ReferenceSet(configuration);
-            Counters counters = new Counters();
             return Mono.usingWhen(
                     updaterFactory.forPredicate(blobId -> target.contains(blobId) && !ChunkMarker.isChunkId(blobId),
                         references.observer(target)),

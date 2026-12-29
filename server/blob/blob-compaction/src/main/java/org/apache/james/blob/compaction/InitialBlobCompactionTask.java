@@ -19,6 +19,7 @@
 
 package org.apache.james.blob.compaction;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
 
@@ -27,6 +28,8 @@ import org.apache.james.task.TaskExecutionDetails;
 import org.apache.james.task.TaskType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import com.google.common.annotations.VisibleForTesting;
 
 import reactor.core.publisher.Mono;
 
@@ -40,12 +43,18 @@ public class InitialBlobCompactionTask implements Task {
 
     private final InitialCompaction compaction;
     private final CompactionTarget target;
-    private volatile Details details;
+    private final Clock clock;
+    private final InitialCompaction.Counters counters = new InitialCompaction.Counters();
 
     public InitialBlobCompactionTask(InitialCompaction compaction, CompactionTarget target) {
+        this(compaction, target, Clock.systemUTC());
+    }
+
+    @VisibleForTesting
+    InitialBlobCompactionTask(InitialCompaction compaction, CompactionTarget target, Clock clock) {
         this.compaction = compaction;
         this.target = target;
-        this.details = new Details(target, new InitialCompaction.Result(0, 0, 0, 0), Instant.now());
+        this.clock = clock;
     }
 
     public CompactionTarget target() {
@@ -59,11 +68,8 @@ public class InitialBlobCompactionTask implements Task {
 
     @Override
     public Mono<Result> runAsync() {
-        return Mono.defer(() -> compaction.compact(target))
-            .map(result -> {
-                details = new Details(target, result, Instant.now());
-                return result.failedReferenceUpdates() == 0 ? Result.COMPLETED : Result.PARTIAL;
-            })
+        return Mono.defer(() -> compaction.compact(target, counters))
+            .map(result -> result.failedReferenceUpdates() == 0 ? Result.COMPLETED : Result.PARTIAL)
             .onErrorResume(error -> {
                 LOGGER.error("Compaction failed for {}", target, error);
                 return Mono.just(Result.PARTIAL);
@@ -72,6 +78,6 @@ public class InitialBlobCompactionTask implements Task {
 
     @Override
     public Optional<TaskExecutionDetails.AdditionalInformation> details() {
-        return Optional.of(details);
+        return Optional.of(new Details(target, counters.result(), clock.instant()));
     }
 }
