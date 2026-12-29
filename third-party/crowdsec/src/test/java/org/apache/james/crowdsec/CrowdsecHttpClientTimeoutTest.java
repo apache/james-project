@@ -33,6 +33,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.github.fge.lambdas.Throwing;
+
 class CrowdsecHttpClientTimeoutTest {
     private static final String IP = "1.2.3.4";
 
@@ -69,5 +71,38 @@ class CrowdsecHttpClientTimeoutTest {
             .satisfies(decision -> assertThat(CrowdsecUtils.isBanned(decision, IP)).isTrue())
             .extracting(CrowdsecDecision::getType)
             .isEqualTo(CrowdsecDecision.BAN);
+    }
+
+    @Test
+    void connectionRefusedShouldNotBanByDefault() throws Exception {
+        CrowdsecHttpClient client = client(false);
+        silentServer.close();
+
+        assertThat(client.getCrowdsecDecisions(IP).block()).isEmpty();
+    }
+
+    @Test
+    void connectionRefusedShouldBanTheClientWhenFailClosed() throws Exception {
+        CrowdsecHttpClient client = client(true);
+        silentServer.close();
+
+        assertThat(client.getCrowdsecDecisions(IP).block())
+            .singleElement()
+            .satisfies(decision -> assertThat(CrowdsecUtils.isBanned(decision, IP)).isTrue());
+    }
+
+    @Test
+    void connectionClosedBeforeTheResponseShouldNotBanByDefault() throws Exception {
+        Thread.ofVirtual().start(Throwing.runnable(() -> silentServer.accept().close()).orDoNothing());
+
+        assertThat(client(false).getCrowdsecDecisions(IP).block()).isEmpty();
+    }
+
+    @Test
+    void listingAllDecisionsShouldReturnNoneWhenConnectionRefused() throws Exception {
+        CrowdsecHttpClient client = client(false);
+        silentServer.close();
+
+        assertThat(client.getCrowdsecDecisions().block()).isEmpty();
     }
 }

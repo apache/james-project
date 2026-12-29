@@ -19,6 +19,7 @@
 
 package org.apache.james.crowdsec.client;
 
+import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -39,6 +40,7 @@ import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.google.common.collect.ImmutableList;
 
 import io.netty.handler.codec.http.HttpHeaderNames;
+import io.netty.handler.timeout.ReadTimeoutException;
 import reactor.core.publisher.Mono;
 import reactor.netty.http.client.HttpClient;
 
@@ -60,7 +62,7 @@ public class CrowdsecHttpClient {
 
     public Mono<List<CrowdsecDecision>> getCrowdsecDecisions() {
         return getDecisions(GET_DECISION)
-            .onErrorResume(TimeoutException.class, e -> Mono.fromRunnable(() -> LOGGER.warn("Timeout while questioning to CrowdSec. May need to check the CrowdSec configuration."))
+            .onErrorResume(CrowdsecHttpClient::isUnavailable, e -> logUnavailable(e)
                 .thenReturn(ImmutableList.of()));
     }
 
@@ -69,17 +71,28 @@ public class CrowdsecHttpClient {
      */
     public Mono<List<CrowdsecDecision>> getCrowdsecDecisions(String ip) {
         return getDecisions(GET_DECISION + "?ip=" + URLEncoder.encode(ip, StandardCharsets.UTF_8))
-            .onErrorResume(TimeoutException.class, e -> Mono.fromRunnable(() -> LOGGER.warn("Timeout while questioning to CrowdSec. May need to check the CrowdSec configuration."))
-                .thenReturn(timeoutDecisions(ip)));
+            .onErrorResume(CrowdsecHttpClient::isUnavailable, e -> logUnavailable(e)
+                .thenReturn(unavailableDecisions(ip)));
     }
 
-    private List<CrowdsecDecision> timeoutDecisions(String ip) {
+    private static Mono<Void> logUnavailable(Throwable e) {
+        return Mono.fromRunnable(() -> LOGGER.warn("CrowdSec did not answer. May need to check that it is running and the CrowdSec configuration.", e));
+    }
+
+    // Timeout, connection refused, connection closed before the response... An error returned by CrowdSec is not one of those.
+    private static boolean isUnavailable(Throwable e) {
+        return e instanceof TimeoutException
+            || e instanceof ReadTimeoutException
+            || e instanceof IOException;
+    }
+
+    private List<CrowdsecDecision> unavailableDecisions(String ip) {
         if (crowdsecConfiguration.isFailClosed()) {
             return ImmutableList.of(CrowdsecDecision.builder()
                 .scope("Ip")
                 .value(ip)
                 .type(CrowdsecDecision.BAN)
-                .origin("james-timeout")
+                .origin("james-unavailable")
                 .build());
         }
         return ImmutableList.of();
