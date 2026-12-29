@@ -221,10 +221,13 @@ public class BlobStoreModulesChooser {
     }
 
     public static List<Module> chooseCompactionTaskModules(BlobStoreConfiguration configuration) {
-        return configuration.getCompactionConfiguration()
-            .<Module>map(BlobCompactionModule::new)
-            .stream()
-            .toList();
+        ImmutableList.Builder<Module> modules = ImmutableList.<Module>builder()
+            // Stored compaction task details must remain readable by GET /tasks when compaction is disabled.
+            .add(new BlobCompactionAdditionalInformationModule());
+        configuration.getCompactionConfiguration()
+            .map(BlobCompactionModule::new)
+            .ifPresent(modules::add);
+        return modules.build();
     }
 
     public static Module chooseChunkingModule(BlobStoreConfiguration configuration) {

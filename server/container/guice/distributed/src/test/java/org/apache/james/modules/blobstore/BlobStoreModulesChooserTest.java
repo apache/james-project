@@ -23,18 +23,35 @@ import static org.apache.james.modules.blobstore.BlobCompactionModule.RAW;
 import static org.apache.james.modules.blobstore.BlobStoreModulesChooser.CHUNKED;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Instant;
+import java.util.Set;
+
 import org.apache.james.blob.aes.CryptoConfig;
 import org.apache.james.blob.api.BlobId;
 import org.apache.james.blob.api.BlobStoreDAO;
+import org.apache.james.blob.api.BucketName;
 import org.apache.james.blob.api.PlainBlobId;
+import org.apache.james.blob.compaction.BlobReCompactionTask;
 import org.apache.james.blob.compaction.ChunkedBlobStoreDAO;
 import org.apache.james.blob.compaction.CompactionConfiguration;
+import org.apache.james.blob.compaction.CompactionTarget;
+import org.apache.james.blob.compaction.InitialBlobCompactionTask;
+import org.apache.james.blob.compaction.InitialCompaction;
+import org.apache.james.blob.compaction.ReCompaction;
 import org.apache.james.blob.memory.MemoryBlobStoreDAO;
 import org.apache.james.blob.zstd.CompressionConfiguration;
+import org.apache.james.json.DTOConverter;
+import org.apache.james.server.task.json.JsonTaskAdditionalInformationSerializer;
+import org.apache.james.server.task.json.dto.AdditionalInformationDTO;
+import org.apache.james.server.task.json.dto.AdditionalInformationDTOModule;
+import org.apache.james.task.TaskExecutionDetails;
+import org.apache.james.webadmin.dto.DTOModuleInjections;
 import org.junit.jupiter.api.Test;
 
 import com.google.inject.Guice;
+import com.google.inject.Injector;
 import com.google.inject.Key;
+import com.google.inject.TypeLiteral;
 import com.google.inject.name.Names;
 
 class BlobStoreModulesChooserTest {
@@ -45,12 +62,34 @@ class BlobStoreModulesChooserTest {
         .noCryptoConfig();
 
     @Test
-    void disablingCompactionShouldKeepS3SlotReadsWithoutRegisteringTasks() {
+    void disablingCompactionShouldKeepS3SlotReadsAndTaskDetailsWithoutRegisteringTasks() throws Exception {
         assertThat(chunkedDao(configuration))
             .isInstanceOf(ChunkedBlobStoreDAO.class)
             .extracting("underlying")
             .isSameAs(raw);
-        assertThat(BlobStoreModulesChooser.chooseCompactionTaskModules(configuration)).isEmpty();
+        assertThat(BlobStoreModulesChooser.chooseCompactionTaskModules(configuration))
+            .singleElement()
+            .isInstanceOf(BlobCompactionAdditionalInformationModule.class);
+
+        Injector injector = Guice.createInjector(BlobStoreModulesChooser.chooseCompactionTaskModules(configuration));
+        TypeLiteral<Set<AdditionalInformationDTOModule<? extends TaskExecutionDetails.AdditionalInformation, ? extends AdditionalInformationDTO>>> dtoModulesType =
+            new TypeLiteral<>() { };
+        JsonTaskAdditionalInformationSerializer storageSerializer = JsonTaskAdditionalInformationSerializer.of(
+            injector.getInstance(Key.get(dtoModulesType)).toArray(AdditionalInformationDTOModule[]::new));
+        DTOConverter<TaskExecutionDetails.AdditionalInformation, AdditionalInformationDTO> webAdminConverter =
+            new DTOConverter<>(injector.getInstance(Key.get(dtoModulesType, Names.named(DTOModuleInjections.WEBADMIN_DTO))));
+
+        CompactionTarget target = new CompactionTarget(BucketName.DEFAULT, 1, 2);
+        Instant timestamp = Instant.parse("2026-01-01T00:00:00Z");
+        InitialBlobCompactionTask.Details initial = new InitialBlobCompactionTask.Details(
+            target, new InitialCompaction.Result(4, 3, 1, 0), timestamp);
+        BlobReCompactionTask.Details reCompaction = new BlobReCompactionTask.Details(
+            target, new ReCompaction.Result(2, 1, 3, 1, 0, 0), timestamp);
+
+        assertThat(storageSerializer.deserialize(storageSerializer.serialize(initial))).isEqualTo(initial);
+        assertThat(storageSerializer.deserialize(storageSerializer.serialize(reCompaction))).isEqualTo(reCompaction);
+        assertThat(webAdminConverter.toDTO(initial)).isNotNull();
+        assertThat(webAdminConverter.toDTO(reCompaction)).isNotNull();
     }
 
     @Test
