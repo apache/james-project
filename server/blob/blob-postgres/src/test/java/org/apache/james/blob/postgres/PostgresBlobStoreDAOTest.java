@@ -21,11 +21,16 @@ package org.apache.james.blob.postgres;
 
 import static org.apache.james.blob.api.BlobStoreDAOFixture.TEST_BLOB_ID;
 import static org.apache.james.blob.api.BlobStoreDAOFixture.TEST_BUCKET_NAME;
+import static org.apache.james.blob.postgres.PostgresBlobStoreDAO.CHUNK_SIZE;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
+import java.util.Random;
 import java.util.concurrent.ExecutionException;
 
 import org.apache.james.backends.postgres.PostgresExtension;
+import org.apache.james.blob.api.BlobId;
 import org.apache.james.blob.api.BlobStoreDAO;
 import org.apache.james.blob.api.BlobStoreDAOContract;
 import org.apache.james.blob.api.MetadataAwareBlobStoreDAOContract;
@@ -33,9 +38,11 @@ import org.apache.james.blob.api.PlainBlobId;
 import org.apache.james.util.concurrency.ConcurrentTestRunner;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import reactor.core.publisher.Mono;
 
@@ -105,5 +112,77 @@ class PostgresBlobStoreDAOTest implements BlobStoreDAOContract, MetadataAwareBlo
             .threadCount(5)
             .operationCount(10)
             .runSuccessfullyWithin(Duration.ofMinutes(10));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {CHUNK_SIZE - 1, CHUNK_SIZE, CHUNK_SIZE + 1, 2 * CHUNK_SIZE, 5 * CHUNK_SIZE + 3})
+    void readShouldReturnSavedBlobAroundChunkSize(int size) {
+        byte[] data = randomBytes(size);
+        BlobStoreDAO.BlobMetadata metadata = BlobStoreDAO.BlobMetadata.empty()
+            .withMetadata(new BlobStoreDAO.BlobMetadataName("name"), new BlobStoreDAO.BlobMetadataValue("value"));
+
+        Mono.from(blobStore.save(TEST_BUCKET_NAME, TEST_BLOB_ID, BlobStoreDAO.BytesBlob.of(data, metadata))).block();
+
+        BlobStoreDAO.BytesBlob blob = Mono.from(blobStore.readBytes(TEST_BUCKET_NAME, TEST_BLOB_ID)).block();
+        assertThat(blob.payload()).isEqualTo(data);
+        assertThat(blob.metadata()).isEqualTo(metadata);
+    }
+
+    @Test
+    void saveShouldReplaceALargeBlob() {
+        byte[] large = randomBytes(3 * CHUNK_SIZE);
+        byte[] larger = randomBytes(4 * CHUNK_SIZE + 1);
+
+        Mono.from(blobStore.save(TEST_BUCKET_NAME, TEST_BLOB_ID, BlobStoreDAO.BytesBlob.of(larger))).block();
+        Mono.from(blobStore.save(TEST_BUCKET_NAME, TEST_BLOB_ID, BlobStoreDAO.BytesBlob.of(large))).block();
+
+        assertThat(Mono.from(blobStore.readBytes(TEST_BUCKET_NAME, TEST_BLOB_ID)).block().payload()).isEqualTo(large);
+    }
+
+    @Test
+    void saveShouldNotLeaveLargeObjectsBehind() {
+        Mono.from(blobStore.save(TEST_BUCKET_NAME, TEST_BLOB_ID, BlobStoreDAO.BytesBlob.of(randomBytes(3 * CHUNK_SIZE)))).block();
+
+        assertThat(largeObjectCount()).isZero();
+    }
+
+    @Test
+    void failedSaveShouldNotLeaveLargeObjectsBehind() {
+        BlobId tooLong = new PlainBlobId.Factory().parse("a".repeat(201));
+
+        assertThatThrownBy(() -> Mono.from(blobStore.save(TEST_BUCKET_NAME, tooLong, BlobStoreDAO.BytesBlob.of(randomBytes(3 * CHUNK_SIZE)))).block())
+            .isInstanceOf(Exception.class);
+
+        assertThat(largeObjectCount()).isZero();
+    }
+
+    @Test
+    void readShouldNotMixTheVersionsOfALargeBlob() throws Exception {
+        byte[] version1 = randomBytes(3 * CHUNK_SIZE);
+        byte[] version2 = randomBytes(4 * CHUNK_SIZE);
+        Mono.from(blobStore.save(TEST_BUCKET_NAME, TEST_BLOB_ID, BlobStoreDAO.BytesBlob.of(version1))).block();
+
+        ConcurrentTestRunner.builder()
+            .randomlyDistributedReactorOperations(
+                (threadNumber, step) -> blobStore.save(TEST_BUCKET_NAME, TEST_BLOB_ID, BlobStoreDAO.BytesBlob.of(version1)),
+                (threadNumber, step) -> blobStore.save(TEST_BUCKET_NAME, TEST_BLOB_ID, BlobStoreDAO.BytesBlob.of(version2)),
+                (threadNumber, step) -> Mono.from(blobStore.readBytes(TEST_BUCKET_NAME, TEST_BLOB_ID))
+                    .doOnNext(blob -> assertThat(blob.payload()).isIn(version1, version2))
+                    .then())
+            .threadCount(5)
+            .operationCount(10)
+            .runSuccessfullyWithin(CONCURRENT_TEST_DURATION);
+    }
+
+    private static int largeObjectCount() {
+        return postgresExtension.getDefaultPostgresExecutor()
+            .executeCount(dsl -> Mono.from(dsl.selectCount().from("pg_largeobject_metadata")))
+            .block();
+    }
+
+    private static byte[] randomBytes(int size) {
+        byte[] data = new byte[size];
+        new Random(size).nextBytes(data);
+        return data;
     }
 }
