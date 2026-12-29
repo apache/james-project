@@ -72,6 +72,8 @@ public class GetMetadataCommandParser extends AbstractImapCommandParser {
 
         if (ENDOFLINE_PATTERN.matches(requestReader.nextNonSpaceChar())) {
             consumeKey(requestReader, builder);
+        } else {
+            requestReader.eol();
         }
 
         return builder.build();
