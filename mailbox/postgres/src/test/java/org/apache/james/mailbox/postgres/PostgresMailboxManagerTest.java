@@ -22,6 +22,7 @@ import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import jakarta.mail.Flags;
@@ -34,6 +35,7 @@ import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.MessageManager;
 import org.apache.james.mailbox.MessageUid;
 import org.apache.james.mailbox.SubscriptionManager;
+import org.apache.james.mailbox.model.MailboxACL;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.mailbox.model.MessageRange;
 import org.apache.james.mailbox.store.PreDeletionHooks;
@@ -42,6 +44,8 @@ import org.apache.james.metrics.tests.RecordingMetricFactory;
 import org.apache.james.mime4j.dom.Message;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+
+import com.google.common.collect.ImmutableMap;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -69,6 +73,32 @@ class PostgresMailboxManagerTest extends MailboxManagerTest<PostgresMailboxManag
     @Override
     protected EventBus retrieveEventBus(PostgresMailboxManager mailboxManager) {
         return mailboxManager.getEventBus();
+    }
+
+    @Test
+    void getMetaDataShouldReturnTheOwnerAndTheRightsSetSinceTheMailboxWasRetrieved() throws Exception {
+        Username bob = Username.of("bob");
+        MailboxACL.EntryKey alice = MailboxACL.EntryKey.createUserEntryKey(Username.of("alice"));
+        MailboxACL.Rfc4314Rights rights = new MailboxACL.Rfc4314Rights(MailboxACL.Right.Lookup, MailboxACL.Right.Read);
+        MailboxPath inbox = MailboxPath.inbox(bob);
+        PostgresMailboxManager manager = mailboxManager.get();
+        MailboxSession session = manager.createSystemSession(bob);
+        manager.createMailbox(inbox, session);
+        MessageManager messageManager = manager.getMailbox(inbox, session);
+
+        manager.applyRightsCommand(inbox, MailboxACL.command().key(alice).rights(rights).asAddition(), session);
+        assertThat(retrieveACL(messageManager, session))
+            .isEqualTo(ImmutableMap.of(MailboxACL.OWNER_KEY, MailboxACL.FULL_RIGHTS, alice, rights));
+
+        manager.applyRightsCommand(inbox, MailboxACL.command().key(alice).rights(rights).asRemoval(), session);
+        assertThat(retrieveACL(messageManager, session))
+            .isEqualTo(ImmutableMap.of(MailboxACL.OWNER_KEY, MailboxACL.FULL_RIGHTS));
+    }
+
+    private Map<MailboxACL.EntryKey, MailboxACL.Rfc4314Rights> retrieveACL(MessageManager messageManager, MailboxSession session) throws Exception {
+        return messageManager.getMetaData(MessageManager.MailboxMetaData.RecentMode.IGNORE, session, MessageManager.MailboxMetaData.FetchGroup.NO_COUNT)
+            .getACL()
+            .getEntries();
     }
 
     @Test

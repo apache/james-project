@@ -51,6 +51,8 @@ import org.apache.james.mailbox.store.mail.ThreadIdGuessingAlgorithm;
 import org.apache.james.mailbox.store.mail.model.impl.MessageParser;
 import org.apache.james.mailbox.store.search.MessageSearchIndex;
 
+import com.github.fge.lambdas.Throwing;
+
 import reactor.core.publisher.Mono;
 import reactor.util.function.Tuple2;
 
@@ -110,9 +112,11 @@ public class PostgresMessageManager extends StoreMessageManager {
         Mono<Tuple2<Optional<MessageUid>, List<MessageUid>>> firstUnseenAndRecentPublisher = Mono.zip(firstUnseen(messageMapper, items), recent(recentMode, mailboxSession));
 
         return messageMapper.executeReactive(Mono.zip(postgresMailboxMetaDataPublisher, mailboxCounters(messageMapper, items))
-            .flatMap(metadataAndCounter -> {
+            .flatMap(Throwing.function(metadataAndCounter -> {
                 PostgresMailbox metadata = metadataAndCounter.getT1();
                 MailboxCounters counters = metadataAndCounter.getT2();
+                // Not getResolvedAcl: the mailbox this manager was built with does not hold the rights set since then
+                MailboxACL resolvedAcl = storeRightManager.getResolvedMailboxACL(metadata, mailboxSession);
                 return firstUnseenAndRecentPublisher.map(firstUnseenAndRecent -> new MailboxMetaData(
                     firstUnseenAndRecent.getT2(),
                     permanentFlags,
@@ -123,8 +127,8 @@ public class PostgresMessageManager extends StoreMessageManager {
                     counters.getUnseen(),
                     firstUnseenAndRecent.getT1().orElse(null),
                     isWriteable(mailboxSession),
-                    metadata.getACL()));
-            }));
+                    resolvedAcl));
+            })));
     }
 
     private MessageUid nextUid(PostgresMailbox mailboxMetaData) {
