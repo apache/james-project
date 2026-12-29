@@ -26,6 +26,7 @@ import java.security.spec.InvalidKeySpecException;
 import java.util.List;
 import java.util.Optional;
 
+import org.apache.james.backends.cassandra.init.configuration.CassandraConfiguration;
 import org.apache.james.blob.aes.AESBlobStoreDAO;
 import org.apache.james.blob.aes.CryptoConfig;
 import org.apache.james.blob.api.BlobId;
@@ -46,6 +47,7 @@ import org.apache.james.blob.postgres.PostgresBlobStoreDAO;
 import org.apache.james.blob.zstd.CompressionConfiguration;
 import org.apache.james.blob.zstd.ZstdBlobStoreDAO;
 import org.apache.james.core.healthcheck.HealthCheck;
+import org.apache.james.lifecycle.api.StartUpCheck;
 import org.apache.james.metrics.api.MetricFactory;
 import org.apache.james.modules.blobstore.validation.BlobStoreConfigurationValidationStartUpCheck.StorageStrategySupplier;
 import org.apache.james.modules.blobstore.validation.StoragePolicyConfigurationSanityEnforcementModule;
@@ -67,6 +69,7 @@ import com.google.inject.Provides;
 import com.google.inject.Scopes;
 import com.google.inject.Singleton;
 import com.google.inject.multibindings.Multibinder;
+import com.google.inject.multibindings.OptionalBinder;
 import com.google.inject.name.Named;
 import com.google.inject.name.Names;
 
@@ -224,9 +227,14 @@ public class BlobStoreModulesChooser {
         ImmutableList.Builder<Module> modules = ImmutableList.<Module>builder()
             // Stored compaction task details must remain readable by GET /tasks when compaction is disabled.
             .add(new BlobCompactionAdditionalInformationModule());
-        configuration.getCompactionConfiguration()
-            .map(BlobCompactionModule::new)
-            .ifPresent(modules::add);
+        configuration.getCompactionConfiguration().ifPresent(compactionConfiguration -> {
+            modules.add(new BlobCompactionModule(compactionConfiguration));
+            modules.add(binder -> {
+                OptionalBinder.newOptionalBinder(binder, CassandraConfiguration.class);
+                Multibinder.newSetBinder(binder, StartUpCheck.class)
+                    .addBinding().to(BlobCompactionRecoveryModeStartUpCheck.class);
+            });
+        });
         return modules.build();
     }
 

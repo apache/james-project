@@ -24,8 +24,10 @@ import static org.apache.james.modules.blobstore.BlobStoreModulesChooser.CHUNKED
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import java.util.Optional;
 import java.util.Set;
 
+import org.apache.james.backends.cassandra.init.configuration.CassandraConfiguration;
 import org.apache.james.blob.aes.CryptoConfig;
 import org.apache.james.blob.api.BlobId;
 import org.apache.james.blob.api.BlobStoreDAO;
@@ -41,6 +43,7 @@ import org.apache.james.blob.compaction.ReCompaction;
 import org.apache.james.blob.memory.MemoryBlobStoreDAO;
 import org.apache.james.blob.zstd.CompressionConfiguration;
 import org.apache.james.json.DTOConverter;
+import org.apache.james.lifecycle.api.StartUpCheck;
 import org.apache.james.server.task.json.JsonTaskAdditionalInformationSerializer;
 import org.apache.james.server.task.json.dto.AdditionalInformationDTO;
 import org.apache.james.server.task.json.dto.AdditionalInformationDTOModule;
@@ -104,6 +107,51 @@ class BlobStoreModulesChooserTest {
             .isInstanceOf(ChunkedBlobStoreDAO.class)
             .extracting("underlying")
             .isSameAs(raw);
+    }
+
+    @Test
+    void compactionStartUpCheckShouldRejectBlobRecoveryMode() {
+        CassandraConfiguration recoveryEnabled = CassandraConfiguration.builder()
+            .blobRecoveryMode(CassandraConfiguration.BlobRecoveryMode.ENABLED)
+            .build();
+        StartUpCheck.CheckResult result = new BlobCompactionRecoveryModeStartUpCheck(Optional.of(recoveryEnabled)).check();
+
+        assertThat(result.isBad()).isTrue();
+        assertThat(result.getDescription()).hasValueSatisfying(
+            description -> assertThat(description).contains("mailbox.blob.recovery.mode=enabled"));
+    }
+
+    @Test
+    void compactionStartUpCheckShouldAcceptDefaultRecoveryModeAndNonCassandraDeployments() {
+        assertThat(new BlobCompactionRecoveryModeStartUpCheck(Optional.of(CassandraConfiguration.DEFAULT_CONFIGURATION)).check().isGood())
+            .isTrue();
+        assertThat(new BlobCompactionRecoveryModeStartUpCheck(Optional.empty()).check().isGood())
+            .isTrue();
+    }
+
+    @Test
+    void enabledCompactionShouldRegisterRecoveryModeStartUpCheck() {
+        BlobStoreConfiguration enabled = configuration.compactionConfig(CompactionConfiguration.DEFAULT);
+        Injector injector = Guice.createInjector(BlobStoreModulesChooser.chooseCompactionTaskModules(enabled).stream()
+            .filter(module -> !(module instanceof BlobCompactionModule))
+            .toList());
+        Set<StartUpCheck> checks = injector.getInstance(Key.get(new TypeLiteral<>() { }));
+
+        assertThat(checks)
+            .singleElement()
+            .isInstanceOf(BlobCompactionRecoveryModeStartUpCheck.class);
+        assertThat(checks.iterator().next().check().isGood()).isTrue();
+
+        CassandraConfiguration recoveryEnabled = CassandraConfiguration.builder()
+            .blobRecoveryMode(CassandraConfiguration.BlobRecoveryMode.ENABLED)
+            .build();
+        Injector withRecovery = Guice.createInjector(
+            binder -> binder.bind(CassandraConfiguration.class).toInstance(recoveryEnabled),
+            BlobStoreModulesChooser.chooseCompactionTaskModules(enabled).stream()
+                .filter(module -> !(module instanceof BlobCompactionModule))
+                .toList().get(1));
+        Set<StartUpCheck> recoveryChecks = withRecovery.getInstance(Key.get(new TypeLiteral<>() { }));
+        assertThat(recoveryChecks.iterator().next().check().isBad()).isTrue();
     }
 
     private BlobStoreDAO chunkedDao(BlobStoreConfiguration config) {
