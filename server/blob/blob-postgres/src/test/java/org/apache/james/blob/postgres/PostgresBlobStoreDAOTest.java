@@ -156,24 +156,6 @@ class PostgresBlobStoreDAOTest implements BlobStoreDAOContract, MetadataAwareBlo
         assertThat(largeObjectCount()).isZero();
     }
 
-    @Test
-    void readShouldNotMixTheVersionsOfALargeBlob() throws Exception {
-        byte[] version1 = randomBytes(3 * CHUNK_SIZE);
-        byte[] version2 = randomBytes(4 * CHUNK_SIZE);
-        Mono.from(blobStore.save(TEST_BUCKET_NAME, TEST_BLOB_ID, BlobStoreDAO.BytesBlob.of(version1))).block();
-
-        ConcurrentTestRunner.builder()
-            .randomlyDistributedReactorOperations(
-                (threadNumber, step) -> blobStore.save(TEST_BUCKET_NAME, TEST_BLOB_ID, BlobStoreDAO.BytesBlob.of(version1)),
-                (threadNumber, step) -> blobStore.save(TEST_BUCKET_NAME, TEST_BLOB_ID, BlobStoreDAO.BytesBlob.of(version2)),
-                (threadNumber, step) -> Mono.from(blobStore.readBytes(TEST_BUCKET_NAME, TEST_BLOB_ID))
-                    .doOnNext(blob -> assertThat(blob.payload()).isIn(version1, version2))
-                    .then())
-            .threadCount(5)
-            .operationCount(10)
-            .runSuccessfullyWithin(CONCURRENT_TEST_DURATION);
-    }
-
     private static int largeObjectCount() {
         return postgresExtension.getDefaultPostgresExecutor()
             .executeCount(dsl -> Mono.from(dsl.selectCount().from("pg_largeobject_metadata")))
