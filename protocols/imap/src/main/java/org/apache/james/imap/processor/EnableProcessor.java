@@ -95,11 +95,12 @@ public class EnableProcessor extends AbstractMailboxProcessor<EnableRequest> imp
         return Flux.fromIterable(caps)
             // RFC 9051 section 7.2.1: ENABLED only lists the capabilities newly enabled by this command
             .filter(cap -> !alreadyEnabled.contains(cap))
-            .flatMap(cap -> {
+            // One at a time: enabling an extension can write a response (RFC 7162 section 3.1: HIGHESTMODSEQ), and responders are not thread safe
+            .concatMap(cap -> {
                 // Check if the CAPABILITY is supported at all
                 if (capabilityProcessor.getSupportedCapabilities(session).contains(cap)) {
                     return Flux.fromIterable(capabilities)
-                        .flatMap(enableProcessor -> {
+                        .concatMap(enableProcessor -> {
                             if (enableProcessor.getPermitEnableCapabilities(session).contains(cap)) {
                                 return enableProcessor.enable(request, responder, session, cap)
                                     .then(Mono.just(cap));
