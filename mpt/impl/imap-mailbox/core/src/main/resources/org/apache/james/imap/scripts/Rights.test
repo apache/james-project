@@ -50,22 +50,23 @@ S: a9 OK GETACL completed.
 C: a10 SETACL INBOX anyone p
 S: a10 OK SETACL completed.
 
+# The order of the entries depends on the backend: all of them are expected, and no other, in any order
 C: a11 GETACL INBOX
-S: \* ACL "INBOX" "bob" "l" "anyone" "p" "owner" "aeiklprstwx"|\* ACL "INBOX" "anyone" "p" "bob" "l" "owner" "aeiklprstwx"
+S: \* ACL "INBOX"(?=.* "bob" "l")(?=.* "anyone" "p")(?=.* "owner" "aeiklprstwx")( "[^"]+" "[^"]+"){3}
 S: a11 OK GETACL completed.
 
 C: a12 SETACL INBOX -bob r
 S: a12 OK SETACL completed.
 
 C: a13 GETACL INBOX
-S: \* ACL "INBOX" "bob" "l" "anyone" "p" "-bob" "r" "owner" "aeiklprstwx"|\* ACL "INBOX" "-bob" "r" "anyone" "p" "bob" "l" "owner" "aeiklprstwx"
+S: \* ACL "INBOX"(?=.* "bob" "l")(?=.* "anyone" "p")(?=.* "-bob" "r")(?=.* "owner" "aeiklprstwx")( "[^"]+" "[^"]+"){4}
 S: a13 OK GETACL completed.
 
 C: a14 SETACL INBOX -bob -r
 S: a14 OK SETACL completed.
 
 C: a15 GETACL INBOX
-S: \* ACL "INBOX" "bob" "l" "anyone" "p" "owner" "aeiklprstwx"|\* ACL "INBOX" "anyone" "p" "bob" "l" "owner" "aeiklprstwx"
+S: \* ACL "INBOX"(?=.* "bob" "l")(?=.* "anyone" "p")(?=.* "owner" "aeiklprstwx")( "[^"]+" "[^"]+"){3}
 S: a15 OK GETACL completed.
 
 C: a16 SETACL INBOX anyone -p

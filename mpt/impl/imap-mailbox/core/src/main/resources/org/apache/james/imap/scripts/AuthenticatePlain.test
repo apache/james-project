@@ -124,7 +124,6 @@ S: 0009 NO SETACL failed. A delegated session can not change the rights of a mai
 C: 0010 DELETEACL delegate owner
 S: 0010 NO DELETEACL failed. A delegated session can not change the rights of a mailbox.
 
-# Postgres stores no explicit entry for the owner
 C: 0011 GETACL delegate
-S: \* ACL "delegate"( "owner" "aeiklprstwx")?
+S: \* ACL "delegate" "owner" "aeiklprstwx"
 S: 0011 OK GETACL completed.
