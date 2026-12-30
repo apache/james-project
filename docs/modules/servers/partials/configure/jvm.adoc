@@ -278,22 +278,6 @@ Ex in `jvm.properties`:
 james.mailbox.max.acl.entries=1000
 ----
 
-== Maximum number of mailboxes per account
-
-Beyond this number of mailboxes, users can not add new ones to an account: IMAP `CREATE` is answered `NO [LIMIT]`, as is a `RENAME`
-adding mailboxes to the account, and JMAP `Mailbox/set` gives an `overQuota` error for the mailbox. An account that already has more
-mailboxes keeps them, and they can still be renamed or deleted.
-
-This only limits the requests of the users: James itself and the administrators are not limited. Simultaneous requests may slightly
-exceed the limit.
-
-Defaults to 16000. -1 disables this limit.
-
-Ex in `jvm.properties`:
-----
-james.mailbox.max.mailboxes.per.user=16000
-----
-
 == JMAP MDC: configure value for original IP header
 
 Configure the header to get the original JMAP client's IP address. This is useful when James is behind a reverse proxy.
@@ -323,6 +307,23 @@ james.s3.metrics.enabled=false
 To disable the S3 metrics.
 
 endif::[]
+
+== Maximum number of mailboxes per account
+
+Beyond this number of mailboxes, users can not add new ones to an account: IMAP `CREATE` is answered `NO [LIMIT]`, as is a `RENAME`
+adding mailboxes to the account, and JMAP `Mailbox/set` gives an `overQuota` error for the mailbox. An account that already has more
+mailboxes keeps them, and they can still be renamed or deleted.
+
+This only limits the requests of the users: James itself and the administrators are not limited. Simultaneous requests may slightly
+exceed the limit.
+
+Defaults to 16000. -1 disables this limit, and with 0 users can create their INBOX only.
+
+Ex in `jvm.properties`:
+----
+james.mailbox.max.mailboxes.per.user=16000
+----
+
 == Reactor Stream Prefetch
 
 Prefetch to use in Reactor to stream convertions (S3 => InputStream). Default to 1.
