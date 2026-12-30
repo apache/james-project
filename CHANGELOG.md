@@ -219,7 +219,7 @@ Users are recommended to upgrade to 3.9.1 which addresses those issues.
  - [UPGRADE] jsoup 1.20.1 -> 1.23.2
  - [UPGRADE] MIME4J 0.8.13 -> 0.8.15 (#3170)
  - [UPGRADE] Postgres JDBC driver 42.7.7 -> 42.7.13
- - [UPGRADE] Cassandra driver 4.19.0 -> 4.19.3
+ - [UPGRADE] Cassandra driver 4.19.0 -> 4.19.4
  - [UPGRADE] RabbitMQ amqp-client 5.25.0 -> 5.33.1
  - [UPGRADE] angus-mail 2.0.3 -> 2.0.5
  - [UPGRADE] Micrometer core 1.15.1 -> 1.16.7, tracing 1.5.1 -> 1.6.7
