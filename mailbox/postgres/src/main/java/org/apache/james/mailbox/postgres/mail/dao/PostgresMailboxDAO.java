@@ -76,7 +76,6 @@ import reactor.core.publisher.Mono;
 
 public class PostgresMailboxDAO {
     private static final Logger LOGGER = LoggerFactory.getLogger(PostgresMailboxDAO.class);
-    private static final char SQL_WILDCARD_CHAR = '%';
     private static final Function<MailboxACL, Hstore> MAILBOX_ACL_TO_HSTORE_FUNCTION = acl -> Hstore.hstore(acl.getEntries()
         .entrySet()
         .stream()
@@ -245,10 +244,8 @@ public class PostgresMailboxDAO {
     }
 
     public Mono<Boolean> hasChildren(Mailbox mailbox, char delimiter) {
-        String name = mailbox.getName() + delimiter + SQL_WILDCARD_CHAR;
-
         return postgresExecutor.executeExists(dsl -> dsl.selectOne().from(TABLE_NAME)
-            .where(MAILBOX_NAME.like(name)
+            .where(MAILBOX_NAME.startsWith(mailbox.getName() + delimiter)
                 .and(USER_NAME.eq(mailbox.getUser().asString()))
                 .and(MAILBOX_NAMESPACE.eq(mailbox.getNamespace()))));
     }
