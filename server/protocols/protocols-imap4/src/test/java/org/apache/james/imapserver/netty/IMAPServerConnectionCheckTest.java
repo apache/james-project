@@ -26,10 +26,12 @@ import java.io.IOException;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
 
 import org.apache.commons.configuration2.HierarchicalConfiguration;
 import org.apache.commons.configuration2.tree.ImmutableNode;
+import org.apache.james.imap.api.ConnectionCheck;
 import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.protocols.lib.mock.ConfigLoader;
@@ -37,7 +39,12 @@ import org.apache.james.util.ClassLoaderUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import reactor.core.publisher.Mono;
 
 @SuppressWarnings("checkstyle:membername")
@@ -68,6 +75,44 @@ class IMAPServerConnectionCheckTest extends AbstractIMAPServerTest {
         assertThatThrownBy(() -> testIMAPClient.connect("127.0.0.1", port)
             .login(USER.asString(), USER_PASS)
             .append("INBOX", SMALL_MESSAGE));
+    }
+
+    @Test
+    void rejectedConnectionShouldNotBeLoggedAsAnError() {
+        assertThat(logsOfRefusedConnection(new ConnectionCheck.ConnectionRejectedException("Banned")))
+            .noneMatch(event -> event.getLevel().isGreaterOrEqual(Level.WARN))
+            .anyMatch(event -> event.getLevel().equals(Level.INFO)
+                && event.getFormattedMessage().equals("Connection rejected: Banned"));
+    }
+
+    @Test
+    void failingConnectionCheckShouldBeLoggedAsAnError() {
+        assertThat(logsOfRefusedConnection(new RuntimeException("The check failed")))
+            .anyMatch(event -> event.getLevel().equals(Level.ERROR));
+    }
+
+    private List<ILoggingEvent> logsOfRefusedConnection(RuntimeException error) {
+        imapServer.getConnectionChecks().stream()
+            .filter(check -> check instanceof IpConnectionCheck)
+            .map(check -> (IpConnectionCheck) check)
+            .forEach(ipCheck -> {
+                ipCheck.setBannedIps(Set.of("127.0.0.1"));
+                ipCheck.setError(error);
+            });
+
+        Logger logger = (Logger) LoggerFactory.getLogger(ImapChannelUpstreamHandler.class);
+        Level previousLevel = logger.getLevel();
+        logger.setLevel(Level.INFO);
+        ListAppender<ILoggingEvent> listAppender = getListAppenderForClass(ImapChannelUpstreamHandler.class);
+        try {
+            // The error is logged before the connection gets closed
+            assertThatThrownBy(() -> testIMAPClient.connect("127.0.0.1", port)
+                .login(USER.asString(), USER_PASS));
+            return List.copyOf(listAppender.list);
+        } finally {
+            logger.detachAppender(listAppender);
+            logger.setLevel(previousLevel);
+        }
     }
 
     @Test
