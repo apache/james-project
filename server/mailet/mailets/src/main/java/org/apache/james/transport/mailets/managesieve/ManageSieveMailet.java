@@ -74,6 +74,10 @@ import com.google.common.collect.ImmutableList;
  * message body containing the response.
  * 
  * <p>
+ * Mails sent automatically (RFC 3834 <code>Auto-Submitted</code> header) are dropped without a response, and the
+ * responses are marked <code>Auto-Submitted: auto-replied</code>.
+ * 
+ * <p>
  * The following commands are supported:
  * <ul>
  * <li><a href=http://tools.ietf.org/html/rfc5804#section-2.4>CAPABILITY</a>
