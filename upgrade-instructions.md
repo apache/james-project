@@ -2086,7 +2086,7 @@ Concerned product: Spring
 As Log4J 1.x is not compatible with Java 9+ runtime, we adopted Log4J2 as a logging solution for the Spring product.
 
 As a consequence, the log configuration file for Spring product needs to be updated. See an example 
-[here](server/app/src/main/resources/log4j2.xml).
+[here](server/apps/spring-app/src/main/resources/log4j2.xml).
 
 Also, the deprecated `LogEnabled` API will be removed. We recommend extension developers to obtain their
 Logger instance using the SLF4J `LoggerFactory` class instead.
