@@ -24,7 +24,7 @@ import org.apache.james.jmap.mail.EmailCreationRequest
 import org.apache.james.mailbox.model.{TestId, TestMessageId}
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
-import play.api.libs.json.{JsError, JsResult, Json}
+import play.api.libs.json.{JsError, JsFalse, JsObject, JsResult, Json}
 
 object EmailSetSerializerTest {
   val SERIALIZER: EmailSetSerializer = new EmailSetSerializer(new TestMessageId.Factory, new TestId.Factory)
@@ -32,6 +32,7 @@ object EmailSetSerializerTest {
 
 class EmailSetSerializerTest extends AnyWordSpec with Matchers {
   private val MAX_MESSAGE_LENGTH: Int = 20 * 1024
+  private val invalidEntries: JsObject = JsObject((0 until 10000).map(i => s"k$i" -> JsFalse))
 
   private def errorMessage(result: JsResult[_]): String = result.asInstanceOf[JsError].errors.flatMap(_._2).map(_.message).mkString
 
@@ -50,6 +51,10 @@ class EmailSetSerializerTest extends AnyWordSpec with Matchers {
     "bound the errors reported for invalid addresses in a specific header" in {
       errorMessage(SERIALIZER.deserializeCreationRequest(Json.parse(
         s"""{"mailboxIds":{"1":true},"header:To:asAddresses":[${Seq.fill(10000)("{}").mkString(",")}]}"""))).length should be < MAX_MESSAGE_LENGTH
+    }
+
+    "bound the errors reported for a reset of the keywords" in {
+      errorMessage(SERIALIZER.deserializeEmailSetUpdate(Json.obj("keywords" -> invalidEntries))).length should be < MAX_MESSAGE_LENGTH
     }
 
     "Request should be success" in {
