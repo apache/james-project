@@ -58,6 +58,7 @@ import org.apache.mailet.Mail;
 import org.apache.mailet.Mail.RewrittenRecipient;
 import org.apache.mailet.MailetContext;
 import org.apache.mailet.ProcessingState;
+import org.apache.mailet.base.AutomaticallySentMailDetector;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -265,7 +266,7 @@ public class RecipientRewriteTableProcessor {
     }
 
     public void processForwards(Mail mail) throws MessagingException {
-        if (!forwardAutoSubmittedEmails && isAutoSubmitted(mail)) {
+        if (!forwardAutoSubmittedEmails && AutomaticallySentMailDetector.isAutoReplied(mail.getMessage())) {
             return;
         }
         if (rewriteSenderUponForward) {
@@ -274,12 +275,6 @@ public class RecipientRewriteTableProcessor {
                 .flatMap(Throwing.function(mailAddress -> processForward(mail, mailAddress)))
                 .forEach(Throwing.consumer(decision -> decision.apply(mail)));
         }
-    }
-
-    private static boolean isAutoSubmitted(Mail mail) throws MessagingException {
-        return Optional.ofNullable(mail.getMessage().getHeader("Auto-Submitted")).map(ImmutableList::copyOf).orElse(ImmutableList.of())
-            .stream()
-            .anyMatch(value -> value.startsWith("auto-replied"));
     }
 
     private Stream<ForwardDecision> processForward(Mail mail, MailAddress recipient) throws RecipientRewriteTableException {
