@@ -32,6 +32,7 @@ import jakarta.mail.MessagingException;
 import org.apache.activemq.artemis.core.server.embedded.EmbeddedActiveMQ;
 import org.apache.activemq.artemis.jms.client.ActiveMQConnectionFactory;
 import org.apache.james.core.MailAddress;
+import org.apache.james.lifecycle.api.LifecycleUtil;
 import org.apache.james.metrics.api.GaugeRegistry;
 import org.apache.james.metrics.api.MetricFactory;
 import org.apache.james.queue.api.DelayedManageableMailQueueContract;
@@ -255,30 +256,19 @@ public class JMSCacheableMailQueueTest implements DelayedManageableMailQueueCont
     }
 
     @Test
-    void closingTheBrowserShouldReleaseTheBrowsedMails() throws Exception {
-        enQueue(defaultMailNoRecipient()
-            .name("name1")
-            .recipient(RECIPIENT1)
-            .build());
-
-        Mail browsed;
-        try (ManageableMailQueue.MailQueueIterator iterator = mailQueue.browse()) {
-            browsed = iterator.next().getMail();
-            assertThat(browsed.getMessage()).isNotNull();
-        }
-
-        assertThat(browsed.getMessage()).isNull();
-    }
-
-    @Test
-    void closingTheBrowserShouldNotAlterTheQueue() throws Exception {
+    void disposingABrowsedItemShouldReleaseItsMailButNotAlterTheQueue() throws Exception {
         enQueue(defaultMailNoRecipient()
             .name("name1")
             .recipient(RECIPIENT1)
             .build());
 
         try (ManageableMailQueue.MailQueueIterator iterator = mailQueue.browse()) {
-            iterator.next();
+            ManageableMailQueue.MailQueueItemView browsed = iterator.next();
+            assertThat(browsed.getMail().getMessage()).isNotNull();
+
+            LifecycleUtil.dispose(browsed);
+
+            assertThat(browsed.getMail().getMessage()).isNull();
         }
 
         MailQueue.MailQueueItem item = Flux.from(mailQueue.deQueue()).blockFirst();

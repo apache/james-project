@@ -57,7 +57,6 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.apache.james.core.MailAddress;
 import org.apache.james.core.MaybeSender;
 import org.apache.james.lifecycle.api.Disposable;
-import org.apache.james.lifecycle.api.LifecycleUtil;
 import org.apache.james.metrics.api.Gauge;
 import org.apache.james.metrics.api.GaugeRegistry;
 import org.apache.james.metrics.api.Metric;
@@ -823,7 +822,6 @@ public class JMSCacheableMailQueue implements ManageableMailQueue, JMSSupport, M
         private final Session session;
         private final QueueBrowser browser;
         private final Enumeration<Message> messages;
-        private final List<Mail> mails = new ArrayList<>();
 
         private BrowsingMailQueueIterator(Session session, QueueBrowser browser, Enumeration<Message> messages) {
             this.session = session;
@@ -841,9 +839,7 @@ public class JMSCacheableMailQueue implements ManageableMailQueue, JMSSupport, M
             while (hasNext()) {
                 try {
                     Message m = messages.nextElement();
-                    Mail mail = createMail(m);
-                    mails.add(mail);
-                    return new DefaultMailQueueItemView(mail, nextDeliveryDate(m));
+                    return new DefaultMailQueueItemView(createMail(m), nextDeliveryDate(m));
                 } catch (MessagingException | JMSException e) {
                     LOGGER.error("Unable to browse queue", e);
                 }
@@ -859,9 +855,6 @@ public class JMSCacheableMailQueue implements ManageableMailQueue, JMSSupport, M
 
         @Override
         public void close() {
-            // Those mails were created for this iterator, and nobody else releases them
-            mails.forEach(LifecycleUtil::dispose);
-            mails.clear();
             closeBrowser(browser);
             closeSession(session);
         }

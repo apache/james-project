@@ -269,9 +269,9 @@ public class MemoryMailQueueFactory implements MailQueueFactory<MemoryMailQueueF
 
         @Override
         public MailQueueIterator browse() {
-            Iterator<DefaultMailQueueItemView> underlying = ImmutableList.copyOf(mailItems)
+            Iterator<MailQueueItemView> underlying = ImmutableList.copyOf(mailItems)
                 .stream()
-                .map(item -> new DefaultMailQueueItemView(item.getMail(), item.delivery))
+                .<MailQueueItemView>map(item -> new MemoryMailQueueItemView(item.getMail(), item.delivery))
                 .iterator();
 
             return new MailQueueIterator() {
@@ -306,6 +306,21 @@ public class MemoryMailQueueFactory implements MailQueueFactory<MemoryMailQueueF
         @Override
         public int hashCode() {
             return Objects.hashCode(name);
+        }
+    }
+
+    /**
+     * Not disposable, as opposed to {@link ManageableMailQueue.DefaultMailQueueItemView}: the mail is the queued one, not a copy
+     */
+    private record MemoryMailQueueItemView(Mail mail, ZonedDateTime delivery) implements ManageableMailQueue.MailQueueItemView {
+        @Override
+        public Mail getMail() {
+            return mail;
+        }
+
+        @Override
+        public Optional<ZonedDateTime> getNextDelivery() {
+            return Optional.of(delivery);
         }
     }
 
