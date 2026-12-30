@@ -91,14 +91,14 @@ class EnvelopeBuilderTest {
     }
 
     @Test
-    void foldsShouldBeRemoved() throws Exception {
+    void foldsShouldBeReplacedByASingleSpace() throws Exception {
         FetchResponse.Envelope envelope = new EnvelopeBuilder().buildEnvelope(headers(
             new Header("From", "Bob\r\n\t <bob@domain.tld>,\r\n alice@domain.tld"),
             new Header("Subject", "a\r\n\tb\r\n  c\td")));
 
         assertThat(Arrays.stream(envelope.getFrom()).map(FetchResponse.Envelope.Address::getMailboxName))
             .containsExactly("bob", "alice");
-        assertThat(envelope.getSubject()).isEqualTo("a\tb  c\td");
+        assertThat(envelope.getSubject()).isEqualTo("a b c\td");
     }
 
     @ParameterizedTest
