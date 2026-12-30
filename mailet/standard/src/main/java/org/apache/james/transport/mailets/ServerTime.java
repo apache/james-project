@@ -32,6 +32,7 @@ import jakarta.mail.internet.MimeMessage;
 import org.apache.james.core.MailAddress;
 import org.apache.mailet.Experimental;
 import org.apache.mailet.Mail;
+import org.apache.mailet.base.AutomaticallySentMailDetector;
 import org.apache.mailet.base.GenericMailet;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,6 +50,8 @@ import com.github.fge.lambdas.Throwing;
  * answer to a mail that may not relay (neither authenticated nor received from an authorized network) only goes to
  * its local reply addresses. Set it to false to answer every reply address as before, at the risk of letting senders
  * send the answer to anyone.</p>
+ *
+ * <p>Mails sent automatically (<code>Auto-Submitted</code> header, RFC-3834) are not answered.</p>
  */
 @Experimental
 public class ServerTime extends GenericMailet {
@@ -76,11 +79,16 @@ public class ServerTime extends GenericMailet {
         if (!mail.hasSender()) {
             return;
         }
+        if (AutomaticallySentMailDetector.isAutoSubmitted(mail.getMessage())) {
+            LOGGER.info("Mail {} was sent automatically, it is not answered", mail.getName());
+            return;
+        }
 
         MimeMessage response = (MimeMessage)mail.getMessage().reply(false);
         response.setSubject("The time is now...");
         String textBuffer = "This mail server thinks it's " + (new java.util.Date()).toString() + ".";
         response.setText(textBuffer);
+        response.setHeader(AutomaticallySentMailDetector.AUTO_SUBMITTED_HEADER, AutomaticallySentMailDetector.AUTO_REPLIED_VALUE);
 
         // Someone manually checking the server time by hand may send
         // an formatted message, lacking From and To headers.  If the

@@ -21,6 +21,8 @@ package org.apache.james.transport.mailets;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import jakarta.mail.internet.MimeMessage;
+
 import org.apache.james.core.MailAddress;
 import org.apache.james.core.builder.MimeMessageBuilder;
 import org.apache.mailet.Attribute;
@@ -85,5 +87,29 @@ class ServerTimeTest {
         testee.service(mail("victim@remote.org").build());
 
         assertThat(mailetContext.getSentMails()).hasSize(1);
+    }
+
+    @Test
+    void serviceShouldMarkTheAnswerAsAutoReplied() throws Exception {
+        testee.service(mail("user@localhost").build());
+
+        assertThat(mailetContext.getSentMails().get(0).getMsg().getHeader("Auto-Submitted"))
+            .containsExactly("auto-replied");
+    }
+
+    @Test
+    void serviceShouldNotAnswerItsOwnAnswer() throws Exception {
+        testee.service(mail("time@localhost").build());
+        MimeMessage answer = mailetContext.getSentMails().get(0).getMsg();
+        mailetContext.resetSentMails();
+
+        testee.service(FakeMail.builder()
+            .name("answer")
+            .sender(new MailAddress("time@localhost"))
+            .recipient(new MailAddress("time@localhost"))
+            .mimeMessage(answer)
+            .build());
+
+        assertThat(mailetContext.getSentMails()).isEmpty();
     }
 }
