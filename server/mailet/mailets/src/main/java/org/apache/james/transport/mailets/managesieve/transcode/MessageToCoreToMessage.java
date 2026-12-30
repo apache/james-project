@@ -35,6 +35,7 @@ import org.apache.james.managesieve.api.ManageSieveException;
 import org.apache.james.managesieve.api.Session;
 import org.apache.james.managesieve.transcode.ManageSieveProcessor;
 import org.apache.james.sieverepository.api.exception.SieveRepositoryException;
+import org.apache.mailet.base.AutomaticallySentMailDetector;
 
 public class MessageToCoreToMessage {
     
@@ -104,6 +105,7 @@ public class MessageToCoreToMessage {
             Address from = message.getAllRecipients()[0];
             reply.setFrom(from);
         }
+        reply.setHeader(AutomaticallySentMailDetector.AUTO_SUBMITTED_HEADER, AutomaticallySentMailDetector.AUTO_REPLIED_VALUE);
         reply.saveChanges();
         return reply;
     }

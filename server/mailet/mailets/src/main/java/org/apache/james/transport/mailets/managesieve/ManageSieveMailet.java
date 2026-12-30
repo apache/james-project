@@ -48,6 +48,7 @@ import org.apache.james.sieverepository.api.SieveRepository;
 import org.apache.james.transport.mailets.managesieve.transcode.MessageToCoreToMessage;
 import org.apache.mailet.Experimental;
 import org.apache.mailet.Mail;
+import org.apache.mailet.base.AutomaticallySentMailDetector;
 import org.apache.mailet.base.GenericMailet;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -138,6 +139,11 @@ public class ManageSieveMailet extends GenericMailet implements MessageToCoreToM
         }
         if (!getMailetContext().isLocalServer(mail.getMaybeSender().get().getDomain())) {
             LOGGER.error("Sender not local");
+            return;
+        }
+        if (AutomaticallySentMailDetector.isAutoSubmitted(mail.getMessage())) {
+            LOGGER.info("Mail {} was sent automatically, it is not answered", mail.getName());
+            mail.setState(Mail.GHOST);
             return;
         }
 
