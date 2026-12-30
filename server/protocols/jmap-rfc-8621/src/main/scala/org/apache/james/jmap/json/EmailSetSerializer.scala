@@ -119,7 +119,7 @@ class EmailSetSerializer @Inject()(messageIdFactory: MessageId.Factory, mailboxI
       def from(property: String, value: JsValue): EntryValidation = property match {
         case "mailboxIds" => mailboxIdsReads.reads(value)
           .fold(
-            e => InvalidPatchEntryValue(property, e.toString()),
+            e => InvalidPatchEntryValue(property, ResponseSerializer.asUnserializedException(e).getMessage),
             MailboxReset)
         case "keywords" => keywordsReads.reads(value)
           .fold(

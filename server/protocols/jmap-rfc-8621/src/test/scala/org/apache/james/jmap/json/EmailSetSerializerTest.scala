@@ -57,6 +57,10 @@ class EmailSetSerializerTest extends AnyWordSpec with Matchers {
       errorMessage(SERIALIZER.deserializeEmailSetUpdate(Json.obj("keywords" -> invalidEntries))).length should be < MAX_MESSAGE_LENGTH
     }
 
+    "bound the errors reported for a reset of the mailboxIds" in {
+      errorMessage(SERIALIZER.deserializeEmailSetUpdate(Json.obj("mailboxIds" -> invalidEntries))).length should be < MAX_MESSAGE_LENGTH
+    }
+
     "Request should be success" in {
       val jsResult: JsResult[EmailCreationRequest] = SERIALIZER.deserializeCreationRequest(
         Json.parse(
