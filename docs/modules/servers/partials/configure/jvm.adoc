@@ -284,8 +284,8 @@ Beyond this number of mailboxes, users can not add new ones to an account: IMAP 
 adding mailboxes to the account, and JMAP `Mailbox/set` gives an `overQuota` error for the mailbox. An account that already has more
 mailboxes keeps them, and they can still be renamed or deleted.
 
-This only limits the requests of the users: James itself and the administrators are not limited. The mailboxes are not counted upon
-each creation, so that each James node may slightly exceed the limit.
+This only limits the requests of the users: James itself and the administrators are not limited. Simultaneous requests may slightly
+exceed the limit.
 
 Defaults to 16000. -1 disables this limit.
 

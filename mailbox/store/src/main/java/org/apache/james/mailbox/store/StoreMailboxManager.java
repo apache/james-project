@@ -57,6 +57,7 @@ import org.apache.james.mailbox.exception.MailboxNameException;
 import org.apache.james.mailbox.exception.MailboxNotFoundException;
 import org.apache.james.mailbox.exception.OverQuotaException;
 import org.apache.james.mailbox.exception.TooLongMailboxNameException;
+import org.apache.james.mailbox.exception.TooManyMailboxesException;
 import org.apache.james.mailbox.exception.UnsupportedRightException;
 import org.apache.james.mailbox.extension.PreDeletionHook;
 import org.apache.james.mailbox.model.Mailbox;
@@ -153,7 +154,7 @@ public class StoreMailboxManager implements MailboxManager {
     protected final MailboxManagerConfiguration configuration;
     private final ThreadIdGuessingAlgorithm threadIdGuessingAlgorithm;
     private final Clock clock;
-    private MailboxCountLimiter mailboxCountLimiter = new MailboxCountLimiter(MailboxCountLimit.CONFIGURED);
+    private MailboxCountLimit mailboxCountLimit = MailboxCountLimit.CONFIGURED;
 
     @Inject
     public StoreMailboxManager(MailboxSessionMapperFactory mailboxSessionMapperFactory, SessionProvider sessionProvider,
@@ -185,7 +186,7 @@ public class StoreMailboxManager implements MailboxManager {
 
     @VisibleForTesting
     public void setMailboxCountLimit(MailboxCountLimit limit) {
-        mailboxCountLimiter = new MailboxCountLimiter(limit);
+        mailboxCountLimit = limit;
     }
 
     public QuotaComponents getQuotaComponents() {
@@ -382,12 +383,23 @@ public class StoreMailboxManager implements MailboxManager {
             missingParents(path, session, CreateParents.YES).map(missingParents -> missingParents.size() + 1));
     }
 
+    /**
+     * @param path one of the mailboxes to add
+     * @param atMost how many mailboxes may be added, eg along with missing parents
+     * @param exactly how many mailboxes are added: only computed close to the limit
+     */
     private Mono<Void> assertCanAddMailboxes(MailboxSession session, MailboxPath path, int atMost, Mono<Integer> exactly) {
-        if (session.getLoggedInUser().isEmpty()) {
-            // James itself or an administrator
+        boolean byJamesOrAnAdministrator = session.getLoggedInUser().isEmpty();
+        if (byJamesOrAnAdministrator || mailboxCountLimit.isUnlimited() || atMost == 0) {
             return Mono.empty();
         }
-        return mailboxCountLimiter.assertCanAdd(mailboxSessionMapperFactory.getMailboxMapper(session), path, atMost, exactly);
+        // Counted each time: what a node would remember does not hold for the others
+        return mailboxSessionMapperFactory.getMailboxMapper(session)
+            .countMailboxes(path.getNamespace(), path.getUser())
+            .map(count -> mailboxCountLimit.maxMailboxes() - count)
+            .filter(remaining -> atMost > remaining)
+            .flatMap(remaining -> exactly.filter(added -> added > remaining))
+            .flatMap(added -> Mono.error(new TooManyMailboxesException(mailboxCountLimit.maxMailboxes())));
     }
 
     private Mono<Void> createSubscriptionIfNeeded(MailboxPath mailboxPath, CreateOption createOption, MailboxSession session) {
@@ -635,7 +647,6 @@ public class StoreMailboxManager implements MailboxManager {
 
                 return preDeletionHooks.runHooks(PreDeletionHook.DeleteOperation.from(metadata))
                     .then(mailboxMapper.delete(mailbox))
-                    .then(Mono.fromRunnable(() -> mailboxCountLimiter.onDeletion(mailbox.generateAssociatedPath())))
                     .then(eventBus.dispatch(EventFactory.mailboxDeleted()
                             .randomEventId()
                             .mailboxSession(session)
