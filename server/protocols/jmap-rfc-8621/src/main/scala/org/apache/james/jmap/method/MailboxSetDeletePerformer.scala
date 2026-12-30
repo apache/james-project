@@ -30,7 +30,7 @@ import org.apache.james.jmap.method.MailboxSetMethod.assertCapabilityIfSharedMai
 import org.apache.james.jmap.method.MailboxSetReferenceResolver.UnresolvedMailboxReferenceException
 import org.apache.james.jmap.routes.ProcessingContext
 import org.apache.james.mailbox.exception.{InsufficientRightsException, MailboxNotFoundException}
-import org.apache.james.mailbox.model.{FetchGroup, Mailbox, MailboxId, MailboxPath, MessageRange}
+import org.apache.james.mailbox.model.{FetchGroup, Mailbox, MailboxACL, MailboxId, MailboxPath, MessageRange}
 import org.apache.james.mailbox.{MailboxManager, MailboxSession, MessageManager, Role, SubscriptionManager}
 import org.apache.james.util.{AuditTrail, ReactorUtils}
 import org.slf4j.LoggerFactory
@@ -110,6 +110,7 @@ class MailboxSetDeletePerformer @Inject()(mailboxManager: MailboxManager,
   private def doDelete(mailboxSession: MailboxSession, id: MailboxId, onDestroy: RemoveEmailsOnDestroy, supportSharedMailbox: Boolean): SMono[Unit] =
     SMono(mailboxManager.getMailboxReactive(id, mailboxSession))
       .filterWhen(assertCapabilityIfSharedMailbox(mailboxSession, id, supportSharedMailbox))
+      .filterWhen((mailbox: MessageManager) => assertCanDelete(mailbox.getMailboxPath, mailboxSession))
       .flatMap((mailbox: MessageManager) => {
         SMono(mailboxManager.hasChildrenReactive(mailbox.getMailboxPath, mailboxSession))
           .flatMap(hasChildren => {
@@ -138,6 +139,19 @@ class MailboxSetDeletePerformer @Inject()(mailboxManager: MailboxManager,
             }
           })
       })
+
+  // Checked first, not to tell the content of a mailbox the user can not delete
+  private def assertCanDelete(path: MailboxPath, mailboxSession: MailboxSession): SMono[Boolean] =
+    if (path.belongsTo(mailboxSession)) {
+      SMono.just(true)
+    } else {
+      SMono(mailboxManager.hasRightReactive(path, MailboxACL.Right.DeleteMailbox, mailboxSession))
+        .flatMap(canDelete => if (canDelete) {
+          SMono.just(true)
+        } else {
+          SMono.error(new InsufficientRightsException(s"user '${mailboxSession.getUser.asString}' is not allowed to delete the mailbox '${path.asString}'"))
+        })
+    }
 
   private def deleteSubscription(deletedMailbox: Mailbox, mailboxSession: MailboxSession): SMono[Void] = {
     val path: MailboxPath = deletedMailbox.generateAssociatedPath()

@@ -197,6 +197,7 @@ class MailboxSetUpdatePerformer @Inject()(serializer: MailboxSerializer,
             val delimiter = mailboxSession.getPathDelimiter
             val sanitizedPath = newPath.sanitize(delimiter)
             sanitizedPath.assertAcceptable(delimiter)
+            assertCanCreate(sanitizedPath, mailboxSession)
             if (SMono(mailboxManager.mailboxExists(sanitizedPath, mailboxSession)).block()) {
               throw new MailboxExistsException(sanitizedPath.asString())
             }
@@ -209,6 +210,18 @@ class MailboxSetUpdatePerformer @Inject()(serializer: MailboxSerializer,
     } else {
       SMono.just(scala.Right(None))
     }
+
+  // Checked first, as renameMailbox does, not to tell whether a mailbox the user can not create exists
+  private def assertCanCreate(path: MailboxPath, mailboxSession: MailboxSession): Unit = {
+    def nearestExistingParent: Option[MailboxPath] = path.getParents(mailboxSession.getPathDelimiter)
+      .asScala
+      .reverse
+      .find(parent => SMono(mailboxManager.mailboxExists(parent, mailboxSession)).block())
+
+    if (!path.belongsTo(mailboxSession) && !nearestExistingParent.exists(mailboxManager.hasRight(_, MailboxACL.Right.CreateMailbox, mailboxSession))) {
+      throw new InsufficientRightsException(s"user '${mailboxSession.getUser.asString}' is not allowed to create the mailbox '${path.asString}'")
+    }
+  }
 
   private def restoreRightsOnFailure(mailboxId: MailboxId, rightsRevert: Seq[MailboxACL.ACLCommand], result: MailboxUpdateResult,
                                      mailboxSession: MailboxSession): SMono[MailboxUpdateResult] =
