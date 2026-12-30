@@ -35,7 +35,9 @@ public interface ConnectionCheck {
 }
 ----
 
-- `validate` method is used to check the connecting IP is secured.
+- `validate` method is used to check the connecting IP is secured. The connection is accepted if it completes, and refused
+if it fails. Fail with `ConnectionCheck.ConnectionRejectedException` in order to refuse a connection on purpose: this is logged at
+the INFO level, while any other exception is considered a failure of the check itself and gets logged as an error.
 
 Then the custom defined ConnectionCheck can be added in `imapserver.xml` file:
 [source,xml]
