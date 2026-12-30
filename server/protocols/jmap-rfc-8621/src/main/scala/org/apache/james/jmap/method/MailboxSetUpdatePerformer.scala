@@ -34,7 +34,7 @@ import org.apache.james.jmap.routes.ProcessingContext
 import org.apache.james.mailbox.MailboxManager.{MailboxSearchFetchType, RenameOption}
 import org.apache.james.mailbox.MailboxSession.isPrimaryAccount
 import org.apache.james.mailbox.acl.ACLEntriesLimit
-import org.apache.james.mailbox.exception.{DifferentDomainException, InsufficientRightsException, MailboxExistsException, MailboxNameException, MailboxNotFoundException, OverQuotaException}
+import org.apache.james.mailbox.exception.{DifferentDomainException, InsufficientRightsException, MailboxExistsException, MailboxNameException, MailboxNotFoundException, OverQuotaException, TooManyMailboxesException}
 import org.apache.james.mailbox.model.search.{MailboxQuery, PrefixedWildcard}
 import org.apache.james.mailbox.model.{MailboxACL, MailboxId, MailboxPath}
 import org.apache.james.mailbox.{MailboxManager, MailboxSession, MessageManager, Role, SubscriptionManager}
@@ -70,6 +70,9 @@ object MailboxSetUpdatePerformer {
         SetError.notFound(SetErrorDescription(e.getMessage))
       case e: OverQuotaException =>
         LOGGER.info("Mailbox/set update failed because of the destination quota: {}", e.getMessage)
+        SetError.overQuota(SetErrorDescription(e.getMessage))
+      case e: TooManyMailboxesException =>
+        LOGGER.info("Mailbox/set update failed: {}", e.getMessage)
         SetError.overQuota(SetErrorDescription(e.getMessage))
       case e: MailboxNameException =>
         LOGGER.info("Invalid mailbox name: {}", e.getMessage)

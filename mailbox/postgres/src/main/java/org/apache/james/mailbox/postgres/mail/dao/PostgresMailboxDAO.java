@@ -243,6 +243,14 @@ public class PostgresMailboxDAO {
             .filter(query::matches);
     }
 
+    public Mono<Long> countMailboxes(String namespace, Username user) {
+        return postgresExecutor.executeCount(dsl -> Mono.from(dsl.selectCount()
+                .from(TABLE_NAME)
+                .where(USER_NAME.eq(user.asString())
+                    .and(MAILBOX_NAMESPACE.eq(namespace)))))
+            .map(Integer::longValue);
+    }
+
     public Mono<Boolean> hasChildren(Mailbox mailbox, char delimiter) {
         return postgresExecutor.executeExists(dsl -> dsl.selectOne().from(TABLE_NAME)
             .where(MAILBOX_NAME.startsWith(mailbox.getName() + delimiter)

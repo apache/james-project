@@ -71,6 +71,11 @@ public class TransactionalMailboxMapper implements MailboxMapper {
     }
 
     @Override
+    public Mono<Long> countMailboxes(String namespace, Username user) {
+        return wrapped.countMailboxes(namespace, user);
+    }
+
+    @Override
     public Mono<Boolean> hasChildren(Mailbox mailbox, char delimiter) {
         return wrapped.hasChildren(mailbox, delimiter);
     }

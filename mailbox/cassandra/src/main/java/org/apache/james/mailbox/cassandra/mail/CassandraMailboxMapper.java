@@ -167,6 +167,13 @@ public class CassandraMailboxMapper implements MailboxMapper {
     }
 
     @Override
+    public Mono<Long> countMailboxes(String namespace, Username user) {
+        // Neither read repair nor ACL: only the paths of the user are read
+        return mailboxPathV3DAO.listUserMailboxes(namespace, user, consistencyChoice())
+            .count();
+    }
+
+    @Override
     public Mono<Mailbox> findMailboxById(MailboxId id) {
         CassandraId mailboxId = (CassandraId) id;
         return retrieveMailbox(mailboxId)

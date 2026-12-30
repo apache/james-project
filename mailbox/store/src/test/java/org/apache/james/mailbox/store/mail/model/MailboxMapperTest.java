@@ -198,6 +198,21 @@ public abstract class MailboxMapperTest {
         assertThat(mailboxMapper.hasChildren(bobInboxMailbox, '.').block()).isFalse();
     }
 
+    @Test
+    void countMailboxesShouldBeLimitedToUserAndNamespace() {
+        createAll();
+
+        assertThat(mailboxMapper.countMailboxes(benwaInboxPath.getNamespace(), BENWA).block())
+            .isEqualTo(mailboxMapper.findMailboxWithPathLike(MailboxQuery.builder()
+                .userAndNamespaceFrom(benwaInboxPath)
+                .matchesAllMailboxNames()
+                .build()
+                .asUserBound()).count().block())
+            .isPositive();
+        assertThat(mailboxMapper.countMailboxes(bobDifferentNamespacePath.getNamespace(), bobDifferentNamespacePath.getUser()).block()).isOne();
+        assertThat(mailboxMapper.countMailboxes(benwaInboxPath.getNamespace(), Username.of("nobody")).block()).isZero();
+    }
+
     @ParameterizedTest
     @CsvSource({"a_b,aXb", "a%b,aXXb", "a_b,a-b"})
     void hasChildrenShouldNotConsiderTheChildrenOfALookAlikeMailbox(String name, String lookAlike) {

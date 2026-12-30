@@ -185,7 +185,8 @@ public abstract class AbstractAuthProcessor<R extends ImapRequest> extends Abstr
             return;
         }
         try {
-            mailboxManager.createMailbox(mailboxPath, MailboxManager.CreateOption.CREATE_SUBSCRIPTION, mailboxSession)
+            // By James itself, thus whatever the mailboxes users can give to an account
+            mailboxManager.createMailbox(mailboxPath, MailboxManager.CreateOption.CREATE_SUBSCRIPTION, mailboxManager.createSystemSession(mailboxSession.getUser()))
                     .ifPresentOrElse(id -> LOGGER.info("Provisioning mailbox {}. {} created.", mailbox, id),
                                      () -> LOGGER.warn(
                                              "Provisioning mailbox {} successful. But no MailboxId have been returned.",

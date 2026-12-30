@@ -93,6 +93,8 @@ public class HumanReadableText {
 
     public static final HumanReadableText FAILURE_TOO_MANY_USER_FLAGS = new HumanReadableText("org.apache.james.imap.TOO_MANY_USER_FLAGS", "failed. Too many keywords on a message.");
 
+    public static final HumanReadableText TOO_MANY_MAILBOXES = new HumanReadableText("org.apache.james.imap.TOO_MANY_MAILBOXES", "failed. This account has too many mailboxes.");
+
     public static final HumanReadableText TOO_MANY_ACL_ENTRIES = new HumanReadableText("org.apache.james.imap.TOO_MANY_ACL_ENTRIES", "failed. The ACL of this mailbox has too many entries.");
 
     public static final HumanReadableText FAILURE_TOO_MANY_FETCHED_PART_SECTIONS = new HumanReadableText("org.apache.james.imap.TOO_MANY_FETCHED_PART_SECTIONS", "failed. Too many sections of body parts requested.");

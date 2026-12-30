@@ -329,6 +329,7 @@ James now enforces stricter limits on requests whose cost grows faster than thei
 | Limit | Where | Option | Default |
 |---|---|---|---|
 | User flags announced per IMAP mailbox | `jvm.properties` | `james.mailbox.max.applicable.user.flags` (`0`: unlimited) | 64 |
+| Mailboxes of an account | `jvm.properties` | `james.mailbox.max.mailboxes.per.user` (`-1`: unlimited) | 16000 |
 | Entries users can give to the ACL of a mailbox | `jvm.properties` | `james.mailbox.max.acl.entries` (`-1`: unlimited) | 1000 |
 | Sections of body parts of an IMAP FETCH | `imapserver.xml` | `maxFetchedPartSections` (`0`: unlimited) | 256 |
 | Recipients of a SMTP or LMTP mail | `smtpserver.xml`, `lmtpserver.xml` | `maxRcpt` of `MaxRcptHandler` (`0`: unlimited) | 1000 in the shipped configurations |

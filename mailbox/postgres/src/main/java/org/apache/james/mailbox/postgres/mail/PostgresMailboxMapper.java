@@ -79,6 +79,11 @@ public class PostgresMailboxMapper implements MailboxMapper {
     }
 
     @Override
+    public Mono<Long> countMailboxes(String namespace, Username user) {
+        return postgresMailboxDAO.countMailboxes(namespace, user);
+    }
+
+    @Override
     public Mono<Boolean> hasChildren(Mailbox mailbox, char delimiter) {
         return postgresMailboxDAO.hasChildren(mailbox, delimiter);
     }

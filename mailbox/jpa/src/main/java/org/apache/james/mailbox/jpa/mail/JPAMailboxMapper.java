@@ -199,6 +199,16 @@ public class JPAMailboxMapper extends JPATransactionalMapper implements MailboxM
     }
     
     @Override
+    public Mono<Long> countMailboxes(String namespace, Username user) {
+        return Mono.fromCallable(() -> (Long) getEntityManager()
+                .createNamedQuery("countMailboxesWithUser")
+                .setParameter("namespaceParam", namespace)
+                .setParameter("userParam", user.asString())
+                .getSingleResult())
+            .subscribeOn(Schedulers.boundedElastic());
+    }
+
+    @Override
     public Mono<Boolean> hasChildren(Mailbox mailbox, char delimiter) {
         final String name = LIKE_ESCAPER.escape(mailbox.getName() + delimiter) + SQL_WILDCARD_CHAR;
 

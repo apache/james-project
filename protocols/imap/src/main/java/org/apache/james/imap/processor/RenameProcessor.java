@@ -24,6 +24,7 @@ import static org.apache.james.util.ReactorUtils.logAsMono;
 import jakarta.inject.Inject;
 
 import org.apache.james.imap.api.display.HumanReadableText;
+import org.apache.james.imap.api.message.response.StatusResponse;
 import org.apache.james.imap.api.message.response.StatusResponseFactory;
 import org.apache.james.imap.api.process.ImapSession;
 import org.apache.james.imap.main.PathConverter;
@@ -33,6 +34,7 @@ import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.mailbox.exception.MailboxExistsException;
 import org.apache.james.mailbox.exception.MailboxNotFoundException;
 import org.apache.james.mailbox.exception.TooLongMailboxNameException;
+import org.apache.james.mailbox.exception.TooManyMailboxesException;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.metrics.api.MetricFactory;
 import org.apache.james.util.MDCBuilder;
@@ -85,6 +87,10 @@ public class RenameProcessor extends AbstractMailboxProcessor<RenameRequest> {
             .onErrorResume(TooLongMailboxNameException.class, e -> {
                 taggedBad(request, responder, HumanReadableText.FAILURE_MAILBOX_NAME);
                 return logAsMono(() -> LOGGER.debug("The mailbox name length is over limit: {}", newPath.getName(), e));
+            })
+            .onErrorResume(TooManyMailboxesException.class, e -> {
+                no(request, responder, HumanReadableText.TOO_MANY_MAILBOXES, StatusResponse.ResponseCode.limit());
+                return logAsMono(() -> LOGGER.info("Rename from {} to {} failed: {}", existingPath, newPath, e.getMessage()));
             })
             .then(unsolicitedResponses(session, responder, false));
     }
