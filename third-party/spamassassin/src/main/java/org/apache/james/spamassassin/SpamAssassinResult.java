@@ -37,11 +37,11 @@ public class SpamAssassinResult {
 
     public static final String NO_RESULT = "?";
 
+    /**
+     * The message was not scanned: neither spam nor ham, it gets no header
+     */
     public static SpamAssassinResult empty() {
-        return asHam()
-                .hits(NO_RESULT)
-                .requiredHits(NO_RESULT)
-                .build();
+        return new SpamAssassinResult(SpamStatus.NotScanned, NO_RESULT, NO_RESULT, ImmutableList.of());
     }
 
     public static Builder asSpam() {
@@ -93,7 +93,8 @@ public class SpamAssassinResult {
 
     enum SpamStatus {
         Spam,
-        Ham
+        Ham,
+        NotScanned
     }
 
     private final SpamStatus status;

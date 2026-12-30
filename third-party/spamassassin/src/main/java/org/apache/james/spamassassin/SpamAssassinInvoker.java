@@ -30,6 +30,9 @@ import java.net.Socket;
 import java.net.UnknownHostException;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
@@ -41,8 +44,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.github.fge.lambdas.Throwing;
-import com.google.common.base.Splitter;
-import com.google.common.collect.Lists;
+import com.google.common.collect.ImmutableList;
 
 /**
  * Sends the message through daemonized SpamAssassin (spamd), visit <a
@@ -62,9 +64,8 @@ public class SpamAssassinInvoker {
         }
     }
 
-    private static final int SPAM_INDEX = 1;
-    private static final int HITS_INDEX = 3;
-    private static final int REQUIRED_HITS_INDEX = 5;
+    private static final Pattern VERDICT = Pattern.compile(
+        "Spam:\\s*(?<spam>true|false)\\s*;\\s*(?<hits>[^\\s/]+)\\s*/\\s*(?<requiredHits>[^\\s/]+)\\s*", Pattern.CASE_INSENSITIVE);
     private static final String CRLF = "\r\n";
 
     private final MetricFactory metricFactory;
@@ -89,7 +90,7 @@ public class SpamAssassinInvoker {
      * 
      * @param message
      *            The MimeMessage to scan
-     * @return true if spam otherwise false
+     * @return the verdict of spamd, or {@link SpamAssassinResult#empty()} when it did not give one
      * @throws MessagingException
      *             if an error on scanning is detected
      */
@@ -136,11 +137,14 @@ public class SpamAssassinInvoker {
             out.flush();
             socket.shutdownOutput();
 
-            SpamAssassinResult spamAssassinResult = in.lines()
-                .filter(this::isSpam)
-                .map(this::processSpam)
+            List<String> reply = in.lines().collect(ImmutableList.toImmutableList());
+            SpamAssassinResult spamAssassinResult = reply.stream()
+                .flatMap(line -> parseVerdict(line).stream())
                 .findFirst()
-                .orElse(SpamAssassinResult.empty());
+                .orElseGet(() -> {
+                    LOGGER.warn("spamd did not scan email, it is not marked. Reply: {}", reply);
+                    return SpamAssassinResult.empty();
+                });
 
             LOGGER.debug("spam check result: {}", spamAssassinResult);
             return spamAssassinResult;
@@ -155,34 +159,25 @@ public class SpamAssassinInvoker {
         return scanMailWithAdditionalHeaders(message);
     }
 
-    private SpamAssassinResult processSpam(String line) {
-        List<String> elements = Lists.newArrayList(Splitter.on(' ').split(line));
-
-        return builderFrom(elements)
-            .hits(elements.get(HITS_INDEX))
-            .requiredHits(elements.get(REQUIRED_HITS_INDEX))
-            .build();
+    /**
+     * Any reply without a complete verdict (error, truncated reply) means the message was not scanned
+     */
+    private Optional<SpamAssassinResult> parseVerdict(String line) {
+        Matcher matcher = VERDICT.matcher(line);
+        if (!matcher.matches()) {
+            return Optional.empty();
+        }
+        return Optional.of(builderFrom(matcher.group("spam"))
+            .hits(matcher.group("hits"))
+            .requiredHits(matcher.group("requiredHits"))
+            .build());
     }
 
-    private SpamAssassinResult.Builder builderFrom(List<String> elements) {
-        if (spam(elements.get(SPAM_INDEX))) {
+    private SpamAssassinResult.Builder builderFrom(String spam) {
+        if (Boolean.parseBoolean(spam)) {
             return SpamAssassinResult.asSpam();
-        } else {
-            return SpamAssassinResult.asHam();
         }
-    }
-
-    private boolean spam(String string) {
-        try {
-            return Boolean.parseBoolean(string);
-        } catch (Exception e) {
-            LOGGER.warn("Fail parsing spamassassin answer: " + string);
-            return false;
-        }
-    }
-
-    private boolean isSpam(String line) {
-        return line.startsWith("Spam:");
+        return SpamAssassinResult.asHam();
     }
 
     /**

@@ -32,11 +32,13 @@ import org.apache.james.user.api.UsersRepositoryException;
 import org.apache.james.util.AuditTrail;
 import org.apache.james.util.Host;
 import org.apache.mailet.Attribute;
+import org.apache.mailet.AttributeName;
 import org.apache.mailet.Mail;
 import org.apache.mailet.PerRecipientHeaders;
 import org.apache.mailet.base.GenericMailet;
 
 import com.github.fge.lambdas.Throwing;
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 
 
@@ -48,6 +50,8 @@ import com.google.common.collect.ImmutableMap;
  * message exceeds the threshold, the header X-Spam-Flag will be added with the
  * value of YES. The default host for spamd is localhost and the default port is
  * 783.
+ *
+ * <p>When spamd answers without a verdict, the message was not scanned: this is logged and it goes on without these headers.</p>
  *
  * <pre>
  * <code>
@@ -78,6 +82,7 @@ public class SpamAssassin extends GenericMailet {
     @Override
     public void service(Mail mail) throws MessagingException {
         MimeMessage message = mail.getMessage();
+        removeSenderVerdict(message);
 
         // Invoke SpamAssassin connection and scan the message
         SpamAssassinInvoker sa = new SpamAssassinInvoker(metricFactory, spamAssassinHost.getHostName(), spamAssassinHost.getPort());
@@ -109,6 +114,18 @@ public class SpamAssassin extends GenericMailet {
                 .name(attribute.getName().asString())
                 .value((String) attribute.getValue().value())
                 .build(), recipient);
+        }
+    }
+
+    /**
+     * Scanned or not, the mail does not keep a verdict the sender may have written
+     */
+    private void removeSenderVerdict(MimeMessage message) throws MessagingException {
+        for (AttributeName verdict : ImmutableList.of(SpamAssassinResult.FLAG_MAIL, SpamAssassinResult.STATUS_MAIL)) {
+            if (message.getHeader(verdict.asString()) != null) {
+                // No saveChanges: it parses the body, and fails when it is malformed
+                message.removeHeader(verdict.asString());
+            }
         }
     }
 

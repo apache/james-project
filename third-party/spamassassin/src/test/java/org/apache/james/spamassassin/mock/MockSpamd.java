@@ -27,6 +27,7 @@ import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
 
 import org.apache.commons.io.IOUtils;
 import org.slf4j.Logger;
@@ -49,6 +50,7 @@ public class MockSpamd implements Runnable {
 
     private ServerSocket socket;
     private boolean isBinded;
+    private volatile Optional<String> reply = Optional.empty();
 
     public MockSpamd() {
         isBinded = false;
@@ -57,6 +59,13 @@ public class MockSpamd implements Runnable {
     public int getPort() {
         Preconditions.checkState(isBinded, "SpamD mock server is not binded");
         return socket.getLocalPort();
+    }
+
+    /**
+     * Answers this reply whatever the message
+     */
+    public void replyWith(String reply) {
+        this.reply = Optional.of(reply);
     }
 
     public void bind() throws IOException {
@@ -78,11 +87,8 @@ public class MockSpamd implements Runnable {
     }
 
     private void handleRequest(BufferedReader in, OutputStream out) throws IOException {
-        if (isSpam(in)) {
-            out.write(SPAM.getBytes());
-        } else {
-            out.write(NOT_SPAM.getBytes());
-        }
+        String verdict = isSpam(in) ? SPAM : NOT_SPAM;
+        out.write(reply.orElse(verdict).getBytes());
         out.flush();
     }
 

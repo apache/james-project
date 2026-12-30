@@ -43,6 +43,10 @@ public class MockSpamdExtension implements AfterEachCallback, BeforeEachCallback
         executor.execute(spamd);
     }
 
+    public void replyWith(String reply) {
+        spamd.replyWith(reply);
+    }
+
     public int getPort() {
         return spamd.getPort();
     }
