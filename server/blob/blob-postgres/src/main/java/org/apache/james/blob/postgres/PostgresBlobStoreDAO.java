@@ -42,6 +42,7 @@ import org.apache.james.blob.api.BlobStoreDAO;
 import org.apache.james.blob.api.BucketName;
 import org.apache.james.blob.api.ObjectNotFoundException;
 import org.apache.james.blob.api.ObjectStoreIOException;
+import org.jooq.Condition;
 import org.jooq.Record1;
 import org.jooq.impl.DSL;
 import org.jooq.postgres.extensions.types.Hstore;
@@ -94,29 +95,33 @@ public class PostgresBlobStoreDAO implements BlobStoreDAO {
             .switchIfEmpty(Mono.error(() -> new ObjectNotFoundException("Blob " + blobId + " does not exist in bucket " + bucketName)))
             .flatMap(record -> {
                 if (record.get(SIZE) > CHUNK_SIZE) {
-                    return readByChunks(bucketName, blobId, record.get(SIZE))
-                        .map(data -> BytesBlob.of(data, asBlobMetadata(record.get(METADATA))));
+                    return readByChunks(bucketName, blobId);
                 }
                 return Mono.just(BytesBlob.of(record.get(DATA), asBlobMetadata(record.get(METADATA))));
             });
     }
 
     /**
-     * Two blobs having the same blobId have the same content, thus chunks can be read independently, without a transaction.
-     * The blob can still be deleted in the meantime.
+     * All the chunks need to come from the same version of the blob, hence the transaction: a blob can be replaced while being
+     * read, and by other bytes when encryption is enabled, as encrypting the same content twice gives different results.
      */
-    private Mono<byte[]> readByChunks(BucketName bucketName, BlobId blobId, int size) {
-        byte[] data = new byte[size];
+    private Mono<BytesBlob> readByChunks(BucketName bucketName, BlobId blobId) {
+        Condition isBlob = BUCKET_NAME.eq(bucketName.asString()).and(BLOB_ID.eq(blobId.asString()));
 
-        return Flux.range(0, chunkCount(size))
-            .concatMap(i -> postgresExecutor.executeRow(dsl -> Mono.from(dsl.select(DSL.field("substring({0} from {1} for {2})", DATA.getDataType(),
-                        DATA, DSL.inline(i * CHUNK_SIZE + 1), DSL.inline(CHUNK_SIZE)).as(DATA))
-                    .from(TABLE_NAME)
-                    .where(BUCKET_NAME.eq(bucketName.asString()))
-                    .and(BLOB_ID.eq(blobId.asString()))))
-                .switchIfEmpty(Mono.error(() -> new ObjectNotFoundException("Blob " + blobId + " was deleted from bucket " + bucketName + " while being read")))
-                .doOnNext(record -> System.arraycopy(record.get(DATA), 0, data, i * CHUNK_SIZE, record.get(DATA).length)), 1)
-            .then(Mono.just(data));
+        return postgresExecutor.executeTransaction(dsl ->
+            Mono.from(dsl.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
+                .then(Mono.from(dsl.select(SIZE, METADATA).from(TABLE_NAME).where(isBlob)))
+                .switchIfEmpty(Mono.error(() -> new ObjectNotFoundException("Blob " + blobId + " does not exist in bucket " + bucketName)))
+                .flatMap(record -> {
+                    byte[] data = new byte[record.get(SIZE)];
+                    return Flux.range(0, chunkCount(data.length))
+                        .concatMap(i -> Mono.from(dsl.select(DSL.field("substring({0} from {1} for {2})", DATA.getDataType(),
+                                    DATA, DSL.inline(i * CHUNK_SIZE + 1), DSL.inline(CHUNK_SIZE)))
+                                .from(TABLE_NAME)
+                                .where(isBlob))
+                            .doOnNext(chunk -> System.arraycopy(chunk.value1(), 0, data, i * CHUNK_SIZE, chunk.value1().length)), 1)
+                        .then(Mono.fromCallable(() -> BytesBlob.of(data, asBlobMetadata(record.get(METADATA)))));
+                }));
     }
 
     private static int chunkCount(int size) {

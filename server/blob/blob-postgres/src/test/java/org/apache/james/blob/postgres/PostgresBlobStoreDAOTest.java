@@ -26,8 +26,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Random;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.apache.james.backends.postgres.PostgresExtension;
 import org.apache.james.blob.api.BlobId;
@@ -36,6 +38,7 @@ import org.apache.james.blob.api.BlobStoreDAOContract;
 import org.apache.james.blob.api.MetadataAwareBlobStoreDAOContract;
 import org.apache.james.blob.api.PlainBlobId;
 import org.apache.james.util.concurrency.ConcurrentTestRunner;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
@@ -44,6 +47,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import reactor.core.Disposable;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 class PostgresBlobStoreDAOTest implements BlobStoreDAOContract, MetadataAwareBlobStoreDAOContract {
@@ -139,6 +144,31 @@ class PostgresBlobStoreDAOTest implements BlobStoreDAOContract, MetadataAwareBlo
         assertThat(Mono.from(blobStore.readBytes(TEST_BUCKET_NAME, TEST_BLOB_ID)).block().payload()).isEqualTo(large);
     }
 
+    /**
+     * Encryption gives different bytes each time the same content is saved
+     */
+    @Test
+    void readShouldNotMixTheVersionsOfALargeBlobBeingReplaced() {
+        byte[] version1 = filledWith((byte) 1);
+        byte[] version2 = filledWith((byte) 2);
+        Mono.from(blobStore.save(TEST_BUCKET_NAME, TEST_BLOB_ID, BlobStoreDAO.BytesBlob.of(version1))).block();
+
+        AtomicBoolean reading = new AtomicBoolean(true);
+        Disposable writer = Flux.just(version2, version1)
+            .concatMap(data -> blobStore.save(TEST_BUCKET_NAME, TEST_BLOB_ID, BlobStoreDAO.BytesBlob.of(data)))
+            .repeat(reading::get)
+            .subscribe();
+        try {
+            for (int i = 0; i < 20; i++) {
+                byte[] read = Mono.from(blobStore.readBytes(TEST_BUCKET_NAME, TEST_BLOB_ID)).block().payload();
+                assertThat(Arrays.equals(read, version1) || Arrays.equals(read, version2)).isTrue();
+            }
+        } finally {
+            reading.set(false);
+            Awaitility.await().until(writer::isDisposed);
+        }
+    }
+
     @Test
     void saveShouldNotLeaveLargeObjectsBehind() {
         Mono.from(blobStore.save(TEST_BUCKET_NAME, TEST_BLOB_ID, BlobStoreDAO.BytesBlob.of(randomBytes(3 * CHUNK_SIZE)))).block();
@@ -160,6 +190,12 @@ class PostgresBlobStoreDAOTest implements BlobStoreDAOContract, MetadataAwareBlo
         return postgresExtension.getDefaultPostgresExecutor()
             .executeCount(dsl -> Mono.from(dsl.selectCount().from("pg_largeobject_metadata")))
             .block();
+    }
+
+    private static byte[] filledWith(byte value) {
+        byte[] data = new byte[5 * CHUNK_SIZE];
+        Arrays.fill(data, value);
+        return data;
     }
 
     private static byte[] randomBytes(int size) {
