@@ -1045,6 +1045,79 @@ trait MailboxChangesMethodContract {
     }
 
     @Test
+    def mailboxChangesShouldReturnNoChangesSinceNewStateWhenShareeDestroyedEmail(server: GuiceJamesServer): Unit = {
+      val mailboxProbe: MailboxProbeImpl = server.getProbe(classOf[MailboxProbeImpl])
+      val path: MailboxPath = MailboxPath.forUser(bobUsername, "mailbox1")
+      val mailboxId: String = mailboxProbe.createMailbox(path).serialize
+
+      server.getProbe(classOf[ACLProbeImpl])
+        .replaceRights(path, andreUsername.asString, new MailboxACL.Rfc4314Rights(Right.Lookup, Right.Read, Right.DeleteMessages, Right.PerformExpunge))
+
+      val state1: State = waitForNextStateWithDelegation(server, AccountId.fromUsername(andreUsername), State.INITIAL)
+
+      val message: Message = Message.Builder
+        .of
+        .setSubject("test")
+        .setBody("testmail", StandardCharsets.UTF_8)
+        .build
+      val messageId: MessageId = mailboxProbe.appendMessage(bobUsername.asString(), path, AppendCommand.from(message)).getMessageId
+
+      val oldState: State = waitForNextStateWithDelegation(server, AccountId.fromUsername(andreUsername), state1)
+
+      def andreRequest(methodCall: String): String =
+        `given`(
+          baseRequestSpecBuilder(server)
+            .setAuth(authScheme(UserCredential(andreUsername, ANDRE_PASSWORD)))
+            .addHeader(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+            .setBody(
+              s"""{
+                 |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:apache:james:params:jmap:mail:shares"],
+                 |  "methodCalls": [$methodCall]
+                 |}""".stripMargin)
+            .build, new ResponseSpecBuilder().build)
+          .post
+          .`then`
+            .statusCode(SC_OK)
+            .contentType(JSON)
+            .extract
+            .body
+            .asString
+
+      def changesSince(state: String): String =
+        andreRequest(s"""["Mailbox/changes", {"accountId": "$andreAccountId", "sinceState": "$state"}, "c1"]""")
+
+      assertThatJson(andreRequest(s"""["Email/set", {"accountId": "$andreAccountId", "destroy": ["${messageId.serialize}"]}, "c1"]"""))
+        .inPath("methodResponses[0][1].destroyed")
+        .isEqualTo(s"""["${messageId.serialize}"]""")
+
+      awaitAtMostTenSeconds.untilAsserted { () =>
+        val response = changesSince(oldState.getValue.toString)
+        assertThatJson(response)
+          .inPath("methodResponses[0][1].updated")
+          .isEqualTo(s"""["$mailboxId"]""")
+
+        val newState = ((Json.parse(response) \ "methodResponses")(0)(1) \ "newState").as[String]
+        assertThatJson(changesSince(newState))
+          .isEqualTo(
+            s"""{
+               |    "sessionState": "${SESSION_STATE.value}",
+               |    "methodResponses": [
+               |      [ "Mailbox/changes", {
+               |        "accountId": "$andreAccountId",
+               |        "oldState": "$newState",
+               |        "newState": "$newState",
+               |        "hasMoreChanges": false,
+               |        "updatedProperties": null,
+               |        "created": [],
+               |        "updated": [],
+               |        "destroyed": []
+               |      }, "c1"]
+               |    ]
+               |}""".stripMargin)
+      }
+    }
+
+    @Test
     def mailboxChangesShouldReturnUpdatedChangesWhenSubscribedOnlyPerUser(server: GuiceJamesServer): Unit = {
       val accountId: AccountId = AccountId.fromUsername(bobUsername)
       val mailboxProbe: MailboxProbeImpl = server.getProbe(classOf[MailboxProbeImpl])
