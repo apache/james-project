@@ -59,6 +59,7 @@ import org.apache.commons.lang3.SystemUtils;
 import org.apache.james.filesystem.api.JamesDirectoriesProvider;
 import org.apache.james.lifecycle.api.Startable;
 import org.apache.james.util.FunctionalUtils;
+import org.apache.james.util.ReadOnlyRegistrySocketFactory;
 import org.apache.james.util.RestrictingRMISocketFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
