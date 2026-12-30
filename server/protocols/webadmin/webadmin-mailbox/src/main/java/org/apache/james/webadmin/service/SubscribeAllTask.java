@@ -22,8 +22,8 @@ package org.apache.james.webadmin.service;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Collection;
-import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.apache.james.core.Username;
@@ -41,6 +41,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.github.fge.lambdas.Throwing;
+import com.google.common.collect.ImmutableSet;
 
 public class SubscribeAllTask implements Task {
     static final TaskType TASK_TYPE = TaskType.of("SubscribeAllTask");
@@ -96,9 +97,9 @@ public class SubscribeAllTask implements Task {
         final MailboxSession session = mailboxManager.createSystemSession(username);
         try {
             Collection<MailboxPath> subscriptions = subscriptionManager.subscriptions(session);
-            List<MailboxPath> names = mailboxManager.search(MailboxQuery.privateMailboxesBuilder(session).build(), session)
+            Set<MailboxPath> names = mailboxManager.search(MailboxQuery.privateMailboxesBuilder(session).build(), session)
                 .map(MailboxMetaData::getPath)
-                .collectList()
+                .collect(ImmutableSet.toImmutableSet())
                 .block();
 
             subscriptions.stream()
