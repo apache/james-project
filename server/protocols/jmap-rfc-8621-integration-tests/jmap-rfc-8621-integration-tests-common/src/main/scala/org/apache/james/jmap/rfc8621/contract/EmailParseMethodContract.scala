@@ -550,6 +550,50 @@ trait EmailParseMethodContract {
 
   @ParameterizedTest
   @ValueSource(strings = Array("properties", "bodyProperties"))
+  def forbiddenHeaderFormShouldFail(name: String): Unit = {
+    val request: String =
+      s"""{
+         |  "using": [
+         |    "urn:ietf:params:jmap:core",
+         |    "urn:ietf:params:jmap:mail"],
+         |  "methodCalls": [[
+         |    "Email/parse",
+         |    {
+         |      "accountId": "$bobAccountId",
+         |      "blobIds": [],
+         |      "$name": ["header:From:asDate"]
+         |    },
+         |    "c1"]]
+         |}""".stripMargin
+
+    val response: String = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(request)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response).isEqualTo(
+      s"""{
+         |    "sessionState": "${SESSION_STATE.value}",
+         |    "methodResponses": [[
+         |            "error",
+         |            {
+         |                "type": "invalidArguments",
+         |                "description": "header:From:asDate is forbidden: this form can not be used with the From header field"
+         |            },
+         |            "c1"
+         |        ]]
+         |}""".stripMargin)
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = Array("properties", "bodyProperties"))
   def tooManyPropertiesShouldFail(name: String): Unit = {
     val properties: String = (1 to 1025).map(i => s""""header:X-$i"""").mkString(", ")
     val request: String =

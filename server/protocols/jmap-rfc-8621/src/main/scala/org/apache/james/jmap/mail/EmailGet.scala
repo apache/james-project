@@ -153,8 +153,9 @@ case class SpecificHeaderRequest(property: NonEmptyString, headerName: String, p
 
   def validate: Either[IllegalArgumentException, SpecificHeaderRequest] = {
     val forbiddenNames = parseOption.map(_.forbiddenHeaderNames).getOrElse(Set())
-    if (forbiddenNames.contains(EmailHeaderName(headerName))) {
-      Left(new IllegalArgumentException(s"$property is forbidden with $parseOption"))
+    // Header field names are case-insensitive
+    if (forbiddenNames.exists(_.value.equalsIgnoreCase(headerName))) {
+      Left(new IllegalArgumentException(s"${property.value} is forbidden: this form can not be used with the $headerName header field"))
     } else {
       scala.Right(this)
     }

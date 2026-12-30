@@ -111,7 +111,7 @@ object Email {
         if (invalidProperties.nonEmpty) {
           Left(new IllegalArgumentException(s"The following properties [${invalidProperties.map(p => p.value).mkString(", ")}] do not exist."))
         } else {
-          scala.Right(properties ++ Email.idProperty)
+          validateHeaderForms(properties).map(_ ++ Email.idProperty)
         }
     }
 
@@ -129,9 +129,15 @@ object Email {
         if (invalidProperties.nonEmpty) {
           Left(new IllegalArgumentException(s"The following bodyProperties [${invalidProperties.map(p => p.value).mkString(", ")}] do not exist."))
         } else {
-          scala.Right(properties)
+          validateHeaderForms(properties)
         }
     }
+
+  // RFC 8621 section 4.1.2: fetching a form that is forbidden for a header field rejects the method call
+  private def validateHeaderForms(properties: Properties): Either[IllegalArgumentException, Properties] =
+    properties.specificHeaders.toList
+      .traverse(_.validate)
+      .map(_ => properties)
 
   def asUnparsed(messageId: MessageId): Try[UnparsedEmailId] =
     refined.refineV[IdConstraint](messageId.serialize()) match {
