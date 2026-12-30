@@ -51,4 +51,10 @@ public abstract class MailboxWithLongNameError implements ImapTestConstants {
             .run("CreateErrorWithLongName");
     }
 
+    @Test
+    public void renameShouldFailWhenASubMailboxGetsALongName() throws Exception {
+        simpleScriptedTestProtocol
+            .run("RenameErrorWithLongSubMailboxName");
+    }
+
 }
