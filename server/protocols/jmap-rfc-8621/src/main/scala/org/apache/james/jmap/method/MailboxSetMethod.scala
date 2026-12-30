@@ -40,6 +40,7 @@ import play.api.libs.json.{JsArray, JsObject, JsPath}
 import reactor.core.scala.publisher.SMono
 
 case class MailboxHasMailException(mailboxId: MailboxId) extends Exception
+case class InvalidMailboxIdException(id: String, cause: Throwable) extends Exception(s"$id is not a mailboxId: ${cause.getMessage}", cause)
 case class SystemMailboxChangeException(mailboxId: MailboxId) extends Exception
 case class LoopInMailboxGraphException(mailboxId: MailboxId) extends Exception
 case class MailboxHasChildException(mailboxId: MailboxId) extends Exception

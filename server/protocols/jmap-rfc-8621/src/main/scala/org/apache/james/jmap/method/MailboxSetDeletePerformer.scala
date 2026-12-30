@@ -51,6 +51,10 @@ object MailboxSetDeletePerformer {
       case e: MailboxNotFoundException =>
         LOGGER.info("Mailbox/set destroy failed: {}", e.getMessage)
         SetError.notFound(SetErrorDescription(e.getMessage))
+      case e: InvalidMailboxIdException =>
+        // RFC 8620 section 5.3: an id that can not be found is a notFound set error. An id James can not parse was never issued.
+        LOGGER.info("Mailbox/set destroy failed: invalid mailboxId", e)
+        SetError.notFound(SetErrorDescription(s"${e.id} can not be found"))
       case e: MailboxHasMailException =>
         LOGGER.info("Attempt to delete a mailbox with mails")
         MailboxSetError.mailboxHasEmail(SetErrorDescription(s"${e.mailboxId.serialize} is not empty"))
