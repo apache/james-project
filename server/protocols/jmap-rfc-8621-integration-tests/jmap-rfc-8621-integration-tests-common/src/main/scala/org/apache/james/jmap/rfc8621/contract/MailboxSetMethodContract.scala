@@ -121,8 +121,6 @@ trait MailboxSetMethodContract extends MailboxSetCreationDependencyContract with
   }
 
   def randomMailboxId: MailboxId
-  def errorInvalidMailboxIdMessage(value: String): String
-
   @Test
   def mailboxSetShouldFailWhenWrongAccountId(server: GuiceJamesServer): Unit = {
     val request =
@@ -3440,8 +3438,8 @@ trait MailboxSetMethodContract extends MailboxSetCreationDependencyContract with
          |      "accountId": "$bobAccountId",
          |      "notDestroyed": {
          |        "invalid": {
-         |          "type": "invalidArguments",
-         |          "description": "${errorInvalidMailboxIdMessage("invalid")}"
+         |          "type": "notFound",
+         |          "description": "invalid can not be found"
          |        }
          |      }
          |    },
@@ -4451,6 +4449,58 @@ trait MailboxSetMethodContract extends MailboxSetCreationDependencyContract with
          |        "${mailboxId1.serialize}": {
          |          "type": "notFound",
          |          "description": "${mailboxId1.serialize} can not be found"
+         |        }
+         |      }
+         |    }, "c1"]
+         |  ]
+         |}""".stripMargin)
+  }
+
+  @Test
+  def updateShouldHandleInvalidMailboxId(): Unit = {
+    val request =
+      s"""
+        |{
+        |   "using": [ "urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail" ],
+        |   "methodCalls": [
+        |       ["Mailbox/set",
+        |           {
+        |                "accountId": "$bobAccountId",
+        |                "update": {
+        |                    "invalid": {
+        |                      "name": "newName"
+        |                    }
+        |                }
+        |           },
+        |    "c1"]]
+        |}
+        |""".stripMargin
+
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(request)
+    .when
+      .post
+    .`then`
+      .log().ifValidationFails()
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response)
+      .whenIgnoringPaths("methodResponses[0][1].newState", "methodResponses[0][1].oldState")
+      .isEqualTo(
+      s"""{
+         |  "sessionState": "${SESSION_STATE.value}",
+         |  "methodResponses": [
+         |    ["Mailbox/set", {
+         |      "accountId": "$bobAccountId",
+         |      "notUpdated": {
+         |        "invalid": {
+         |          "type": "notFound",
+         |          "description": "invalid can not be found"
          |        }
          |      }
          |    }, "c1"]

@@ -23,6 +23,7 @@ import org.apache.james.jmap.core.{ClientId, IdOrCreationReference, ServerId}
 import org.apache.james.jmap.mail.{InvalidUpdateException, MailboxGet, MailboxPatchObject, MailboxSetRequest, UnparsedMailboxId}
 import org.apache.james.jmap.method.SetTargetResolver.TargetKeys
 import org.apache.james.jmap.routes.ProcessingContext
+import org.apache.james.mailbox.exception.MailboxNotFoundException
 import org.apache.james.mailbox.model.MailboxId
 import play.api.libs.json.JsString
 
@@ -37,8 +38,11 @@ object MailboxSetReferenceResolver {
   private val mailboxTargets: TargetKeys[UnparsedMailboxId] =
     TargetKeys("mailbox", _.id.value, serverId => UnparsedMailboxId(serverId.value))
 
+  // RFC 8620 section 5.3: an id that can not be found is a notFound set error. An id James can not parse was never issued.
   private def parse(serverId: ServerId, factory: MailboxId.Factory): Either[Throwable, MailboxId] =
-    MailboxGet.parseString(factory)(serverId.value.value).toEither
+    MailboxGet.parseString(factory)(serverId.value.value)
+      .toEither
+      .left.map(_ => new MailboxNotFoundException(s"${serverId.value.value} can not be found"))
 
   def patch(patch: MailboxPatchObject, context: ProcessingContext): Either[Exception, MailboxPatchObject] =
     patch.value.get("parentId") match {

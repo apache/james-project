@@ -33,11 +33,6 @@ public class PostgresMailboxSetMethodTest extends PerClassPostgresBase implement
     }
 
     @Override
-    public String errorInvalidMailboxIdMessage(String value) {
-        return String.format("%s is not a mailboxId: Invalid UUID string: %s", value, value);
-    }
-
-    @Override
     @Test
     @Disabled("Distributed event bus is asynchronous, we cannot expect the newState to be returned immediately after Mailbox/set call")
     public void newStateShouldBeUpToDate(GuiceJamesServer server) {

@@ -25,6 +25,7 @@ import org.apache.james.jmap.mail.{InvalidUpdateException, MailboxPatchObject, M
 import org.apache.james.jmap.method.MailboxSetReferenceResolver.{ResolvedUpdate, TargetResolution, UnresolvedMailboxReferenceException}
 import org.apache.james.jmap.method.SetTargetResolver.ConflictingUpdateTargetsException
 import org.apache.james.jmap.routes.ProcessingContext
+import org.apache.james.mailbox.exception.MailboxNotFoundException
 import org.apache.james.mailbox.inmemory.InMemoryId
 import org.apache.james.mailbox.model.TestId
 import org.assertj.core.api.Assertions.assertThat
@@ -141,9 +142,9 @@ class MailboxSetReferenceResolverTest {
       case (Seq(TargetResolution(updateKey, Left(updateError))), Seq(TargetResolution(destroyKey, Left(destroyError)))) =>
         assertSoftly(softly => {
           softly.assertThat(updateKey.id.value).isEqualTo("not-a-number")
-          softly.assertThat(updateError).isInstanceOf(classOf[NumberFormatException])
+          softly.assertThat(updateError).isInstanceOf(classOf[MailboxNotFoundException])
           softly.assertThat(destroyKey.id.value).isEqualTo("not-a-number")
-          softly.assertThat(destroyError).isInstanceOf(classOf[NumberFormatException])
+          softly.assertThat(destroyError).isInstanceOf(classOf[MailboxNotFoundException])
         })
       case other => throw new AssertionError(s"Expected one parse failure for each operation, got $other")
     }
