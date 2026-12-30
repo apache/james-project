@@ -47,6 +47,8 @@ import org.apache.james.mailbox.store.MailboxExpressionBackwardCompatibility;
 import org.apache.james.mailbox.store.mail.MailboxMapper;
 
 import com.google.common.base.Preconditions;
+import com.google.common.escape.Escaper;
+import com.google.common.escape.Escapers;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -58,6 +60,12 @@ import reactor.core.scheduler.Schedulers;
 public class JPAMailboxMapper extends JPATransactionalMapper implements MailboxMapper {
 
     private static final char SQL_WILDCARD_CHAR = '%';
+    // '!' is the escape character of the countMailboxesWithNameLikeWithUser query
+    private static final Escaper LIKE_ESCAPER = Escapers.builder()
+        .addEscape('!', "!!")
+        .addEscape('%', "!%")
+        .addEscape('_', "!_")
+        .build();
     private String lastMailboxName;
     
     public JPAMailboxMapper(EntityManagerFactory entityManagerFactory) {
@@ -192,7 +200,7 @@ public class JPAMailboxMapper extends JPATransactionalMapper implements MailboxM
     
     @Override
     public Mono<Boolean> hasChildren(Mailbox mailbox, char delimiter) {
-        final String name = mailbox.getName() + delimiter + SQL_WILDCARD_CHAR; 
+        final String name = LIKE_ESCAPER.escape(mailbox.getName() + delimiter) + SQL_WILDCARD_CHAR;
 
         return Mono.defer(() -> Mono.justOrEmpty((Long) getEntityManager()
                 .createNamedQuery("countMailboxesWithNameLikeWithUser")
