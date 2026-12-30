@@ -29,7 +29,7 @@ import org.apache.james.jmap.core.Id.Id
 import org.apache.james.jmap.core.Properties.toProperties
 import org.apache.james.jmap.core.SetError.{SetErrorDescription, SetErrorType}
 import org.apache.james.jmap.core.{AccountId, CapabilityIdentifier, Properties, SetError, UuidState}
-import org.apache.james.jmap.json.MailboxSerializer
+import org.apache.james.jmap.json.{MailboxSerializer, ResponseSerializer}
 import org.apache.james.jmap.mail.MailboxName.MailboxName
 import org.apache.james.jmap.mail.MailboxPatchObject.MailboxPatchObjectKey
 import org.apache.james.jmap.method.{MailboxCreationParseException, SetRequest, WithAccountId}
@@ -320,7 +320,7 @@ object SharedWithResetUpdate {
     if (capabilities.contains(CapabilityIdentifier.JAMES_SHARES)) {
       serializer.deserializeRights(input = newValue) match {
         case JsSuccess(value, _) => SharedWithValidator.validate(value).map(SharedWithResetUpdate(_))
-        case JsError(errors) => Left(InvalidUpdateException("sharedWith", s"Specified value do not match the expected JSON format: $errors"))
+        case JsError(errors) => Left(InvalidUpdateException("sharedWith", s"Specified value do not match the expected JSON format: ${ResponseSerializer.asUnserializedException(errors).getMessage}"))
       }
     } else {
       MailboxPatchObject.notFound("sharedWith")
@@ -364,7 +364,7 @@ object SharedWithPartialUpdate {
       val refinedKey: Either[String, MailboxPatchObjectKey] = refineV(property)
       refinedKey.fold(
         refinedError => Left(InvalidPropertyException(property = property, cause = s"Invalid property specified in a patch object: $refinedError")),
-        refinedProperty => Left(InvalidUpdateException(refinedProperty, s"Specified value do not match the expected JSON format: $errors")))
+        refinedProperty => Left(InvalidUpdateException(refinedProperty, s"Specified value do not match the expected JSON format: ${ResponseSerializer.asUnserializedException(errors).getMessage}")))
   }
 }
 
