@@ -189,13 +189,13 @@ public class MailboxAndEmailChange implements JmapChange {
          *                     Should be a subset of sharees.
          */
         public Flux<JmapChange> fromExpunged(MailboxEvents.Expunged expunged, ZonedDateTime now, List<Username> sharees, Set<Username> emailSharees) {
-            State state = stateFactory.generate();
             boolean delegated = true;
             boolean canReadEmails = true;
-            Mono<JmapChange> ownerChange = fromExpunged(expunged, now, expunged.getUsername(), state, !delegated, canReadEmails);
+            Mono<JmapChange> ownerChange = fromExpunged(expunged, now, expunged.getUsername(), stateFactory.generate(), !delegated, canReadEmails);
 
+            // The user expunging the messages can also be a sharee: a state should identify a single change of an account
             Flux<JmapChange> shareeChanges = Flux.fromIterable(sharees)
-                .concatMap(shareeId -> fromExpunged(expunged, now, shareeId, state, delegated, emailSharees.contains(shareeId)));
+                .concatMap(shareeId -> fromExpunged(expunged, now, shareeId, stateFactory.generate(), delegated, emailSharees.contains(shareeId)));
 
             return Flux.concat(ownerChange, shareeChanges);
         }

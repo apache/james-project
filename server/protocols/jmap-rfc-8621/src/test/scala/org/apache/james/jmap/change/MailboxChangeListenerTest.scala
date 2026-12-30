@@ -591,6 +591,42 @@ class MailboxChangeListenerTest {
       assertThat(emailChangeRepository.getSinceStateWithDelegation(ALICE_ACCOUNT_ID, state, None.toJava).block().getDestroyed)
         .containsExactly(appendResult.getId.getMessageId)
     }
+
+    @Test
+    def latestEmailStateShouldBeUsableWhenShareeExpunges(): Unit = {
+      val (mailboxId, messageManager) = shareWithAlice(MailboxACL.FULL_RIGHTS)
+      val appendResult = messageManager.appendMessage(AppendCommand.builder().build("header: value\r\n\r\nbody"), MailboxSessionUtil.create(BOB))
+      val stateBefore = emailChangeRepository.getLatestStateWithDelegation(ALICE_ACCOUNT_ID).block()
+
+      val aliceSession = MailboxSessionUtil.create(ALICE)
+      mailboxManager.getMailbox(mailboxId, aliceSession).delete(List(appendResult.getId.getUid).asJava, aliceSession)
+
+      val latestState = emailChangeRepository.getLatestStateWithDelegation(ALICE_ACCOUNT_ID).block()
+      SoftAssertions.assertSoftly(softly => {
+        softly.assertThat(emailChangeRepository.getSinceStateWithDelegation(ALICE_ACCOUNT_ID, stateBefore, None.toJava).block().getDestroyed)
+          .containsExactly(appendResult.getId.getMessageId)
+        softly.assertThat(emailChangeRepository.getSinceStateWithDelegation(ALICE_ACCOUNT_ID, latestState, None.toJava).block().getAllChanges)
+          .isEmpty()
+      })
+    }
+
+    @Test
+    def latestMailboxStateShouldBeUsableWhenShareeExpunges(): Unit = {
+      val (mailboxId, messageManager) = shareWithAlice(MailboxACL.FULL_RIGHTS)
+      val appendResult = messageManager.appendMessage(AppendCommand.builder().build("header: value\r\n\r\nbody"), MailboxSessionUtil.create(BOB))
+      val stateBefore = mailboxChangeRepository.getLatestStateWithDelegation(ALICE_ACCOUNT_ID).block()
+
+      val aliceSession = MailboxSessionUtil.create(ALICE)
+      mailboxManager.getMailbox(mailboxId, aliceSession).delete(List(appendResult.getId.getUid).asJava, aliceSession)
+
+      val latestState = mailboxChangeRepository.getLatestStateWithDelegation(ALICE_ACCOUNT_ID).block()
+      SoftAssertions.assertSoftly(softly => {
+        softly.assertThat(mailboxChangeRepository.getSinceStateWithDelegation(ALICE_ACCOUNT_ID, stateBefore, None.toJava).block().getUpdated)
+          .containsExactly(mailboxId)
+        softly.assertThat(mailboxChangeRepository.getSinceStateWithDelegation(ALICE_ACCOUNT_ID, latestState, None.toJava).block().getAllChanges)
+          .isEmpty()
+      })
+    }
   }
 
   @Nested
