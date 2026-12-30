@@ -30,6 +30,8 @@ import java.util.Arrays;
 import java.util.Random;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.james.backends.postgres.PostgresExtension;
 import org.apache.james.blob.api.BlobId;
@@ -154,19 +156,24 @@ class PostgresBlobStoreDAOTest implements BlobStoreDAOContract, MetadataAwareBlo
         Mono.from(blobStore.save(TEST_BUCKET_NAME, TEST_BLOB_ID, BlobStoreDAO.BytesBlob.of(version1))).block();
 
         AtomicBoolean reading = new AtomicBoolean(true);
+        AtomicInteger replacements = new AtomicInteger();
+        AtomicReference<Throwable> writeFailure = new AtomicReference<>();
         Disposable writer = Flux.just(version2, version1)
-            .concatMap(data -> blobStore.save(TEST_BUCKET_NAME, TEST_BLOB_ID, BlobStoreDAO.BytesBlob.of(data)))
+            .concatMap(data -> Mono.from(blobStore.save(TEST_BUCKET_NAME, TEST_BLOB_ID, BlobStoreDAO.BytesBlob.of(data)))
+                .then(Mono.fromCallable(replacements::incrementAndGet)))
             .repeat(reading::get)
-            .subscribe();
+            .subscribe(any -> { }, writeFailure::set);
         try {
             for (int i = 0; i < 20; i++) {
                 byte[] read = Mono.from(blobStore.readBytes(TEST_BUCKET_NAME, TEST_BLOB_ID)).block().payload();
                 assertThat(Arrays.equals(read, version1) || Arrays.equals(read, version2)).isTrue();
             }
+            assertThat(replacements).hasPositiveValue();
         } finally {
             reading.set(false);
             Awaitility.await().until(writer::isDisposed);
         }
+        assertThat(writeFailure).hasNullValue();
     }
 
     @Test
