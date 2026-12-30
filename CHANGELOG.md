@@ -38,7 +38,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
  - [UPGRADE] BouncyCastle 1.81 -> 1.82
  - [UPGRADE] Adopt MIME4J 0.8.14 (#3032)
  - [UPGRADE] Adopt Tika 3.2.3.0
- - [UPGRADE] Cassandra driver 4.19.0 -> 4.19.1 (#2859)
+ - [UPGRADE] Cassandra driver 4.19.0 -> 4.19.4 (#2859)
  - [UPGRADE] ical4j 4.1.1 -> 4.2.5
  - [UPGRADE] RSpamD 3.12.0 -> 3.14.3 and Kvrocks 2.12.1 -> 2.15.0 (#3027)
  - [UPGRADE] commons-text 1.13.1 -> 1.15.0, commons-configuration2 2.12.0 -> 2.15.0
@@ -219,7 +219,7 @@ Users are recommended to upgrade to 3.9.1 which addresses those issues.
  - [UPGRADE] jsoup 1.20.1 -> 1.23.2
  - [UPGRADE] MIME4J 0.8.13 -> 0.8.15 (#3170)
  - [UPGRADE] Postgres JDBC driver 42.7.7 -> 42.7.13
- - [UPGRADE] Cassandra driver 4.19.0 -> 4.19.4
+ - [UPGRADE] Cassandra driver 4.19.0 -> 4.19.3
  - [UPGRADE] RabbitMQ amqp-client 5.25.0 -> 5.33.1
  - [UPGRADE] angus-mail 2.0.3 -> 2.0.5
  - [UPGRADE] Micrometer core 1.15.1 -> 1.16.7, tracing 1.5.1 -> 1.6.7
