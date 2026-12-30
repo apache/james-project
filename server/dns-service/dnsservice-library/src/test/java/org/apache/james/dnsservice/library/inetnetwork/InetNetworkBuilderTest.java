@@ -19,12 +19,18 @@
 package org.apache.james.dnsservice.library.inetnetwork;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.UnknownHostException;
 
+import org.apache.james.dnsservice.api.DNSService;
+import org.apache.james.dnsservice.api.InMemoryDNSService;
 import org.apache.james.dnsservice.api.mock.DNSFixture;
 import org.apache.james.dnsservice.library.inetnetwork.model.InetNetwork;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 public class InetNetworkBuilderTest {
     private InetNetworkBuilder inetNetworkBuilder;
@@ -60,5 +66,26 @@ public class InetNetworkBuilderTest {
         inetNetwork = inetNetworkBuilder.getFromString(DNSFixture.LOCALHOST_IP_V6_ADDRESS_1);
         assertThat(inetNetwork.toString()).isEqualTo("2781:db8:1234:0:0:0:0:0/48");
 
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"172.16.0.0/33", "172.16.0.0/64", "172.16.0.0/-1"})
+    void getFromStringShouldRefuseAnIpV4PrefixOutOfRange(String network) {
+        inetNetworkBuilder = new InetNetworkBuilder(DNSFixture.DNS_SERVER_IPV4_MOCK);
+
+        assertThatThrownBy(() -> inetNetworkBuilder.getFromString(network))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining(network);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0,0.0.0.0", "1,128.0.0.0", "31,255.255.255.254", "32,255.255.255.255"})
+    void getFromStringShouldAcceptTheIpV4PrefixesInRange(int prefix, String mask) throws Exception {
+        DNSService dnsService = new InMemoryDNSService()
+            .registerMxRecord("0.0.0.0", "0.0.0.0")
+            .registerMxRecord(mask, mask);
+        inetNetworkBuilder = new InetNetworkBuilder(dnsService);
+
+        assertThat(inetNetworkBuilder.getFromString("0.0.0.0/" + prefix).toString()).isEqualTo("0.0.0.0/" + mask);
     }
 }

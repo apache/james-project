@@ -156,6 +156,8 @@ The prefix length of an IPv6 network (`2001:db8::/48`) was turned into a mask of
 or narrower networks than written. It now applies bit by bit, an address without prefix stands for itself (`/128`),
 and a prefix beyond 128 is refused. Review the IPv6 networks of your configuration.
 
+An IPv4 prefix beyond 32, formerly read as another network, is refused too.
+
 ### WebAdmin CORS headers require cors.enable and cors.origin
 
 Date: 23/11/2026

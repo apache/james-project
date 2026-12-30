@@ -212,10 +212,14 @@ public class InetNetworkBuilder {
      * @param netspec
      *            the xxx.xxx.xxx.xxx/yyy format
      * @return addrMask the xxx.xxx.xxx.xxx/yyy.yyy.yyy.yyy format
+     * @throws IllegalArgumentException when the prefix length is not between 0 and 32
      */
     private static String normalizeV4FromCIDR(String netspec) {
-
-        final int bits = 32 - Integer.parseInt(netspec.substring(netspec.indexOf('/') + 1));
+        final int prefixLength = Integer.parseInt(netspec.substring(netspec.indexOf('/') + 1));
+        if (prefixLength < 0 || prefixLength > 32) {
+            throw new IllegalArgumentException("Invalid IPv4 prefix length in " + netspec + ": it should be between 0 and 32");
+        }
+        final int bits = 32 - prefixLength;
 
         final int mask = (bits == 32) ? 0 : 0xFFFFFFFF - ((1 << bits) - 1);
 
