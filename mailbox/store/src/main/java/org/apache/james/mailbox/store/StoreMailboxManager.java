@@ -55,6 +55,7 @@ import org.apache.james.mailbox.exception.MailboxExistsException;
 import org.apache.james.mailbox.exception.MailboxNameException;
 import org.apache.james.mailbox.exception.MailboxNotFoundException;
 import org.apache.james.mailbox.exception.OverQuotaException;
+import org.apache.james.mailbox.exception.TooLongMailboxNameException;
 import org.apache.james.mailbox.exception.UnsupportedRightException;
 import org.apache.james.mailbox.extension.PreDeletionHook;
 import org.apache.james.mailbox.model.Mailbox;
@@ -780,6 +781,7 @@ public class StoreMailboxManager implements MailboxManager {
         // The source and the destination are validated (existence, rights, sub-tree) before any parent is created,
         // so that a refused RENAME creates nothing. Parents are created outside the rename transaction, as CREATE does.
         return fromMailboxPublisher
+            .doOnNext(Throwing.<List<Mailbox>>consumer(mailboxes -> assertRenamedNamesLength(mailboxes, to)).sneakyThrow())
             .flatMap(mailboxes -> {
                 AtomicReference<QuotaUsageMove> usageMove = new AtomicReference<>(QuotaUsageMove.NONE);
                 return createMissingParents(to, toSession, createParents)
@@ -807,6 +809,31 @@ public class StoreMailboxManager implements MailboxManager {
             });
     }
 
+    /**
+     * The sub-mailboxes get a longer name when their parent does: checked before renaming anything, for all of them to be
+     * renamed or none. A name over the limit already can still be shortened.
+     */
+    private void assertRenamedNamesLength(List<Mailbox> mailboxes, MailboxPath to) throws TooLongMailboxNameException {
+        MailboxPath from = mailboxes.get(0).generateAssociatedPath();
+        for (Mailbox mailbox : mailboxesToRename(from, mailboxes)) {
+            String newName = renamed(mailbox.getName(), from, to);
+            if (newName.length() > MAX_MAILBOX_NAME_LENGTH && newName.length() > mailbox.getName().length()) {
+                throw new TooLongMailboxNameException("Renaming '" + from.getName() + "' gives a sub-mailbox a name exceeding the maximum allowed length of "
+                    + MAX_MAILBOX_NAME_LENGTH + " characters");
+            }
+        }
+    }
+
+    // Renaming INBOX renames the INBOX mailbox itself but leaves its sub-mailboxes in place.
+    // The list is sorted shallowest-first, so the first entry is the renamed root.
+    private static List<Mailbox> mailboxesToRename(MailboxPath from, List<Mailbox> mailboxes) {
+        return from.isInbox() ? mailboxes.subList(0, 1) : mailboxes;
+    }
+
+    private static String renamed(String name, MailboxPath from, MailboxPath to) {
+        return to.getName() + name.substring(from.getName().length());
+    }
+
     private Mono<Void> deleteCreatedParents(List<MailboxPath> createdParents) {
         return Flux.fromIterable(Lists.reverse(createdParents))
             .concatMap(parent -> deleteMailboxReactive(parent, createSystemSession(parent.getUser()))
@@ -828,7 +855,7 @@ public class StoreMailboxManager implements MailboxManager {
      */
     private Mono<QuotaUsageMove> quotaUsageToMove(List<Mailbox> mailboxes, MailboxPath to, MailboxSession fromSession, MailboxSession toSession) {
         MailboxPath from = mailboxes.get(0).generateAssociatedPath();
-        List<Mailbox> movedMailboxes = from.isInbox() ? mailboxes.subList(0, 1) : mailboxes;
+        List<Mailbox> movedMailboxes = mailboxesToRename(from, mailboxes);
         MessageMapper messageMapper = mailboxSessionMapperFactory.getMessageMapper(fromSession);
 
         return Mono.zip(Mono.from(quotaRootResolver.getQuotaRootReactive(from)), Mono.from(quotaRootResolver.getQuotaRootReactive(to)))
@@ -920,9 +947,7 @@ public class StoreMailboxManager implements MailboxManager {
     private Mono<List<MailboxRenamedResult>> renameSubMailboxes(MailboxPath newMailboxPath, MailboxMapper mapper,
                                                MailboxPath from, List<Mailbox> mailboxes, MailboxSession fromSession, MailboxSession toSession,
                                                                 AtomicReference<QuotaUsageMove> usageMove) {
-        // Renaming INBOX renames the INBOX mailbox itself but leaves its sub-mailboxes in place.
-        // The list is sorted shallowest-first, so the first entry is the renamed root.
-        List<Mailbox> mailboxesToRename = from.isInbox() ? mailboxes.subList(0, 1) : mailboxes;
+        List<Mailbox> mailboxesToRename = mailboxesToRename(from, mailboxes);
         // The usage to move to another quota root is counted, and the destination quota checked, right before renaming,
         // under the rename lock. This lock only covers the renamed root path (and does nothing on some backends): messages
         // concurrently added or expunged may still make the usage drift.
@@ -936,7 +961,7 @@ public class StoreMailboxManager implements MailboxManager {
         return Flux.fromIterable(mailboxesToRename)
             .concatMap(sub -> {
                 String subOriginalName = sub.getName();
-                String subNewName = newMailboxPath.getName() + subOriginalName.substring(from.getName().length());
+                String subNewName = renamed(subOriginalName, from, newMailboxPath);
                 MailboxPath fromPath = new MailboxPath(from, subOriginalName);
                 sub.setNamespace(newMailboxPath.getNamespace());
                 sub.setName(subNewName);

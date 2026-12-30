@@ -544,6 +544,33 @@ public abstract class MailboxManagerTest<T extends MailboxManager> {
         }
 
         @Test
+        void renamingMailboxShouldRenameNothingWhenASubMailboxGetsOverLimitNameLength() throws Exception {
+            MailboxSession session = mailboxManager.createSystemSession(USER_1);
+            MailboxPath parent = MailboxPath.forUser(USER_1, "a");
+            MailboxPath shortChild = MailboxPath.forUser(USER_1, "a.b");
+            MailboxPath longChild = MailboxPath.forUser(USER_1, "a." + Strings.repeat("c", MailboxManager.MAX_MAILBOX_NAME_LENGTH - 2));
+            mailboxManager.createMailbox(parent, session);
+            mailboxManager.createMailbox(shortChild, session);
+            mailboxManager.createMailbox(longChild, session);
+
+            assertThatThrownBy(() -> mailboxManager.renameMailbox(parent, MailboxPath.forUser(USER_1, "missing.renamed"), session))
+                .isInstanceOf(TooLongMailboxNameException.class);
+
+            assertThat(mailboxManager.list(session)).containsOnly(parent, shortChild, longChild);
+        }
+
+        @Test
+        void renamingInboxShouldIgnoreTheNameLengthOfItsSubMailboxes() throws Exception {
+            MailboxSession session = mailboxManager.createSystemSession(USER_1);
+            MailboxPath longChild = MailboxPath.forUser(USER_1, "INBOX." + Strings.repeat("c", MailboxManager.MAX_MAILBOX_NAME_LENGTH - 6));
+            mailboxManager.createMailbox(MailboxPath.inbox(USER_1), session);
+            mailboxManager.createMailbox(longChild, session);
+
+            assertThatCode(() -> mailboxManager.renameMailbox(MailboxPath.inbox(USER_1), MailboxPath.forUser(USER_1, "longer-than-inbox"), session))
+                .doesNotThrowAnyException();
+        }
+
+        @Test
         void renamingMailboxByIdShouldThrowWhenOverLimitNameLength() throws Exception {
             MailboxSession session = mailboxManager.createSystemSession(USER_1);
 
