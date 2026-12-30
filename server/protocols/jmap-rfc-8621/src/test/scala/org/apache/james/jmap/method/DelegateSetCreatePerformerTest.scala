@@ -23,11 +23,13 @@ import org.apache.james.domainlist.api.DomainList
 import org.apache.james.jmap.core.{AccountId, Id, SetError}
 import org.apache.james.jmap.delegation.{DelegateCreationId, DelegateSetRequest}
 import org.apache.james.mailbox.{DelegatedSendAs, MailboxSessionUtil}
+import org.apache.james.user.api.{DelegationStore, UsersRepository, UsersRepositoryException}
 import org.apache.james.user.memory.{MemoryDelegationStore, MemoryUsersRepository}
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.{mock, when}
 import play.api.libs.json.Json
+import reactor.core.publisher.Mono
 
 class DelegateSetCreatePerformerTest {
   private val bob: Username = Username.of("bob@domain.tld")
@@ -41,6 +43,24 @@ class DelegateSetCreatePerformerTest {
     val testee = new DelegateSetCreatePerformer(new MemoryDelegationStore, usersRepository, mock(classOf[DelegatedSendAs]))
 
     assertThat(create(testee, "absent@other.tld")).isEqualTo(create(testee, "existing@other.tld"))
+  }
+
+  @Test
+  def aFailureToReadTheUsersShouldOnlyFailTheCreation(): Unit = {
+    val usersRepository = mock(classOf[UsersRepository])
+    when(usersRepository.containsReactive(Username.of("alice@domain.tld"))).thenReturn(Mono.error(new UsersRepositoryException("failure")))
+    val testee = new DelegateSetCreatePerformer(new MemoryDelegationStore, usersRepository, mock(classOf[DelegatedSendAs]))
+
+    assertThat(create(testee, "alice@domain.tld").`type`).isEqualTo(SetError.serverFailValue)
+  }
+
+  @Test
+  def aFailureToReadTheDelegationsShouldOnlyFailTheCreation(): Unit = {
+    val delegationStore = mock(classOf[DelegationStore])
+    when(delegationStore.authorizedUsers(bob)).thenReturn(Mono.error[Username](new UsersRepositoryException("failure")))
+    val testee = new DelegateSetCreatePerformer(delegationStore, mock(classOf[UsersRepository]), mock(classOf[DelegatedSendAs]))
+
+    assertThat(create(testee, "alice@domain.tld").`type`).isEqualTo(SetError.serverFailValue)
   }
 
   private def create(testee: DelegateSetCreatePerformer, username: String): SetError = {

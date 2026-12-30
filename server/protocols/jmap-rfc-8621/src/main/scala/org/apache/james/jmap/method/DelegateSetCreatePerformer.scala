@@ -120,6 +120,7 @@ class DelegateSetCreatePerformer @Inject()(delegationStore: DelegationStore,
             .flatMap(_ => addDelegation(delegateCreationId, request, isDelegated, mailboxSession))
             .switchIfEmpty(SMono.just[CreationResult](CreationFailure(delegateCreationId, new UserDoesNotExistException(request.username))))
         })
+      .onErrorResume(e => SMono.just[CreationResult](CreationFailure(delegateCreationId, e)))
 
   private def addDelegation(delegateCreationId: DelegateCreationId, request: DelegateCreationRequest, isDelegated: Boolean, mailboxSession: MailboxSession): SMono[CreationResult] =
     // The restriction comes first, so that a failure does not grant more than requested
@@ -134,7 +135,6 @@ class DelegateSetCreatePerformer @Inject()(delegationStore: DelegationStore,
           "sendAs", request.isSendAs.toString))
         .log("Delegation added."))))
       .`then`(SMono.just[CreationResult](CreationSuccess(delegateCreationId, evaluateCreationResponse(request, mailboxSession))))
-      .onErrorResume(e => SMono.just[CreationResult](CreationFailure(delegateCreationId, e)))
 
   private def isDelegated(delegator: Username, delegatee: Username): SMono[Boolean] =
     SFlux(delegationStore.authorizedUsers(delegator))
