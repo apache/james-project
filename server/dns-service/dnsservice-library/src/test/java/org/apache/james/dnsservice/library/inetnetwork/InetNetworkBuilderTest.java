@@ -69,13 +69,13 @@ public class InetNetworkBuilderTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"172.16.0.0/33", "172.16.0.0/64", "172.16.0.0/-1"})
-    void getFromStringShouldRefuseAnIpV4PrefixOutOfRange(String network) {
+    @ValueSource(strings = {"172.16.0.0/33", "172.16.0.0/64", "172.16.0.0/-1", "172.16.0.0/", "172.16.0.0/abc", "172.16.0.0/99999999999"})
+    void getFromStringShouldRefuseAnInvalidIpV4Prefix(String network) {
         inetNetworkBuilder = new InetNetworkBuilder(DNSFixture.DNS_SERVER_IPV4_MOCK);
 
         assertThatThrownBy(() -> inetNetworkBuilder.getFromString(network))
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining(network);
+            .hasMessageContaining("prefix length in " + network + ": it should be between 0 and 32");
     }
 
     @ParameterizedTest
