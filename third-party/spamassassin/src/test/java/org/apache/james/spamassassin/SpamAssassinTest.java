@@ -200,9 +200,18 @@ class SpamAssassinTest {
         mailet.service(mail);
 
         assertThat(mail.getMessage().getHeader(SpamAssassinResult.FLAG_MAIL.asString())).isNull();
-        assertThat(mail.getPerRecipientSpecificHeaders().getHeadersForRecipient(new MailAddress("user1@exemple.com")))
-            .extracting(PerRecipientHeaders.Header::getValue)
-            .contains("YES");
+        assertThat(mail.getPerRecipientSpecificHeaders())
+            .isEqualTo(new PerRecipientHeaders()
+                .addHeaderForRecipient(
+                    PerRecipientHeaders.Header.builder()
+                        .name(SpamAssassinResult.FLAG_MAIL.asString())
+                        .value("YES"),
+                    new MailAddress("user1@exemple.com"))
+                .addHeaderForRecipient(
+                    PerRecipientHeaders.Header.builder()
+                        .name(SpamAssassinResult.STATUS_MAIL.asString())
+                        .value("Yes, hits=1000 required=5"),
+                    new MailAddress("user1@exemple.com")));
     }
 
     @Test

@@ -28,6 +28,7 @@ import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.net.Socket;
 import java.net.UnknownHostException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -40,6 +41,7 @@ import jakarta.mail.internet.MimeMessage;
 import org.apache.commons.io.IOUtils;
 import org.apache.james.core.Username;
 import org.apache.james.metrics.api.MetricFactory;
+import org.apache.mailet.AttributeName;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -67,6 +69,20 @@ public class SpamAssassinInvoker {
     private static final Pattern VERDICT = Pattern.compile(
         "Spam:\\s*(?<spam>true|false)\\s*;\\s*(?<hits>[^\\s/]+)\\s*/\\s*(?<requiredHits>[^\\s/]+)\\s*", Pattern.CASE_INSENSITIVE);
     private static final String CRLF = "\r\n";
+    // The reply to CHECK is a status line and a few headers
+    private static final int MAX_REPLY_LINES = 32;
+
+    /**
+     * Scanned or not, the mail does not keep a verdict the sender may have written
+     */
+    static void removeSenderVerdict(MimeMessage message) throws MessagingException {
+        for (AttributeName verdict : ImmutableList.of(SpamAssassinResult.FLAG_MAIL, SpamAssassinResult.STATUS_MAIL)) {
+            if (message.getHeader(verdict.asString()) != null) {
+                // No saveChanges: it parses the body, and fails when it is malformed
+                message.removeHeader(verdict.asString());
+            }
+        }
+    }
 
     private final MetricFactory metricFactory;
     private final String spamdHost;
@@ -137,8 +153,10 @@ public class SpamAssassinInvoker {
             out.flush();
             socket.shutdownOutput();
 
-            List<String> reply = in.lines().collect(ImmutableList.toImmutableList());
-            SpamAssassinResult spamAssassinResult = reply.stream()
+            List<String> reply = new ArrayList<>();
+            SpamAssassinResult spamAssassinResult = in.lines()
+                .limit(MAX_REPLY_LINES)
+                .peek(reply::add)
                 .flatMap(line -> parseVerdict(line).stream())
                 .findFirst()
                 .orElseGet(() -> {
