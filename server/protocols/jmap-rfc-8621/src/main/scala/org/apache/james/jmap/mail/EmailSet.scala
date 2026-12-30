@@ -35,7 +35,7 @@ import org.apache.james.jmap.core.{AccountId, IdOrCreationReference, SetError, T
 import org.apache.james.jmap.mail.Disposition.INLINE
 import org.apache.james.jmap.mail.EmailCreationRequest.KEYWORD_DRAFT
 import org.apache.james.jmap.method.{SetRequest, WithAccountId}
-import org.apache.james.jmap.routes.{Blob, BlobNotFoundException, BlobResolvers, UploadedBlob}
+import org.apache.james.jmap.routes.{AttachmentBlob, Blob, BlobNotFoundException, BlobResolvers, UploadedBlob}
 import org.apache.james.mailbox.MailboxSession
 import org.apache.james.mailbox.model.{Cid, MessageId}
 import org.apache.james.mime4j.codec.EncoderUtil.Usage
@@ -292,7 +292,13 @@ case class EmailCreationRequest(mailboxIds: MailboxIds,
   private def missingBlobIds(blobResolvers: BlobResolvers, mailboxSession: MailboxSession): SMono[List[BlobId]] =
     SFlux.fromIterable(referencedBlobIds)
       .concatMap(blobId => blobResolvers.resolve(blobId, mailboxSession)
-        .map[Option[BlobId]](_ => None)
+        .map[Option[BlobId]] {
+          // the content of an attachment is already open once resolved
+          case attachment: AttachmentBlob =>
+            attachment.content.close()
+            None
+          case _ => None
+        }
         .onErrorResume {
           case _: BlobNotFoundException => SMono.just[Option[BlobId]](Some(blobId))
           case e => SMono.error[Option[BlobId]](e)
