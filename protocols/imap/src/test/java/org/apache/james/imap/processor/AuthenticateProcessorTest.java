@@ -37,6 +37,7 @@ import java.util.Optional;
 
 import org.apache.james.core.Username;
 import org.apache.james.imap.api.message.response.ImapResponseMessage;
+import org.apache.james.imap.api.message.response.StatusResponse;
 import org.apache.james.imap.api.process.ImapLineHandler;
 import org.apache.james.imap.api.process.ImapProcessor;
 import org.apache.james.imap.encode.FakeImapSession;
@@ -49,6 +50,7 @@ import org.apache.james.mailbox.MailboxManager;
 import org.apache.james.metrics.tests.RecordingMetricFactory;
 import org.apache.james.protocols.api.sasl.SaslAuthenticator;
 import org.apache.james.protocols.api.sasl.SaslExchange;
+import org.apache.james.protocols.api.sasl.SaslFailure;
 import org.apache.james.protocols.api.sasl.SaslIdentity;
 import org.apache.james.protocols.api.sasl.SaslInitialRequest;
 import org.apache.james.protocols.api.sasl.SaslMechanism;
@@ -179,6 +181,28 @@ class AuthenticateProcessorTest {
         new RecordingMetricFactory(),
         PathConverter.Factory.DEFAULT,
         new JamesSaslAuthenticator(mock(Authenticator.class), mock(Authorizator.class)));
+
+    @Test
+    void delegationFailuresShouldAllGetTheSameAnswer() {
+        Username target = Username.of("target@example.com");
+
+        assertThat(answerTo(SaslFailure.userDoesNotExist(USER, target, "unknown")))
+            .isEqualTo(answerTo(SaslFailure.delegationForbidden(USER, target, "forbidden")));
+    }
+
+    private String answerTo(SaslFailure failure) {
+        SaslExchange exchange = mock(SaslExchange.class);
+        when(exchange.firstStep()).thenReturn(new SaslStep.Failure(failure));
+        testee.configureSaslMechanisms(ImmutableList.of(new TestSaslMechanism(exchange)));
+        ImapProcessor.Responder responder = mock(ImapProcessor.Responder.class);
+
+        testee.processRequest(new AuthenticateRequest(BROKEN_MECHANISM, TAG), new FakeImapSession(), responder);
+
+        ArgumentCaptor<ImapResponseMessage> captor = ArgumentCaptor.forClass(ImapResponseMessage.class);
+        verify(responder).respond(captor.capture());
+        StatusResponse response = (StatusResponse) captor.getValue();
+        return response.getServerResponseType() + " " + response.getTextKey().getDefaultValue();
+    }
 
     @Test
     void processRequestShouldCloseExchangeWhenFirstStepThrows() {

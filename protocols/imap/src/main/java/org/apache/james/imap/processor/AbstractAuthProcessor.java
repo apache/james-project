@@ -105,7 +105,8 @@ public abstract class AbstractAuthProcessor<R extends ImapRequest> extends Abstr
             authFailure(session, request, responder, HumanReadableText.INVALID_CREDENTIALS, Optional.of(authenticateUser),
                 Optional.of(delegatorUser), "Password authentication with delegation failed because of bad credentials.");
         } catch (UserDoesNotExistException e) {
-            authFailure(session, request, responder, HumanReadableText.USER_DOES_NOT_EXIST, Optional.of(authenticateUser),
+            // Answered as a forbidden delegation: only the logs tell them apart
+            authFailure(session, request, responder, HumanReadableText.DELEGATION_FORBIDDEN, Optional.of(authenticateUser),
                 Optional.of(delegatorUser), "Delegation target user does not exist.");
         } catch (ForbiddenDelegationException e) {
             authFailure(session, request, responder, HumanReadableText.DELEGATION_FORBIDDEN, Optional.of(authenticateUser),
@@ -149,9 +150,8 @@ public abstract class AbstractAuthProcessor<R extends ImapRequest> extends Abstr
                 failure.authenticationId(), failure.authorizationId(), failure.reason());
             case INVALID_CREDENTIALS -> authFailure(session, request, responder, HumanReadableText.INVALID_CREDENTIALS,
                 failure.authenticationId(), failure.authorizationId(), failure.reason());
-            case USER_DOES_NOT_EXIST -> authFailure(session, request, responder, HumanReadableText.USER_DOES_NOT_EXIST,
-                failure.authenticationId(), failure.authorizationId(), failure.reason());
-            case DELEGATION_FORBIDDEN -> authFailure(session, request, responder, HumanReadableText.DELEGATION_FORBIDDEN,
+            // Same answer: only the logs tell them apart
+            case USER_DOES_NOT_EXIST, DELEGATION_FORBIDDEN -> authFailure(session, request, responder, HumanReadableText.DELEGATION_FORBIDDEN,
                 failure.authenticationId(), failure.authorizationId(), failure.reason());
             case SERVER_ERROR -> {
                 failure.cause()
