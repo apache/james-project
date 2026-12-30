@@ -29,6 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.text.ParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import org.apache.james.imap.api.ImapConstants;
 import org.apache.james.imap.message.response.FetchResponse;
@@ -55,6 +56,7 @@ import com.google.common.base.CharMatcher;
 public final class EnvelopeBuilder {
     private static final Logger LOGGER = LoggerFactory.getLogger(EnvelopeBuilder.class);
     private static final CharMatcher PRINTABLE_ASCII = CharMatcher.inRange(' ', '~').or(CharMatcher.is('\t'));
+    private static final Pattern FOLD = Pattern.compile("[\r\n][ \t]++");
     private static final CharMatcher LATIN_1 = CharMatcher.inRange((char) 0, (char) 0xFF);
 
     public FetchResponse.Envelope buildEnvelope(Headers headers) throws MailboxException {
@@ -92,7 +94,15 @@ public final class EnvelopeBuilder {
         }
         // ENVELOPE header values must be unfolded
         // See IMAP-269
-        return MimeUtil.unfold(value);
+        return unfold(value);
+    }
+
+    /**
+     * Replaces each fold, with the spaces and tabs that start the next line, by a single space (see IMAP-327): mime4j
+     * keeps these, and removes the other line breaks.
+     */
+    private String unfold(String value) {
+        return MimeUtil.unfold(FOLD.matcher(value).replaceAll(" "));
     }
 
     private FetchResponse.Envelope.Address[] buildAddresses(Headers message, String headerName, FetchResponse.Envelope.Address[] defaults) throws MailboxException {
@@ -116,7 +126,7 @@ public final class EnvelopeBuilder {
         }
         // We need to unfold the header line.
         // See https://issues.apache.org/jira/browse/IMAP-154
-        String value = MimeUtil.unfold(header.getValue());
+        String value = unfold(header.getValue());
         if ("".equals(value.trim())) {
             return null;
         }
