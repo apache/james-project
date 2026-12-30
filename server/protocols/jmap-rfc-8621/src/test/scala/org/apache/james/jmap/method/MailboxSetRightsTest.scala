@@ -100,6 +100,16 @@ class MailboxSetRightsTest {
     assertThat(destroy(shared).`type`.value).isEqualTo("mailboxHasChild")
   }
 
+  @Test
+  def destroyWithoutTheRightToLookupShouldAnswerNotFoundWithoutNamingTheMailbox(): Unit = {
+    val hidden = sharedWithBob("hidden", Right.Read)
+
+    val error = destroy(hidden)
+
+    assertThat(error.`type`).isEqualTo(SetError.notFoundValue)
+    assertThat(error.description.toString).doesNotContain("#private")
+  }
+
   private def create(name: String): MailboxId = mailboxManager.createMailbox(MailboxPath.forUser(alice, name), aliceSession).get()
 
   private def sharedWithBob(name: String, rights: Right*): MailboxId = {
