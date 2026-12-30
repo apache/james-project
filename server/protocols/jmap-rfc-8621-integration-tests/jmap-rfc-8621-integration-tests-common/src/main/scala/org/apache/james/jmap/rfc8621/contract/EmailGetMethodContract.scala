@@ -2968,7 +2968,7 @@ trait EmailGetMethodContract {
 
   @ParameterizedTest
   @ValueSource(strings = Array("properties", "bodyProperties"))
-  def forbiddenHeaderFormsShouldFail(name: String): Unit = {
+  def forbiddenHeaderFormsShouldBeToleratedByDefault(name: String): Unit = {
     val request: String =
       s"""{
          |  "using": [
@@ -2996,18 +2996,9 @@ trait EmailGetMethodContract {
       .body
       .asString
 
-    assertThatJson(response).isEqualTo(
-      s"""{
-         |    "sessionState": "${SESSION_STATE.value}",
-         |    "methodResponses": [[
-         |            "error",
-         |            {
-         |                "type": "invalidArguments",
-         |                "description": "The following $name [header:From:asDate, header:Subject:asDate] use a form that is forbidden for their header field."
-         |            },
-         |            "c1"
-         |        ]]
-         |}""".stripMargin)
+    assertThatJson(response)
+      .inPath("methodResponses[0][0]")
+      .isEqualTo("\"Email/get\"")
   }
 
   @ParameterizedTest

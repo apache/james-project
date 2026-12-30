@@ -19,7 +19,8 @@
 
 package org.apache.james.jmap.json
 
-import org.apache.james.jmap.json.EmailSetSerializerTest.SERIALIZER
+import org.apache.james.jmap.core.JmapRfc8621Configuration.LOCALHOST_CONFIGURATION
+import org.apache.james.jmap.json.EmailSetSerializerTest.{SERIALIZER, STRICT_SERIALIZER}
 import org.apache.james.jmap.mail.EmailCreationRequest
 import org.apache.james.mailbox.model.{TestId, TestMessageId}
 import org.scalatest.matchers.should.Matchers
@@ -27,7 +28,9 @@ import org.scalatest.wordspec.AnyWordSpec
 import play.api.libs.json.{JsError, JsFalse, JsObject, JsResult, Json}
 
 object EmailSetSerializerTest {
-  val SERIALIZER: EmailSetSerializer = new EmailSetSerializer(new TestMessageId.Factory, new TestId.Factory)
+  val SERIALIZER: EmailSetSerializer = new EmailSetSerializer(new TestMessageId.Factory, new TestId.Factory, LOCALHOST_CONFIGURATION)
+  val STRICT_SERIALIZER: EmailSetSerializer = new EmailSetSerializer(new TestMessageId.Factory, new TestId.Factory,
+    LOCALHOST_CONFIGURATION.copy(tolerateForbiddenHeaderForms = false))
 }
 
 class EmailSetSerializerTest extends AnyWordSpec with Matchers {
@@ -59,6 +62,22 @@ class EmailSetSerializerTest extends AnyWordSpec with Matchers {
 
     "bound the errors reported for a reset of the mailboxIds" in {
       errorMessage(SERIALIZER.deserializeEmailSetUpdate(Json.obj("mailboxIds" -> invalidEntries))).length should be < MAX_MESSAGE_LENGTH
+    }
+
+    "accept forbidden header forms legacy clients can use when tolerated" in {
+      List("header:To:asText", "header:Received:asText", "header:List-Post:asText").foreach(property => {
+        val request = Json.parse(s"""{"mailboxIds":{"1":true},"$property":"value"}""")
+        SERIALIZER.deserializeCreationRequest(request).isSuccess shouldBe true
+        STRICT_SERIALIZER.deserializeCreationRequest(request).isError shouldBe true
+      })
+    }
+
+    "reject the forbidden header forms legacy clients can not use" in {
+      List("header:To:asMessageIds", "header:Date:asURLs").foreach(property => {
+        val request = Json.parse(s"""{"mailboxIds":{"1":true},"$property":["value"]}""")
+        SERIALIZER.deserializeCreationRequest(request).isError shouldBe true
+        STRICT_SERIALIZER.deserializeCreationRequest(request).isError shouldBe true
+      })
     }
 
     "Request should be success" in {

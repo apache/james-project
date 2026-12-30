@@ -166,6 +166,8 @@ object EmailHeaderName {
   // Every header field defined in RFC 5322 or RFC 2369. The other ones, List-Id included, can be used with any form.
   val STANDARD_NAMES: Set[EmailHeaderName] = TEXT_NAMES ++ ADDRESSES_NAMES ++ MESSAGE_ID_NAMES ++ DATE_NAMES ++ URL_NAMES ++
     Set("Return-Path", "Received").map(EmailHeaderName(_))
+  // The header fields whose forms Email/set checks for legacy clients
+  val LEGACY_CHECKED_NAMES: Set[EmailHeaderName] = Set(SENDER, FROM, TO, CC, BCC, REPLY_TO, REFERENCES, MESSAGE_ID, IN_REPLY_TO, DATE)
 }
 
 case class EmailHeaderName(value: String) extends AnyVal

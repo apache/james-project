@@ -75,4 +75,35 @@ class SpecificHeaderRequestTest {
     "header:X-Custom:asDate"))
   def validateShouldAcceptAllowedForms(property: String): Unit =
     assertThat(isValid(property)).isTrue
+
+  private def isValidForLegacyClients(property: String): Boolean =
+    SpecificHeaderRequest.from(NonEmptyString.unsafeFrom(property))
+      .fold(_ => false, _.validateForLegacyClients.isRight)
+
+  @ParameterizedTest
+  @ValueSource(strings = Array(
+    "header:From:asDate",
+    "header:From:asDate:all",
+    "header:To:asMessageIds",
+    "header:Cc:asURLs",
+    "header:Date:asAddresses",
+    "header:Date:asGroupedAddresses",
+    "header:Message-Id:asDate",
+    "header:References:asAddresses"))
+  def validateForLegacyClientsShouldRejectTheFormsEmailSetAlwaysRejected(property: String): Unit =
+    assertThat(isValidForLegacyClients(property)).isFalse
+
+  @ParameterizedTest
+  @ValueSource(strings = Array(
+    "header:From:asAddresses",
+    "header:from:asDate",
+    "header:From:asText",
+    "header:Date:asText",
+    "header:Subject:asDate",
+    "header:Resent-From:asDate",
+    "header:Received:asText",
+    "header:List-Help:asDate",
+    "header:X-Custom:asDate"))
+  def validateForLegacyClientsShouldAcceptTheOtherForms(property: String): Unit =
+    assertThat(isValidForLegacyClients(property)).isTrue
 }

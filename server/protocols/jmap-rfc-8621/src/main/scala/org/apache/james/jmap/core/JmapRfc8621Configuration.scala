@@ -67,6 +67,7 @@ object JmapConfigProperties {
   val SEND_EXTRA_VALIDATIONS_PROPERTY: String = "send.extra.validations"
   val SEND_MAX_RCPT_PROPERTY: String = "send.max.rcpt"
   val IDENTITY_MAX_ADDRESSES_PROPERTY: String = "identity.max.addresses"
+  val TOLERATE_FORBIDDEN_HEADER_FORMS_PROPERTY: String = "email.forbidden.header.forms.tolerated"
 }
 
 object JmapRfc8621Configuration {
@@ -143,6 +144,7 @@ object JmapRfc8621Configuration {
         .orElse(ImmutableList.of()),
       maxRecipientsOnSend = positiveOrZeroInt(configuration, SEND_MAX_RCPT_PROPERTY, SEND_MAX_RCPT_DEFAULT),
       maxAddressesInIdentity = positiveOrZeroInt(configuration, IDENTITY_MAX_ADDRESSES_PROPERTY, IDENTITY_MAX_ADDRESSES_DEFAULT),
+      tolerateForbiddenHeaderForms = configuration.getBoolean(TOLERATE_FORBIDDEN_HEADER_FORMS_PROPERTY, true),
       webPushEnabled = configuration.getBoolean(WEB_PUSH_ENABLED_PROPERTY, true),
       maxTimeoutSeconds = Optional.ofNullable(configuration.getInteger(WEB_PUSH_MAX_TIMEOUT_SECONDS_PROPERTY, null)).map(Integer2int).toScala,
       maxConnections = Optional.ofNullable(configuration.getInteger(WEB_PUSH_MAX_CONNECTIONS_PROPERTY, null)).map(Integer2int).toScala,
@@ -205,7 +207,8 @@ case class JmapRfc8621Configuration(urlPrefixString: String,
                                     requestMaxTokens: Int = REQUEST_MAX_TOKENS_DEFAULT,
                                     maxRecipientsOnSend: Int = SEND_MAX_RCPT_DEFAULT,
                                     maxAddressesInIdentity: Int = IDENTITY_MAX_ADDRESSES_DEFAULT,
-                                    maxPushSubscriptionsPerUser: Int = WEB_PUSH_MAX_SUBSCRIPTIONS_PER_USER_DEFAULT) {
+                                    maxPushSubscriptionsPerUser: Int = WEB_PUSH_MAX_SUBSCRIPTIONS_PER_USER_DEFAULT,
+                                    tolerateForbiddenHeaderForms: Boolean = true) {
 
   // The most keys of an object of the arguments of a method call, at any depth: at least the number of objects a call can
   // get, set or import. Arrays can be longer.

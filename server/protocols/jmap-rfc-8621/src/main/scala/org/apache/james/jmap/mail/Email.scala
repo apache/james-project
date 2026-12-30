@@ -36,7 +36,7 @@ import org.apache.james.jmap.api.model.Preview
 import org.apache.james.jmap.api.model.Size.{Size, sanitizeSize}
 import org.apache.james.jmap.api.projections.{MessageFastViewPrecomputedProperties, MessageFastViewProjection}
 import org.apache.james.jmap.core.Id.{Id, IdConstraint}
-import org.apache.james.jmap.core.{Properties, UTCDate}
+import org.apache.james.jmap.core.{JmapRfc8621Configuration, Properties, UTCDate}
 import org.apache.james.jmap.mail.BracketHeader.sanitize
 import org.apache.james.jmap.mail.Disposition.ATTACHMENT
 import org.apache.james.jmap.mail.EmailFullViewFactory.extractBodyValues
@@ -97,7 +97,7 @@ object Email {
       .collectFirst { case (name, count) if count > maximum => new IllegalArgumentException(s"Too many items in `$name`. Got $count items instead of maximum $maximum.") }
       .toLeft(())
 
-  def validateProperties(properties: Option[Properties]): Either[IllegalArgumentException, Properties] =
+  def validateProperties(properties: Option[Properties], configuration: JmapRfc8621Configuration): Either[IllegalArgumentException, Properties] =
     properties match {
       case None => scala.Right(Email.defaultProperties)
       case Some(properties) =>
@@ -111,11 +111,11 @@ object Email {
         if (invalidProperties.nonEmpty) {
           Left(new IllegalArgumentException(s"The following properties [${invalidProperties.map(p => p.value).mkString(", ")}] do not exist."))
         } else {
-          validateHeaderForms("properties", properties).map(_ ++ Email.idProperty)
+          validateHeaderForms("properties", properties, configuration).map(_ ++ Email.idProperty)
         }
     }
 
-  def validateBodyProperties(bodyProperties: Option[Properties]): Either[IllegalArgumentException, Properties] =
+  def validateBodyProperties(bodyProperties: Option[Properties], configuration: JmapRfc8621Configuration): Either[IllegalArgumentException, Properties] =
     bodyProperties match {
       case None => scala.Right(EmailBodyPart.defaultProperties)
       case Some(properties) =>
@@ -129,18 +129,18 @@ object Email {
         if (invalidProperties.nonEmpty) {
           Left(new IllegalArgumentException(s"The following bodyProperties [${invalidProperties.map(p => p.value).mkString(", ")}] do not exist."))
         } else {
-          validateHeaderForms("bodyProperties", properties)
+          validateHeaderForms("bodyProperties", properties, configuration)
         }
     }
 
-  // RFC 8621 section 4.1.2: fetching a form that is forbidden for a header field rejects the method call
-  private def validateHeaderForms(name: String, properties: Properties): Either[IllegalArgumentException, Properties] = {
+  // RFC 8621 section 4.1.2: fetching a form that is forbidden for a header field rejects the method call, unless legacy clients are tolerated
+  private def validateHeaderForms(name: String, properties: Properties, configuration: JmapRfc8621Configuration): Either[IllegalArgumentException, Properties] = {
     val forbiddenProperties: Seq[String] = properties.specificHeaders
       .filter(_.validate.isLeft)
       .map(_.property.value)
       .sorted
 
-    if (forbiddenProperties.nonEmpty) {
+    if (forbiddenProperties.nonEmpty && !configuration.tolerateForbiddenHeaderForms) {
       Left(new IllegalArgumentException(s"The following $name [${forbiddenProperties.mkString(", ")}] use a form that is forbidden for their header field."))
     } else {
       scala.Right(properties)

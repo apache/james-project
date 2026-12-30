@@ -196,6 +196,12 @@ for the validations the {server-name} ships. The shipped configuration enables `
 for an identity. 0 disables the limit. Beyond it the creation or the update is rejected with `tooLarge`. Identities already
 stored with more addresses are kept: their other properties can still be updated, and they can be destroyed.
 
+| email.forbidden.header.forms.tolerated
+| Optional boolean. Defaults to true. RFC 8621 section 4.1.2 forbids some forms for some header fields, for instance
+`header:Subject:asDate`. When true, `Email/get` and `Email/parse` accept these forms, and `Email/set` only rejects the
+ones of the address, message id and date header fields, `asText` excepted, so that legacy clients keep working.
+When false, all three methods reject every forbidden form with `invalidArguments`, as the RFC requires.
+
 | disabled.capabilities
 | Optional, defaults to empty. Coma separated list of JMAP capabilities to reject.
 This allows to prevent users from using some specific JMAP extensions.

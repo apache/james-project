@@ -26,7 +26,7 @@ import eu.timepit.refined.types.string.NonEmptyString
 import jakarta.inject.Inject
 import org.apache.james.jmap.api.model.{EmailAddress, EmailerName}
 import org.apache.james.jmap.core.Id.IdConstraint
-import org.apache.james.jmap.core.{Id, SetError, UTCDate, UuidState}
+import org.apache.james.jmap.core.{Id, JmapRfc8621Configuration, SetError, UTCDate, UuidState}
 import org.apache.james.jmap.mail.KeywordsFactory.STRICT_KEYWORDS_FACTORY
 import org.apache.james.jmap.mail.{AddressesHeaderValue, AllHeaderValues, AsAddresses, AsDate, AsGroupedAddresses, AsMessageIds, AsRaw, AsText, AsURLs, Attachment, BlobId, Charset, ClientBody, ClientBodyWithoutHeaders, ClientCid, ClientEmailBodyValue, ClientEmailBodyValueWithoutHeaders, ClientPartId, DateHeaderValue, DestroyIds, Disposition, EmailAddressGroup, EmailCreationId, EmailCreationRequest, EmailCreationResponse, EmailHeader, EmailHeaderName, EmailHeaderValue, EmailImport, EmailImportRequest, EmailImportResponse, EmailSetRequest, EmailSetResponse, EmailSetUpdate, GroupName, GroupedAddressesHeaderValue, HeaderMessageId, HeaderURL, IsEncodingProblem, IsTruncated, Keyword, Keywords, Language, Languages, Location, MailboxIds, MessageIdsHeaderValue, Name, ParseOption, RawHeaderValue, SpecificHeaderRequest, Subject, TextHeaderValue, ThreadId, Type, URLsHeaderValue, UncheckedAddressesHeaderValue, UncheckedEmail, UncheckedEmailAddress, UnparsedMessageId}
 import org.apache.james.mailbox.model.{MailboxId, MessageId}
@@ -34,7 +34,7 @@ import play.api.libs.json.{Format, JsArray, JsBoolean, JsError, JsNull, JsObject
 
 import scala.util.Try
 
-class EmailSetSerializer @Inject()(messageIdFactory: MessageId.Factory, mailboxIdFactory: MailboxId.Factory) {
+class EmailSetSerializer @Inject()(messageIdFactory: MessageId.Factory, mailboxIdFactory: MailboxId.Factory, configuration: JmapRfc8621Configuration) {
   object EmailSetUpdateReads {
     def reads(jsObject: JsObject): JsResult[EmailSetUpdate] =
       asEmailSetUpdate(jsObject.value.map {
@@ -307,12 +307,19 @@ class EmailSetSerializer @Inject()(messageIdFactory: MessageId.Factory, mailboxI
         refinedName.left.map(e => new IllegalArgumentException(e))
           .flatMap(property => SpecificHeaderRequest.from(property)
             .left.map(_ => new IllegalArgumentException(s"$name is an invalid specific header")))
-          .flatMap(_.validate)
+          .flatMap(validateHeaderForm)
           .flatMap(validateHeaderName)
           .flatMap(specificHeaderRequest => asReads(specificHeaderRequest)
             .reads(value).asEither.left.map(ResponseSerializer.asUnserializedException)
             .map(headerValue => EmailHeader(EmailHeaderName(specificHeaderRequest.headerName), headerValue)))
     }.sequence
+
+  private def validateHeaderForm(specificHeaderRequest: SpecificHeaderRequest): Either[IllegalArgumentException, SpecificHeaderRequest] =
+    if (configuration.tolerateForbiddenHeaderForms) {
+      specificHeaderRequest.validateForLegacyClients
+    } else {
+      specificHeaderRequest.validate
+    }
 
   // RFC 5322 section 2.2: a field name is made of printable US-ASCII characters (33 to 126) except colon
   private def isFieldNameChar(c: Char): Boolean = c >= '!' && c <= '~' && c != ':'
