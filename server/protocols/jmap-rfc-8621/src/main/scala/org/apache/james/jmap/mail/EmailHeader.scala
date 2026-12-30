@@ -155,8 +155,17 @@ object EmailHeaderName {
   val MESSAGE_ID: EmailHeaderName = EmailHeaderName("Message-Id")
   val IN_REPLY_TO: EmailHeaderName = EmailHeaderName("In-Reply-To")
 
-  val MESSAGE_ID_NAMES = Set(REFERENCES, MESSAGE_ID, IN_REPLY_TO)
-  val ADDRESSES_NAMES = Set(SENDER, FROM, TO, CC, BCC, REPLY_TO)
+  // Header fields each parsed form can be used with, see RFC 8621 section 4.1.2
+  val TEXT_NAMES: Set[EmailHeaderName] = Set("Subject", "Comments", "Keywords").map(EmailHeaderName(_))
+  val ADDRESSES_NAMES: Set[EmailHeaderName] = Set(SENDER, FROM, TO, CC, BCC, REPLY_TO) ++
+    Set("Resent-From", "Resent-Sender", "Resent-Reply-To", "Resent-To", "Resent-Cc", "Resent-Bcc").map(EmailHeaderName(_))
+  val MESSAGE_ID_NAMES: Set[EmailHeaderName] = Set(REFERENCES, MESSAGE_ID, IN_REPLY_TO, EmailHeaderName("Resent-Message-ID"))
+  val DATE_NAMES: Set[EmailHeaderName] = Set(DATE, EmailHeaderName("Resent-Date"))
+  val URL_NAMES: Set[EmailHeaderName] = Set("List-Help", "List-Unsubscribe", "List-Subscribe", "List-Post", "List-Owner", "List-Archive")
+    .map(EmailHeaderName(_))
+  // Every header field defined in RFC 5322 or RFC 2369. The other ones, List-Id included, can be used with any form.
+  val STANDARD_NAMES: Set[EmailHeaderName] = TEXT_NAMES ++ ADDRESSES_NAMES ++ MESSAGE_ID_NAMES ++ DATE_NAMES ++ URL_NAMES ++
+    Set("Return-Path", "Received").map(EmailHeaderName(_))
 }
 
 case class EmailHeaderName(value: String) extends AnyVal

@@ -550,7 +550,7 @@ trait EmailParseMethodContract {
 
   @ParameterizedTest
   @ValueSource(strings = Array("properties", "bodyProperties"))
-  def forbiddenHeaderFormShouldFail(name: String): Unit = {
+  def forbiddenHeaderFormsShouldFail(name: String): Unit = {
     val request: String =
       s"""{
          |  "using": [
@@ -561,7 +561,7 @@ trait EmailParseMethodContract {
          |    {
          |      "accountId": "$bobAccountId",
          |      "blobIds": [],
-         |      "$name": ["header:From:asDate"]
+         |      "$name": ["header:Subject:asDate", "header:Subject:asText", "header:From:asDate"]
          |    },
          |    "c1"]]
          |}""".stripMargin
@@ -585,7 +585,7 @@ trait EmailParseMethodContract {
          |            "error",
          |            {
          |                "type": "invalidArguments",
-         |                "description": "header:From:asDate is forbidden: this form can not be used with the From header field"
+         |                "description": "The following $name [header:From:asDate, header:Subject:asDate] use a form that is forbidden for their header field."
          |            },
          |            "c1"
          |        ]]

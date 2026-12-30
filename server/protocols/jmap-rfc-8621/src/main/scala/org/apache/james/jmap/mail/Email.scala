@@ -41,7 +41,7 @@ import org.apache.james.jmap.mail.BracketHeader.sanitize
 import org.apache.james.jmap.mail.Disposition.ATTACHMENT
 import org.apache.james.jmap.mail.EmailFullViewFactory.extractBodyValues
 import org.apache.james.jmap.mail.EmailGetRequest.MaxBodyValueBytes
-import org.apache.james.jmap.mail.EmailHeaderName.{ADDRESSES_NAMES, DATE, MESSAGE_ID_NAMES}
+import org.apache.james.jmap.mail.EmailHeaderName.{ADDRESSES_NAMES, DATE_NAMES, MESSAGE_ID_NAMES, STANDARD_NAMES, TEXT_NAMES, URL_NAMES}
 import org.apache.james.jmap.mail.KeywordsFactory.LENIENT_KEYWORDS_FACTORY
 import org.apache.james.jmap.method.ZoneIdProvider
 import org.apache.james.jmap.mime4j.{AvoidBinaryBodyBufferingBodyFactory, JamesBodyDescriptorBuilder}
@@ -111,7 +111,7 @@ object Email {
         if (invalidProperties.nonEmpty) {
           Left(new IllegalArgumentException(s"The following properties [${invalidProperties.map(p => p.value).mkString(", ")}] do not exist."))
         } else {
-          validateHeaderForms(properties).map(_ ++ Email.idProperty)
+          validateHeaderForms("properties", properties).map(_ ++ Email.idProperty)
         }
     }
 
@@ -129,15 +129,23 @@ object Email {
         if (invalidProperties.nonEmpty) {
           Left(new IllegalArgumentException(s"The following bodyProperties [${invalidProperties.map(p => p.value).mkString(", ")}] do not exist."))
         } else {
-          validateHeaderForms(properties)
+          validateHeaderForms("bodyProperties", properties)
         }
     }
 
   // RFC 8621 section 4.1.2: fetching a form that is forbidden for a header field rejects the method call
-  private def validateHeaderForms(properties: Properties): Either[IllegalArgumentException, Properties] =
-    properties.specificHeaders.toList
-      .traverse(_.validate)
-      .map(_ => properties)
+  private def validateHeaderForms(name: String, properties: Properties): Either[IllegalArgumentException, Properties] = {
+    val forbiddenProperties: Seq[String] = properties.specificHeaders
+      .filter(_.validate.isLeft)
+      .map(_.property.value)
+      .sorted
+
+    if (forbiddenProperties.nonEmpty) {
+      Left(new IllegalArgumentException(s"The following $name [${forbiddenProperties.mkString(", ")}] use a form that is forbidden for their header field."))
+    } else {
+      scala.Right(properties)
+    }
+  }
 
   def asUnparsed(messageId: MessageId): Try[UnparsedEmailId] =
     refined.refineV[IdConstraint](messageId.serialize()) match {
@@ -272,33 +280,35 @@ case object AsRaw extends ParseOption {
 }
 case object AsText extends ParseOption {
   override def extractHeaderValue(field: Field): EmailHeaderValue = TextHeaderValue.from(field)
+
+  override val forbiddenHeaderNames: Set[EmailHeaderName] = STANDARD_NAMES -- TEXT_NAMES
 }
 case object AsAddresses extends ParseOption {
   override def extractHeaderValue(field: Field): EmailHeaderValue = AddressesHeaderValue.from(field)
 
-  override def forbiddenHeaderNames: Set[EmailHeaderName] = MESSAGE_ID_NAMES + DATE
+  override val forbiddenHeaderNames: Set[EmailHeaderName] = STANDARD_NAMES -- ADDRESSES_NAMES
 }
 case object AsGroupedAddresses extends ParseOption {
   override def extractHeaderValue(field: Field): EmailHeaderValue = GroupedAddressesHeaderValue.from(field)
 
-  override def forbiddenHeaderNames: Set[EmailHeaderName] = MESSAGE_ID_NAMES + DATE
+  override val forbiddenHeaderNames: Set[EmailHeaderName] = STANDARD_NAMES -- ADDRESSES_NAMES
 }
 case object AsMessageIds extends ParseOption {
   override def extractHeaderValue(field: Field): EmailHeaderValue = MessageIdsHeaderValue.from(field)
 
-  override def forbiddenHeaderNames: Set[EmailHeaderName] = ADDRESSES_NAMES + DATE
+  override val forbiddenHeaderNames: Set[EmailHeaderName] = STANDARD_NAMES -- MESSAGE_ID_NAMES
 }
 case object AsDate extends ParseOption {
   override def extractHeaderValue(field: Field): EmailHeaderValue = DateHeaderValue.from(field, ZoneId.systemDefault())
 
   def extractHeaderValue(field: Field, zoneId: ZoneId): EmailHeaderValue = DateHeaderValue.from(field, zoneId)
 
-  override def forbiddenHeaderNames: Set[EmailHeaderName] = ADDRESSES_NAMES ++ MESSAGE_ID_NAMES
+  override val forbiddenHeaderNames: Set[EmailHeaderName] = STANDARD_NAMES -- DATE_NAMES
 }
 case object AsURLs extends ParseOption {
   override def extractHeaderValue(field: Field): EmailHeaderValue = URLsHeaderValue.from(field)
 
-  override def forbiddenHeaderNames: Set[EmailHeaderName] = ADDRESSES_NAMES ++ MESSAGE_ID_NAMES + DATE
+  override val forbiddenHeaderNames: Set[EmailHeaderName] = STANDARD_NAMES -- URL_NAMES
 }
 
 case class HeaderMessageId(value: String) extends AnyVal

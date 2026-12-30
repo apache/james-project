@@ -40,7 +40,19 @@ class SpecificHeaderRequestTest {
     "header:Date:asGroupedAddresses",
     "header:Message-Id:asDate",
     "header:Message-ID:asDate",
-    "header:References:asAddresses"))
+    "header:References:asAddresses",
+    "header:From:asText",
+    "header:Date:asText",
+    "header:Subject:asDate",
+    "header:Comments:asAddresses",
+    "header:Keywords:asMessageIds",
+    "header:Resent-From:asDate",
+    "header:Resent-Date:asAddresses",
+    "header:Resent-Message-ID:asText",
+    "header:Received:asText",
+    "header:Return-Path:asAddresses",
+    "header:List-Help:asDate",
+    "header:list-post:asText"))
   def validateShouldRejectForbiddenForms(property: String): Unit =
     assertThat(isValid(property)).isFalse
 
@@ -52,7 +64,14 @@ class SpecificHeaderRequestTest {
     "header:To:asGroupedAddresses:all",
     "header:Date:asDate",
     "header:Message-ID:asMessageIds",
+    "header:Subject:asText",
+    "header:Resent-Reply-To:asAddresses",
+    "header:Resent-Date:asDate",
+    "header:Resent-Message-ID:asMessageIds",
+    "header:Received:asRaw",
     "header:List-Help:asURLs",
+    "header:List-Id:asText",
+    "header:List-Id:asURLs",
     "header:X-Custom:asDate"))
   def validateShouldAcceptAllowedForms(property: String): Unit =
     assertThat(isValid(property)).isTrue
