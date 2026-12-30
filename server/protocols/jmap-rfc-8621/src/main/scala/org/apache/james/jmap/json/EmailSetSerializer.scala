@@ -124,7 +124,7 @@ class EmailSetSerializer @Inject()(messageIdFactory: MessageId.Factory, mailboxI
             MailboxReset)
         case "keywords" => keywordsReads.reads(value)
           .fold(
-            e => InvalidPatchEntryValue(property, e.toString()),
+            e => InvalidPatchEntryValue(property, ResponseSerializer.asUnserializedException(e).getMessage),
             KeywordsReset)
         case name if name.startsWith(mailboxIdPrefix) => Try(mailboxIdFactory.fromString(name.substring(mailboxIdPrefix.length)))
           .fold(e => InvalidPatchEntryNameWithDetails(property, e.getMessage),
