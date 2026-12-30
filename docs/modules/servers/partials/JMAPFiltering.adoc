@@ -12,4 +12,4 @@ Example:
 
 The *forwardAutoSubmittedEmails* option (default to false) can be used to prevent forwarding bounces as such a scenario
 can lead to an infinite loop if the forward recipient bounces the email. Emails with an `Auto-Submitted: auto-replied`
-header are then kept locally and not forwarded.
+header are then kept locally and not forwarded. Other automatic emails (`auto-generated`, `auto-notified`) are still forwarded.

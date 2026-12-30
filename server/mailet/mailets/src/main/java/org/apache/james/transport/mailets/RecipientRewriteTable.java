@@ -56,7 +56,9 @@ import com.google.common.collect.ImmutableList;
  * domain.
  *
  * The <b>forwardAutoSubmittedEmails</b> option (default to false) can be used to prevent forwarding bounces as such a scenario
- * can lead to an infinite loop if the forward recipient bounces the email.
+ * can lead to an infinite loop if the forward recipient bounces the email. Emails with an <code>Auto-Submitted: auto-replied</code>
+ * header are then kept locally and not forwarded. Other automatic emails (<code>auto-generated</code>, <code>auto-notified</code>)
+ * are still forwarded.
  *
  * When <b>rewriteSenderUponForward</b> is enabled, forwarded copies have the {@code org.apache.james.forwarded} mail attribute set to {@code true},
  * allowing downstream mailets to condition their behaviour on forwarded traffic without heuristics.

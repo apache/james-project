@@ -54,7 +54,9 @@ import reactor.core.publisher.Mono;
  *  &lt;mailet match="RecipientIsLocal" class="org.apache.james.jmap.mailet.filter.JMAPFiltering"/&gt;
  *
  * The <b>forwardAutoSubmittedEmails</b> option (default to false) can be used to prevent forwarding bounces as such a scenario
- * can lead to an infinite loop if the forward recipient bounces the email. Such emails are kept locally.
+ * can lead to an infinite loop if the forward recipient bounces the email. Emails with an <code>Auto-Submitted: auto-replied</code>
+ * header are then kept locally and not forwarded. Other automatic emails (<code>auto-generated</code>, <code>auto-notified</code>)
+ * are still forwarded.
  */
 public class JMAPFiltering extends GenericMailet {
     static final ProcessingState RRT_ERROR = new ProcessingState("rrt-error");
