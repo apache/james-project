@@ -281,21 +281,21 @@ case class EmailCreationRequest(mailboxIds: MailboxIds,
     } else {
       buildMessage(blobResolvers, htmlTextExtractor, mailboxSession, new AttachmentsSizeBudget(limits.maxSizeAttachments))
         .onErrorResume {
-          case e: BlobNotFoundException => missingBlobIds(blobResolvers, mailboxSession)
-            .flatMap(blobIds => SMono.error[Message](EmailBlobsNotFoundException((e.blobId +: blobIds).distinct)))
+          case e: BlobNotFoundException => missingBlobIds(e.blobId, blobResolvers, mailboxSession)
+            .flatMap(blobIds => SMono.error[Message](EmailBlobsNotFoundException(blobIds)))
           case e => SMono.error[Message](e)
         }
     }
   }
 
   // RFC 8621 section 4.6: blobNotFound lists every missing blobId, while building the message stops at the first one
-  private def missingBlobIds(blobResolvers: BlobResolvers, mailboxSession: MailboxSession): SMono[List[BlobId]] =
-    SFlux.fromIterable(referencedBlobIds)
+  private def missingBlobIds(firstMissing: BlobId, blobResolvers: BlobResolvers, mailboxSession: MailboxSession): SMono[List[BlobId]] =
+    SFlux.fromIterable(referencedBlobIds.filterNot(_ == firstMissing))
       .concatMap(blobId => blobResolvers.resolve(blobId, mailboxSession)
         .map[Option[BlobId]] {
-          // the content of an attachment is already open once resolved
+          // the content of an attachment is already open once resolved. Failing to close it does not make the blob missing.
           case attachment: AttachmentBlob =>
-            attachment.content.close()
+            Try(attachment.content.close())
             None
           case _ => None
         }
@@ -304,7 +304,7 @@ case class EmailCreationRequest(mailboxIds: MailboxIds,
           case e => SMono.error[Option[BlobId]](e)
         })
       .collectSeq()
-      .map(_.flatten.toList)
+      .map(otherMissing => firstMissing +: otherMissing.flatten.toList)
 
   private def referencedBlobIds: List[BlobId] =
     ((htmlBody.toList ++ textBody.toList).flatten.flatMap(_.blobId) ++ attachments.toList.flatten.map(_.blobId)).distinct
