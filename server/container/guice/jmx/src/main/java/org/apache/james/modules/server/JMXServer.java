@@ -26,9 +26,7 @@ import static org.apache.james.modules.server.JmxConfiguration.PASSWORD_FILE_NAM
 
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
-import java.net.InetAddress;
 import java.net.ServerSocket;
-import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -59,6 +57,7 @@ import org.apache.commons.lang3.SystemUtils;
 import org.apache.james.filesystem.api.JamesDirectoriesProvider;
 import org.apache.james.lifecycle.api.Startable;
 import org.apache.james.util.FunctionalUtils;
+import org.apache.james.util.RMIServerHostname;
 import org.apache.james.util.ReadOnlyRegistrySocketFactory;
 import org.apache.james.util.RestrictingRMISocketFactory;
 import org.slf4j.Logger;
@@ -72,12 +71,12 @@ public class JMXServer implements Startable {
     private static final Logger LOGGER = LoggerFactory.getLogger(JMXServer.class);
     static final String JMX_RMI_REGISTRY_ENTRY = "jmxrmi";
     private static final int ANONYMOUS_PORT = 0;
-    private static final String RMI_SERVER_HOSTNAME_PROPERTY = "java.rmi.server.hostname";
     private static final Set<PosixFilePermission> OWNER_ONLY = Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE);
 
     private final JmxConfiguration jmxConfiguration;
     private final Set<String> registeredKeys;
     private final Object lock;
+    private final RMIServerHostname rmiServerHostname;
     private final String jmxPasswordFilePath;
     private final String jmxAccessFilePath;
     private JMXConnectorServer jmxConnectorServer;
@@ -85,7 +84,6 @@ public class JMXServer implements Startable {
     private RestrictingRMISocketFactory restrictingRMISocketFactory;
     private ReadOnlyRegistrySocketFactory registrySocketFactory;
     private Registry registry;
-    private boolean rmiServerHostnameSet;
 
     @Inject
     public JMXServer(JmxConfiguration jmxConfiguration, JamesDirectoriesProvider directoriesProvider) {
@@ -95,6 +93,7 @@ public class JMXServer implements Startable {
         isStarted = false;
         registeredKeys = new HashSet<>();
         lock = new Object();
+        rmiServerHostname = new RMIServerHostname();
     }
 
     public void start() {
@@ -156,7 +155,7 @@ public class JMXServer implements Startable {
                     RMIConnectorServer.RMI_SERVER_SOCKET_FACTORY_ATTRIBUTE, restrictingRMISocketFactory));
 
             // The connector objects only listen on the configured address, which their stubs thus need to advertise
-            advertiseConnectorAddress(hostName);
+            rmiServerHostname.advertise(hostName);
             RMIJRMPServerImpl rmiServer = new RMIJRMPServerImpl(ANONYMOUS_PORT, null, restrictingRMISocketFactory, environment);
             jmxConnectorServer = new RMIConnectorServer(new JMXServiceURL("service:jmx:rmi://" + hostName),
                 environment, rmiServer, ManagementFactory.getPlatformMBeanServer());
@@ -194,34 +193,6 @@ public class JMXServer implements Startable {
             return false;
         }
         return true;
-    }
-
-    /**
-     * The stubs of RMI objects advertise the host of java.rmi.server.hostname, or the local host name. As the connector
-     * only listens on the configured address, James sets this JVM wide property to it when starting the connector,
-     * unless the operator already set it or the address is a wildcard one. The property is cleared on stop, but RMI
-     * keeps advertising the last host it read for the rest of the JVM life.
-     */
-    private void advertiseConnectorAddress(String hostName) {
-        if (System.getProperty(RMI_SERVER_HOSTNAME_PROPERTY) == null && !isWildcardAddress(hostName)) {
-            System.setProperty(RMI_SERVER_HOSTNAME_PROPERTY, hostName);
-            rmiServerHostnameSet = true;
-        }
-    }
-
-    private void restoreRmiServerHostname() {
-        if (rmiServerHostnameSet) {
-            System.clearProperty(RMI_SERVER_HOSTNAME_PROPERTY);
-            rmiServerHostnameSet = false;
-        }
-    }
-
-    private static boolean isWildcardAddress(String hostName) {
-        try {
-            return InetAddress.getByName(hostName).isAnyLocalAddress();
-        } catch (UnknownHostException e) {
-            return false;
-        }
     }
 
     private void doStop() {
@@ -267,7 +238,7 @@ public class JMXServer implements Startable {
             }
             return hadConnector;
         } finally {
-            restoreRmiServerHostname();
+            rmiServerHostname.restore();
         }
     }
 

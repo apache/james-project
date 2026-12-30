@@ -18,10 +18,10 @@
  ****************************************************************/
 package org.apache.james.container.spring.rmi;
 
-import java.net.ServerSocket;
 import java.rmi.registry.LocateRegistry;
 import java.rmi.registry.Registry;
 import java.rmi.server.UnicastRemoteObject;
+import java.util.List;
 import java.util.Map;
 
 import javax.management.MBeanServer;
@@ -31,8 +31,13 @@ import javax.management.remote.JMXServiceURL;
 import javax.management.remote.rmi.RMIConnectorServer;
 import javax.management.remote.rmi.RMIJRMPServerImpl;
 
+import org.apache.james.util.RMIServerHostname;
 import org.apache.james.util.ReadOnlyRegistrySocketFactory;
+import org.apache.james.util.RestrictingRMISocketFactory;
 import org.springframework.beans.factory.DisposableBean;
+
+import com.google.common.annotations.VisibleForTesting;
+import com.google.common.collect.ImmutableList;
 
 /**
  * JMX connector, along with the RMI registry advertising it. Only James itself binds the registry: clients can look the
@@ -44,19 +49,26 @@ public class JmxConnector implements DisposableBean {
 
     private final MBeanServer mBeanServer;
     private final ObjectName objectName;
+    private final RestrictingRMISocketFactory connectorSocketFactory;
     private final ReadOnlyRegistrySocketFactory registrySocketFactory;
+    private final RMIServerHostname rmiServerHostname;
     private final JMXConnectorServer connectorServer;
     private Registry registry;
 
     public JmxConnector(String address, int port, String objectName, Map<String, Object> environment, MBeanServer mBeanServer) throws Exception {
         this.mBeanServer = mBeanServer;
         this.objectName = new ObjectName(objectName);
+        this.connectorSocketFactory = new RestrictingRMISocketFactory(address);
         this.registrySocketFactory = new ReadOnlyRegistrySocketFactory(address);
+        this.rmiServerHostname = new RMIServerHostname();
 
-        RMIJRMPServerImpl rmiServer = new RMIJRMPServerImpl(ANONYMOUS_PORT, null, null, environment);
+        RMIJRMPServerImpl rmiServer = new RMIJRMPServerImpl(ANONYMOUS_PORT, null, connectorSocketFactory, environment);
         this.connectorServer = new RMIConnectorServer(new JMXServiceURL("service:jmx:rmi://" + address), environment, rmiServer, mBeanServer);
+        // Nothing to release when it fails: the name is then the one of another MBean
+        mBeanServer.registerMBean(connectorServer, this.objectName);
         try {
-            mBeanServer.registerMBean(connectorServer, this.objectName);
+            // The connector objects only listen on the configured address, which their stubs thus need to advertise
+            rmiServerHostname.advertise(address);
             connectorServer.start();
             registry = LocateRegistry.createRegistry(port, null, registrySocketFactory);
             registry.bind(REGISTRY_ENTRY, rmiServer.toStub());
@@ -72,16 +84,43 @@ public class JmxConnector implements DisposableBean {
 
     @Override
     public void destroy() throws Exception {
+        ImmutableList.Builder<AutoCloseable> releases = ImmutableList.builder();
         if (registry != null) {
-            UnicastRemoteObject.unexportObject(registry, true);
+            Registry exported = registry;
             registry = null;
+            releases.add(() -> UnicastRemoteObject.unexportObject(exported, true));
         }
-        for (ServerSocket socket : registrySocketFactory.getSockets()) {
-            socket.close();
+        releases.addAll(registrySocketFactory.getSockets());
+        releases.add(connectorServer::stop);
+        releases.addAll(connectorSocketFactory.getSockets());
+        releases.add(() -> {
+            if (mBeanServer.isRegistered(objectName)) {
+                mBeanServer.unregisterMBean(objectName);
+            }
+        });
+        releases.add(rmiServerHostname::restore);
+        releaseAll(releases.build());
+    }
+
+    /**
+     * A release that fails does not prevent the next ones
+     */
+    @VisibleForTesting
+    static void releaseAll(List<AutoCloseable> releases) throws Exception {
+        Exception failure = null;
+        for (AutoCloseable release : releases) {
+            try {
+                release.close();
+            } catch (Exception e) {
+                if (failure == null) {
+                    failure = e;
+                } else {
+                    failure.addSuppressed(e);
+                }
+            }
         }
-        connectorServer.stop();
-        if (mBeanServer.isRegistered(objectName)) {
-            mBeanServer.unregisterMBean(objectName);
+        if (failure != null) {
+            throw failure;
         }
     }
 }

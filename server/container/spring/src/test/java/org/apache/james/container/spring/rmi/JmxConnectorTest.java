@@ -19,17 +19,26 @@
 package org.apache.james.container.spring.rmi;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
+import java.net.ConnectException;
 import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.rmi.Remote;
 import java.rmi.registry.LocateRegistry;
 import java.rmi.registry.Registry;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
+import javax.management.InstanceAlreadyExistsException;
 import javax.management.MBeanServer;
 import javax.management.MBeanServerFactory;
 import javax.management.ObjectName;
@@ -44,6 +53,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 class JmxConnectorTest {
     private static final String ADDRESS = "127.0.0.1";
+    private static final String OTHER_LOCAL_ADDRESS = "127.0.0.2";
     private static final String OBJECT_NAME = "connector:name=rmi";
 
     @TempDir
@@ -97,10 +107,46 @@ class JmxConnectorTest {
     void destroyShouldReleaseThePort() throws Exception {
         testee.destroy();
 
-        try (ServerSocket socket = new ServerSocket(port)) {
-            assertThat(socket.isBound()).isTrue();
-        }
+        assertThatCode(() -> new ServerSocket(port).close()).doesNotThrowAnyException();
         assertThat(mBeanServer.isRegistered(new ObjectName(OBJECT_NAME))).isFalse();
+    }
+
+    @Test
+    void theConnectorShouldOnlyListenOnItsAddressAndAdvertiseIt() throws Exception {
+        Matcher endpoint = Pattern.compile("endpoint:\\[([^:\\]]+):(\\d+)").matcher(LocateRegistry.getRegistry(ADDRESS, port).lookup("jmxrmi").toString());
+        assertThat(endpoint.find()).isTrue();
+        int connectorPort = Integer.parseInt(endpoint.group(2));
+
+        assertThat(endpoint.group(1)).isEqualTo(ADDRESS);
+        assertThatCode(() -> new Socket(ADDRESS, connectorPort).close()).doesNotThrowAnyException();
+        assertThatThrownBy(() -> new Socket(OTHER_LOCAL_ADDRESS, connectorPort).close()).isInstanceOf(ConnectException.class);
+    }
+
+    @Test
+    void aConnectorThatCanNotRegisterShouldLeaveTheRegisteredOne() throws Exception {
+        assertThatThrownBy(() -> new JmxConnector(ADDRESS, 0, OBJECT_NAME, Map.of(), mBeanServer))
+            .isInstanceOf(InstanceAlreadyExistsException.class);
+
+        assertThat(mBeanServer.isRegistered(new ObjectName(OBJECT_NAME))).isTrue();
+    }
+
+    @Test
+    void aFailedReleaseShouldNotPreventTheNextOnes() {
+        AtomicBoolean released = new AtomicBoolean(false);
+        IOException first = new IOException("first");
+        IOException second = new IOException("second");
+
+        assertThatThrownBy(() -> JmxConnector.releaseAll(List.of(
+                () -> {
+                    throw first;
+                },
+                () -> {
+                    throw second;
+                },
+                () -> released.set(true))))
+            .isSameAs(first)
+            .hasSuppressedException(second);
+        assertThat(released).isTrue();
     }
 
     private JMXConnector connect(String password) throws Exception {
