@@ -31,6 +31,9 @@ object EmailSetSerializerTest {
 }
 
 class EmailSetSerializerTest extends AnyWordSpec with Matchers {
+  private val MAX_MESSAGE_LENGTH: Int = 20 * 1024
+
+  private def errorMessage(result: JsResult[_]): String = result.asInstanceOf[JsError].errors.flatMap(_._2).map(_.message).mkString
 
   "Deserialize EmailSetRequest" should {
     "report every invalid keyword in a time proportional to their count" in {
@@ -42,6 +45,11 @@ class EmailSetSerializerTest extends AnyWordSpec with Matchers {
 
       java.time.Duration.ofNanos(System.nanoTime() - start).toSeconds should be < 5L
       result.asInstanceOf[JsError].errors.count(_._1.toString.startsWith("/keywords/")) should be(count)
+    }
+
+    "bound the errors reported for invalid addresses in a specific header" in {
+      errorMessage(SERIALIZER.deserializeCreationRequest(Json.parse(
+        s"""{"mailboxIds":{"1":true},"header:To:asAddresses":[${Seq.fill(10000)("{}").mkString(",")}]}"""))).length should be < MAX_MESSAGE_LENGTH
     }
 
     "Request should be success" in {

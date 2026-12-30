@@ -311,7 +311,7 @@ class EmailSetSerializer @Inject()(messageIdFactory: MessageId.Factory, mailboxI
           .flatMap(_.validate)
           .flatMap(validateHeaderName)
           .flatMap(specificHeaderRequest => asReads(specificHeaderRequest)
-            .reads(value).asEither.left.map(e => new IllegalArgumentException(e.toString()))
+            .reads(value).asEither.left.map(ResponseSerializer.asUnserializedException)
             .map(headerValue => EmailHeader(EmailHeaderName(specificHeaderRequest.headerName), headerValue)))
     }.sequence
 
