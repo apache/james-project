@@ -19,7 +19,9 @@
 
 package org.apache.james.crowdsec.exception;
 
-public class CrowdsecException extends RuntimeException {
+import org.apache.james.imap.api.ConnectionCheck;
+
+public class CrowdsecException extends ConnectionCheck.ConnectionRejectedException {
     public CrowdsecException(String message) {
         super(message);
     }

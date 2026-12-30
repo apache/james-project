@@ -25,5 +25,14 @@ import org.reactivestreams.Publisher;
 
 @FunctionalInterface
 public interface ConnectionCheck {
+    /**
+     * The check worked as intended and refuses the connection, as opposed to a check that failed.
+     */
+    class ConnectionRejectedException extends RuntimeException {
+        public ConnectionRejectedException(String message) {
+            super(message);
+        }
+    }
+
     Publisher<Void> validate(InetSocketAddress remoteAddress);
 }

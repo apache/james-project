@@ -26,6 +26,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 
 import org.apache.james.crowdsec.client.CrowdsecClientConfiguration;
+import org.apache.james.imap.api.ConnectionCheck;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
@@ -43,6 +44,7 @@ public class CrowdsecImapConnectionCheckTest {
         CrowdsecImapConnectionCheck connectionCheck = new CrowdsecImapConnectionCheck(crowdsecClientConfiguration);
         connectionCheck.validate(new InetSocketAddress("127.0.0.3", 8800));
         assertThatThrownBy(() -> Mono.from(connectionCheck.validate(new InetSocketAddress("127.0.0.3", 8800))).block())
+            .isInstanceOf(ConnectionCheck.ConnectionRejectedException.class)
             .hasMessage("Ip 127.0.0.3 is not allowed to connect to IMAP server by Crowdsec");
     }
 
@@ -54,6 +56,7 @@ public class CrowdsecImapConnectionCheckTest {
         CrowdsecImapConnectionCheck connectionCheck = new CrowdsecImapConnectionCheck(crowdsecClientConfiguration);
         connectionCheck.validate(new InetSocketAddress("127.0.0.3", 8800));
         assertThatThrownBy(() -> Mono.from(connectionCheck.validate(new InetSocketAddress("127.0.0.3", 8800))).block())
+            .isInstanceOf(ConnectionCheck.ConnectionRejectedException.class)
             .hasMessage("Ip 127.0.0.3 is not allowed to connect to IMAP server by Crowdsec");
     }
 

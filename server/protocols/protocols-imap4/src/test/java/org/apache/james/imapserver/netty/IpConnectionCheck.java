@@ -33,6 +33,7 @@ import reactor.core.publisher.Mono;
 public class IpConnectionCheck implements ConnectionCheck {
     private Set<String> bannedIps = Set.of();
     private Duration delay = Duration.ZERO;
+    private RuntimeException error = new ConnectionRejectedException("Banned");
 
     @Override
     @VisibleForTesting
@@ -40,7 +41,7 @@ public class IpConnectionCheck implements ConnectionCheck {
         String ip = remoteAddress.getAddress().getHostAddress();
         // check against bannedIps
         if (bannedIps.contains(ip)) {
-            return Mono.<Void>error(() -> new RuntimeException("Banned"))
+            return Mono.<Void>error(error)
                 .delaySubscription(delay);
         } else {
             return Mono.empty();
@@ -49,6 +50,10 @@ public class IpConnectionCheck implements ConnectionCheck {
 
     public void setBannedIps(Set<String> bannedIps) {
         this.bannedIps = bannedIps;
+    }
+
+    public void setError(RuntimeException error) {
+        this.error = error;
     }
 
     public void setDelay(Duration delay) {

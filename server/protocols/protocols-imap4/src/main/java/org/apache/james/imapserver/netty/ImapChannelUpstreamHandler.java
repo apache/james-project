@@ -475,6 +475,8 @@ public class ImapChannelUpstreamHandler extends ChannelInboundHandlerAdapter imp
                 logExpectedException("Not an SSL record", cause);
             } else if (isSslException(cause)) {
                 logExpectedException("SSL error", cause);
+            } else if (cause instanceof ConnectionCheck.ConnectionRejectedException) {
+                logExpectedException("Connection rejected", cause);
             } else if (!(cause instanceof ClosedChannelException)) {
                 LOGGER.error("Error while processing imap request", cause);
             }
