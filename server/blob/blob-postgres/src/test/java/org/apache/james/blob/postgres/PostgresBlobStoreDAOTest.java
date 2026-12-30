@@ -164,11 +164,12 @@ class PostgresBlobStoreDAOTest implements BlobStoreDAOContract, MetadataAwareBlo
             .repeat(reading::get)
             .subscribe(any -> { }, writeFailure::set);
         try {
+            Awaitility.await().atMost(Duration.ofMinutes(1))
+                .until(() -> replacements.get() > 0 || writeFailure.get() != null);
             for (int i = 0; i < 20; i++) {
                 byte[] read = Mono.from(blobStore.readBytes(TEST_BUCKET_NAME, TEST_BLOB_ID)).block().payload();
                 assertThat(Arrays.equals(read, version1) || Arrays.equals(read, version2)).isTrue();
             }
-            assertThat(replacements).hasPositiveValue();
         } finally {
             reading.set(false);
             Awaitility.await().until(writer::isDisposed);
