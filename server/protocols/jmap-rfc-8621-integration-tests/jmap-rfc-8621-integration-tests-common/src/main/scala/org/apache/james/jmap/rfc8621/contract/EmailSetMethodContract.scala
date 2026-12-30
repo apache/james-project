@@ -3481,11 +3481,9 @@ trait EmailSetMethodContract {
       .body("methodResponses[0][1].notCreated.aaaaaa",
         jsonEquals(
           s"""{
-             |    "type": "invalidArguments",
-             |    "description": "Blob not found: $blobIdOfAndre",
-             |    "properties": [
-             |        "blobId"
-             |    ]
+             |    "type": "blobNotFound",
+             |    "description": "Blobs not found: $blobIdOfAndre",
+             |    "notFound": ["$blobIdOfAndre"]
              |}""".stripMargin))
   }
 
@@ -5516,9 +5514,69 @@ trait EmailSetMethodContract {
       .whenIgnoringPaths("methodResponses[0][1].created.aaaaaa.id")
       .inPath("methodResponses[0][1].notCreated.aaaaaa")
       .isEqualTo(s"""{
-        |  "type": "invalidArguments",
-        |  "description": "Attachment not found: 123",
-        |  "properties": ["attachments"]
+        |  "type": "blobNotFound",
+        |  "description": "Blobs not found: 123",
+        |  "notFound": ["123"]
+        |}""".stripMargin)
+  }
+
+  @Test
+  def createShouldListEveryMissingBlob(server: GuiceJamesServer): Unit = {
+    val mailboxId = server.getProbe(classOf[MailboxProbeImpl]).createMailbox(MailboxPath.inbox(bobUsername))
+
+    val existingBlobId: String = `given`
+      .basePath("")
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .contentType("text/plain")
+      .body("123456789".getBytes(StandardCharsets.UTF_8))
+    .when
+      .post(s"/upload/$bobAccountId")
+    .`then`
+      .statusCode(SC_CREATED)
+      .extract
+      .path("blobId")
+
+    val request =
+      s"""{
+         |  "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+         |  "methodCalls": [
+         |    ["Email/set", {
+         |      "accountId": "$bobAccountId",
+         |      "create": {
+         |        "aaaaaa": {
+         |          "mailboxIds": {
+         |             "${mailboxId.serialize}": true
+         |          },
+         |          "subject": "World domination",
+         |          "textBody": [{"blobId": "missing1", "type": "text/plain"}],
+         |          "attachments": [
+         |            {"blobId": "$existingBlobId", "type": "text/plain"},
+         |            {"blobId": "missing2", "type": "text/plain"},
+         |            {"blobId": "missing1", "type": "text/plain"}
+         |          ]
+         |        }
+         |      }
+         |    }, "c1"]]
+         |}""".stripMargin
+
+    val response = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(request)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][1].notCreated.aaaaaa")
+      .isEqualTo("""{
+        |  "type": "blobNotFound",
+        |  "description": "Blobs not found: missing1, missing2",
+        |  "notFound": ["missing1", "missing2"]
         |}""".stripMargin)
   }
 
@@ -5587,9 +5645,9 @@ trait EmailSetMethodContract {
       .whenIgnoringPaths("methodResponses[0][1].created.aaaaaa.id")
       .inPath("methodResponses[0][1].notCreated.aaaaaa")
       .isEqualTo(s"""{
-                    |  "type": "invalidArguments",
-                    |  "description": "Attachment not found: $blobId",
-                    |  "properties": ["attachments"]
+                    |  "type": "blobNotFound",
+                    |  "description": "Blobs not found: $blobId",
+                    |  "notFound": ["$blobId"]
                     |}""".stripMargin)
   }
 

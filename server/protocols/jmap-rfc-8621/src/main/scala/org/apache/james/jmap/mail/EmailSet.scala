@@ -56,7 +56,7 @@ import scala.jdk.CollectionConverters._
 import scala.jdk.OptionConverters._
 import scala.util.{Right, Try, Using}
 
-case class AttachmentNotFoundException(blobId: BlobId) extends RuntimeException
+case class EmailBlobsNotFoundException(blobIds: List[BlobId]) extends RuntimeException
 
 case class AttachmentsTooLargeException(maximumSize: Long) extends RuntimeException(
   s"Attachments of this email exceed the maximum allowed total size of $maximumSize bytes (maxSizeAttachmentsPerEmail)")
@@ -280,8 +280,28 @@ case class EmailCreationRequest(mailboxIds: MailboxIds,
       SMono.error(TooManyAttachmentsException(attachmentCount, limits.maxAttachments))
     } else {
       buildMessage(blobResolvers, htmlTextExtractor, mailboxSession, new AttachmentsSizeBudget(limits.maxSizeAttachments))
+        .onErrorResume {
+          case e: BlobNotFoundException => missingBlobIds(blobResolvers, mailboxSession)
+            .flatMap(blobIds => SMono.error[Message](EmailBlobsNotFoundException((e.blobId +: blobIds).distinct)))
+          case e => SMono.error[Message](e)
+        }
     }
   }
+
+  // RFC 8621 section 4.6: blobNotFound lists every missing blobId, while building the message stops at the first one
+  private def missingBlobIds(blobResolvers: BlobResolvers, mailboxSession: MailboxSession): SMono[List[BlobId]] =
+    SFlux.fromIterable(referencedBlobIds)
+      .concatMap(blobId => blobResolvers.resolve(blobId, mailboxSession)
+        .map[Option[BlobId]](_ => None)
+        .onErrorResume {
+          case _: BlobNotFoundException => SMono.just[Option[BlobId]](Some(blobId))
+          case e => SMono.error[Option[BlobId]](e)
+        })
+      .collectSeq()
+      .map(_.flatten.toList)
+
+  private def referencedBlobIds: List[BlobId] =
+    ((htmlBody.toList ++ textBody.toList).flatten.flatMap(_.blobId) ++ attachments.toList.flatten.map(_.blobId)).distinct
 
   private def buildMessage(blobResolvers: BlobResolvers,
                            htmlTextExtractor: HtmlTextExtractor,
@@ -370,10 +390,6 @@ case class EmailCreationRequest(mailboxIds: MailboxIds,
 
   private def loadWithMetadata(blobResolvers: BlobResolvers, mailboxSession: MailboxSession, sizeBudget: AttachmentsSizeBudget)(attachment: Attachment): SMono[LoadedAttachment] =
     blobResolvers.resolve(attachment.blobId, mailboxSession)
-      .onErrorMap {
-        case notFoundException: BlobNotFoundException => AttachmentNotFoundException(notFoundException.blobId)
-        case e => e
-      }
       .map(blob => LoadedAttachment(attachment, blob, sizeBudget.read(blob)))
 
   private def createMixedRelatedBody(maybeHtmlBody: Option[ClientBodyPart],

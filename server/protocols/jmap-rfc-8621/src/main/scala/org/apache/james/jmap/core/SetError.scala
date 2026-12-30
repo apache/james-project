@@ -42,6 +42,7 @@ object SetError {
   val invalidRecipientsValue: SetErrorType = "invalidRecipients"
   val tooManyKeywordsValue: SetErrorType = "tooManyKeywords"
   val tooManyRecipientsValue: SetErrorType = "tooManyRecipients"
+  val blobNotFoundValue: SetErrorType = "blobNotFound"
 
   def invalidArguments(description: SetErrorDescription, properties: Option[Properties] = None): SetError =
     SetError(invalidArgumentValue, description, properties)
@@ -87,8 +88,12 @@ object SetError {
 
   def invalidRecipients(description: SetErrorDescription, invalidRecipients: List[String], properties: Option[Properties] = None): SetError =
     SetError(SetError.invalidRecipientsValue, description, properties, Some(invalidRecipients))
+
+  def blobNotFound(description: SetErrorDescription, notFound: List[String]): SetError =
+    SetError(SetError.blobNotFoundValue, description, None, notFound = Some(notFound))
 }
 
 case class SetError(`type`: SetErrorType, description: SetErrorDescription, properties: Option[Properties],
                     invalidRecipients: Option[List[String]] = None,
-                    maxRecipients: Option[Int] = None)
+                    maxRecipients: Option[Int] = None,
+                    notFound: Option[List[String]] = None)
