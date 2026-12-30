@@ -225,11 +225,13 @@ public class SMIMEKeyHolder implements KeyHolder {
         
     }
     
-    private static String signatureAlgorithm(PrivateKey privateKey) {
+    private static String signatureAlgorithm(PrivateKey privateKey) throws OperatorCreationException {
         return switch (privateKey.getAlgorithm()) {
             case "EC", "ECDSA" -> "SHA256withECDSA";
             case "DSA" -> "SHA256withDSA";
-            default -> "SHA256withRSA";
+            case "RSA" -> "SHA256withRSA";
+            case "RSASSA-PSS" -> "SHA256withRSAandMGF1";
+            default -> throw new OperatorCreationException("Can not sign with a " + privateKey.getAlgorithm() + " key: RSA, EC and DSA keys are supported");
         };
     }
 

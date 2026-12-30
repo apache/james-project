@@ -19,6 +19,7 @@
 package org.apache.james.transport;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.OutputStream;
 import java.math.BigInteger;
@@ -31,9 +32,12 @@ import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
 import java.util.Date;
 
+import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMultipart;
 
 import org.apache.james.core.builder.MimeMessageBuilder;
+import org.apache.james.transport.mailets.SMIMESign;
+import org.apache.mailet.base.test.FakeMailetConfig;
 import org.bouncycastle.asn1.nist.NISTObjectIdentifiers;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
@@ -41,7 +45,9 @@ import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.cms.SignerInformation;
 import org.bouncycastle.cms.jcajce.JcaSimpleSignerInfoVerifierBuilder;
 import org.bouncycastle.mail.smime.SMIMESigned;
+import org.bouncycastle.operator.OperatorCreationException;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -53,11 +59,9 @@ class SMIMEKeyHolderTest {
     Path directory;
 
     @ParameterizedTest
-    @CsvSource({"RSA,2048,SHA256withRSA", "EC,256,SHA256withECDSA"})
+    @CsvSource({"RSA,2048,SHA256withRSA", "RSASSA-PSS,2048,SHA256withRSAandMGF1", "EC,256,SHA256withECDSA", "DSA,2048,SHA256withDSA"})
     void generateShouldSignWithSha256(String keyAlgorithm, int keySize, String certificateSignature) throws Exception {
-        KeyPairGenerator generator = KeyPairGenerator.getInstance(keyAlgorithm);
-        generator.initialize(keySize);
-        KeyPair keyPair = generator.generateKeyPair();
+        KeyPair keyPair = keyPair(keyAlgorithm, keySize);
         X509Certificate certificate = selfSigned(keyPair, certificateSignature);
         SMIMEKeyHolder testee = new SMIMEKeyHolder(keyStore(keyPair, certificate).toString(), PASSWORD, "key", PASSWORD, "PKCS12");
 
@@ -69,6 +73,29 @@ class SMIMEKeyHolderTest {
         SignerInformation signer = new SMIMESigned(signed).getSignerInfos().getSigners().iterator().next();
         assertThat(signer.getDigestAlgOID()).isEqualTo(NISTObjectIdentifiers.id_sha256.getId());
         assertThat(signer.verify(new JcaSimpleSignerInfoVerifierBuilder().setProvider("BC").build(certificate))).isTrue();
+    }
+
+    @Test
+    void theSigningMailetShouldRefuseAtStartupAKeyItCanNotSignWith() throws Exception {
+        KeyPair keyPair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        Path keyStore = keyStore(keyPair, selfSigned(keyPair, "Ed25519"));
+
+        assertThatThrownBy(() -> new SMIMESign().init(FakeMailetConfig.builder()
+                .mailetName("SMIMESign")
+                .setProperty("keyStoreFileName", keyStore.toString())
+                .setProperty("keyStorePassword", PASSWORD)
+                .setProperty("keyStoreType", "PKCS12")
+                .build()))
+            .isInstanceOf(MessagingException.class)
+            .hasRootCauseInstanceOf(OperatorCreationException.class)
+            .rootCause()
+            .hasMessageContaining(keyPair.getPrivate().getAlgorithm());
+    }
+
+    private KeyPair keyPair(String algorithm, int size) throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance(algorithm);
+        generator.initialize(size);
+        return generator.generateKeyPair();
     }
 
     private X509Certificate selfSigned(KeyPair keyPair, String signatureAlgorithm) throws Exception {

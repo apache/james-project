@@ -40,6 +40,7 @@ import org.apache.james.core.MailAddress;
 import org.apache.james.core.Username;
 import org.apache.james.transport.KeyHolder;
 import org.apache.james.transport.SMIMEAttributeNames;
+import org.apache.james.transport.SMIMEKeyHolder;
 import org.apache.james.user.api.UsersRepository;
 import org.apache.james.user.api.UsersRepositoryException;
 import org.apache.mailet.Attribute;
@@ -305,6 +306,10 @@ public abstract class AbstractSign extends GenericMailet {
         // Certificate preparation
         Object[] parameters = {keyStoreFileName, keyStorePassword, keyAlias, keyAliasPassword, keyStoreType};
         setKeyHolder((KeyHolder)keyHolderConstructor.newInstance(parameters));
+        if (getKeyHolder() instanceof SMIMEKeyHolder smimeKeyHolder) {
+            // A key that can not sign is refused now, rather than for each mail
+            smimeKeyHolder.createGenerator();
+        }
         
         if (isDebug()) {
             LOGGER.debug("Subject Distinguished Name: {}", getKeyHolder().getSignerDistinguishedName());
