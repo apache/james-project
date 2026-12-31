@@ -36,7 +36,9 @@ import org.apache.james.imap.main.PathConverter;
 import org.apache.james.imap.main.ResponseEncoder;
 import org.apache.james.imap.message.request.CreateRequest;
 import org.apache.james.imap.message.response.UnpooledStatusResponseFactory;
+import org.apache.james.mailbox.MailboxCountLimit;
 import org.apache.james.mailbox.MailboxSession;
+import org.apache.james.mailbox.MailboxSessionUtil;
 import org.apache.james.mailbox.inmemory.InMemoryMailboxManager;
 import org.apache.james.mailbox.inmemory.manager.InMemoryIntegrationResources;
 import org.apache.james.mailbox.model.MailboxPath;
@@ -133,5 +135,26 @@ class CreateProcessorTest {
             .isTrue();
         assertThat(Mono.from(mailboxManager.mailboxExists(MailboxPath.inbox(Username.of("bob")), mailboxSession)).block())
             .isFalse();
+    }
+
+    @Test
+    void createShouldAnswerLimitWhenTheAccountHasTooManyMailboxes() throws Exception {
+        InMemoryMailboxManager mailboxManager = InMemoryIntegrationResources.defaultResources().getMailboxManager();
+        mailboxManager.setMailboxCountLimit(new MailboxCountLimit(0));
+        CreateProcessor testee = new CreateProcessor(mailboxManager, new UnpooledStatusResponseFactory(),
+            new RecordingMetricFactory(), PathConverter.Factory.DEFAULT);
+        FakeImapSession session = new FakeImapSession();
+        session.authenticated();
+        session.setMailboxSession(MailboxSessionUtil.create(Username.of("bob")));
+
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        ImapResponseComposerImpl composer = new ImapResponseComposerImpl(new OutputStreamImapResponseWriter(outputStream));
+        testee.process(new CreateRequest("folder", new Tag("A1")),
+            new ResponseEncoder(new DefaultImapEncoderFactory(new DefaultLocalizer(), true).buildImapEncoder(), composer),
+            session);
+        composer.flush();
+
+        assertThat(outputStream.toString(StandardCharsets.US_ASCII))
+            .startsWith("A1 NO [LIMIT] CREATE");
     }
 }

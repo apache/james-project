@@ -49,6 +49,8 @@ import com.google.common.collect.ImmutableMap;
  * value of YES. The default host for spamd is localhost and the default port is
  * 783.
  *
+ * <p>When spamd answers without a verdict, the message was not scanned: this is logged and it goes on without these headers.</p>
+ *
  * <pre>
  * <code>
  *  org.apache.james.spamassassin.status - Holds the status
@@ -78,6 +80,7 @@ public class SpamAssassin extends GenericMailet {
     @Override
     public void service(Mail mail) throws MessagingException {
         MimeMessage message = mail.getMessage();
+        SpamAssassinInvoker.removeSenderVerdict(message);
 
         // Invoke SpamAssassin connection and scan the message
         SpamAssassinInvoker sa = new SpamAssassinInvoker(metricFactory, spamAssassinHost.getHostName(), spamAssassinHost.getPort());

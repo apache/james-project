@@ -93,6 +93,8 @@ public class HumanReadableText {
 
     public static final HumanReadableText FAILURE_TOO_MANY_USER_FLAGS = new HumanReadableText("org.apache.james.imap.TOO_MANY_USER_FLAGS", "failed. Too many keywords on a message.");
 
+    public static final HumanReadableText TOO_MANY_MAILBOXES = new HumanReadableText("org.apache.james.imap.TOO_MANY_MAILBOXES", "failed. This account has too many mailboxes.");
+
     public static final HumanReadableText TOO_MANY_ACL_ENTRIES = new HumanReadableText("org.apache.james.imap.TOO_MANY_ACL_ENTRIES", "failed. The ACL of this mailbox has too many entries.");
 
     public static final HumanReadableText FAILURE_TOO_MANY_FETCHED_PART_SECTIONS = new HumanReadableText("org.apache.james.imap.TOO_MANY_FETCHED_PART_SECTIONS", "failed. Too many sections of body parts requested.");
@@ -132,8 +134,6 @@ public class HumanReadableText {
     public static final HumanReadableText MAILBOX_DELETED = new HumanReadableText("org.apache.james.imap.MAILBOX_DELETED", "failed. Mailbox has been deleted.");
 
     public static final HumanReadableText COMSUME_UID_FAILED = new HumanReadableText("org.apache.james.imap.COMSUME_UID_FAILED", "failed. Failed to acquire UID.");
-
-    public static final HumanReadableText USER_DOES_NOT_EXIST = new HumanReadableText("org.apache.james.imap.GENERIC_FAILURE_DURING_PROCESSING", "User does not exist");
 
     public static final HumanReadableText ONLY_POST_RIGHT_FOR_ANYONE = new HumanReadableText("org.apache.james.imap.ONLY_POST_RIGHT_FOR_ANYONE", "failed. Only the Post right can be granted to anyone or authenticated.");
 

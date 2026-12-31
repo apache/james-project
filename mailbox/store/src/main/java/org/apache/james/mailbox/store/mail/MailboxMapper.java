@@ -93,6 +93,19 @@ public interface MailboxMapper extends Mapper {
     Flux<Mailbox> findMailboxWithPathLike(MailboxQuery.UserBound query);
 
     /**
+     * Return how many mailboxes the given user has in the given namespace
+     */
+    default Mono<Long> countMailboxes(String namespace, Username user) {
+        return findMailboxWithPathLike(MailboxQuery.builder()
+            .namespace(namespace)
+            .username(user)
+            .matchesAllMailboxNames()
+            .build()
+            .asUserBound())
+            .count();
+    }
+
+    /**
      * Return if the given {@link Mailbox} has children
      * 
      * @param mailbox not null

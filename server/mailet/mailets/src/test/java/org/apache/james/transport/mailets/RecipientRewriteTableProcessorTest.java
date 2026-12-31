@@ -25,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Collection;
 import java.util.EnumSet;
+import java.util.List;
 
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
@@ -56,6 +57,8 @@ import org.apache.mailet.base.test.FakeMail;
 import org.apache.mailet.base.test.FakeMailContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
@@ -490,4 +493,32 @@ class RecipientRewriteTableProcessorTest {
         domainList.configure(DomainListConfiguration.builder().defaultDomain(Domain.of(jamesLocal)));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"auto-replied", "Auto-Replied", "auto-replied; owner-email=x", "(a comment) auto-replied"})
+    void processForwardsShouldNotForwardAutoReplies(String autoSubmitted) throws Exception {
+        assertThat(forwarded(autoSubmitted)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"no", "auto-generated", "auto-notified; owner-email=x"})
+    void processForwardsShouldForwardNotifications(String autoSubmitted) throws Exception {
+        assertThat(forwarded(autoSubmitted)).hasSize(1);
+    }
+
+    private List<FakeMailContext.SentMail> forwarded(String autoSubmitted) throws Exception {
+        RecipientRewriteTableProcessor processorWithRewrite = new RecipientRewriteTableProcessor(
+            virtualTableStore, domainList, mailetContext, new ProcessingState(Mail.ERROR), true, false);
+        virtualTableStore.addMapping(
+            MappingSource.fromMailAddress(MailAddressFixture.OTHER_AT_LOCAL),
+            Mapping.forward(MailAddressFixture.ANY_AT_JAMES.asString()));
+        message.setHeader("Auto-Submitted", autoSubmitted);
+
+        processorWithRewrite.processForwards(FakeMail.builder()
+            .name("mail")
+            .sender(MailAddressFixture.ANY_AT_JAMES)
+            .mimeMessage(message)
+            .recipients(MailAddressFixture.OTHER_AT_LOCAL)
+            .build());
+        return mailetContext.getSentMails();
+    }
 }

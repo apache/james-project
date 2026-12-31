@@ -50,6 +50,7 @@ import org.apache.mailet.Mail;
 import org.apache.mailet.Mail.RewrittenRecipient;
 import org.apache.mailet.MailetContext;
 import org.apache.mailet.StorageDirective;
+import org.apache.mailet.base.AutomaticallySentMailDetector;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -154,7 +155,7 @@ public class ActionApplier {
                     // Forward is already processed. Do not do it again.
                     return;
                 }
-                if (!forwardAutoSubmittedEmails && isAutoSubmitted()) {
+                if (!forwardAutoSubmittedEmails && AutomaticallySentMailDetector.isAutoReplied(mail.getMessage())) {
                     // Like RRT forwards: do not forward bounces and auto-replies, keep them locally.
                     return;
                 }
@@ -174,14 +175,6 @@ public class ActionApplier {
                     recordLoop();
                 }
             }));
-    }
-
-
-    private boolean isAutoSubmitted() throws MessagingException {
-        return Optional.ofNullable(mail.getMessage().getHeader("Auto-Submitted"))
-            .stream()
-            .flatMap(Arrays::stream)
-            .anyMatch(value -> value.startsWith("auto-replied"));
     }
 
     private Set<MailAddress> getNewRecipients(Rule.Action.Forward forward, LoopPrevention.RecordedRecipients recordedRecipients) {

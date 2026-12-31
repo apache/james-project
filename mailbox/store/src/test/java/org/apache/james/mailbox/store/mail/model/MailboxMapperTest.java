@@ -39,6 +39,9 @@ import org.apache.james.mailbox.model.search.PrefixedWildcard;
 import org.apache.james.mailbox.store.mail.MailboxMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Generic purpose tests for your implementation MailboxMapper.
@@ -193,6 +196,39 @@ public abstract class MailboxMapperTest {
     void hasChildrenShouldNotBeAcrossUsersAndNamespace() {
         createAll();
         assertThat(mailboxMapper.hasChildren(bobInboxMailbox, '.').block()).isFalse();
+    }
+
+    @Test
+    void countMailboxesShouldBeLimitedToUserAndNamespace() {
+        createAll();
+
+        assertThat(mailboxMapper.countMailboxes(benwaInboxPath.getNamespace(), BENWA).block())
+            .isEqualTo(mailboxMapper.findMailboxWithPathLike(MailboxQuery.builder()
+                .userAndNamespaceFrom(benwaInboxPath)
+                .matchesAllMailboxNames()
+                .build()
+                .asUserBound()).count().block())
+            .isPositive();
+        assertThat(mailboxMapper.countMailboxes(bobDifferentNamespacePath.getNamespace(), bobDifferentNamespacePath.getUser()).block()).isOne();
+        assertThat(mailboxMapper.countMailboxes(benwaInboxPath.getNamespace(), Username.of("nobody")).block()).isZero();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"a_b,aXb", "a%b,aXXb", "a_b,a-b"})
+    void hasChildrenShouldNotConsiderTheChildrenOfALookAlikeMailbox(String name, String lookAlike) {
+        Mailbox mailbox = createMailbox(MailboxPath.forUser(BENWA, name));
+        createMailbox(MailboxPath.forUser(BENWA, lookAlike + DELIMITER + "child"));
+
+        assertThat(mailboxMapper.hasChildren(mailbox, DELIMITER).block()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a_b", "a%b", "a!b", "a\\b", "a!_b", "a'b"})
+    void hasChildrenShouldSupportSpecialCharacters(String name) {
+        Mailbox mailbox = createMailbox(MailboxPath.forUser(BENWA, name));
+        createMailbox(MailboxPath.forUser(BENWA, name + DELIMITER + "child"));
+
+        assertThat(mailboxMapper.hasChildren(mailbox, DELIMITER).block()).isTrue();
     }
 
     @Test

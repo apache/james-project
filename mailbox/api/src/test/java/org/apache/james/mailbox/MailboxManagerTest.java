@@ -422,6 +422,35 @@ public abstract class MailboxManagerTest<T extends MailboxManager> {
         }
 
         @Test
+        void createMailboxShouldPropagateParentNegativeLookupOnlyRights() throws Exception {
+            assumeTrue(mailboxManager.hasCapability(MailboxCapabilities.ACL));
+            session = mailboxManager.createSystemSession(USER_1);
+            MailboxSession session2 = mailboxManager.createSystemSession(USER_2);
+            MailboxPath parentPath = MailboxPath.forUser(USER_1, "a");
+            mailboxManager.createMailbox(parentPath, session);
+
+            // USER_2 can read "a", but a negative entry hides it
+            mailboxManager.applyRightsCommand(parentPath,
+                MailboxACL.command()
+                    .forUser(USER_2)
+                    .rights(MailboxACL.Right.Lookup, MailboxACL.Right.Read)
+                    .asAddition(), session);
+            mailboxManager.applyRightsCommand(parentPath,
+                MailboxACL.command()
+                    .key(MailboxACL.EntryKey.createUserEntryKey(USER_2, MailboxACL.NEGATIVE_KEY))
+                    .rights(MailboxACL.Right.Lookup)
+                    .asAddition(), session);
+
+            MailboxPath childPath = MailboxPath.forUser(USER_1, "a.b");
+            mailboxManager.createMailbox(childPath, session);
+
+            assertThat(mailboxManager.getMailbox(childPath, session)
+                .getMailboxEntity().getACL().getEntries())
+                .containsEntry(MailboxACL.EntryKey.createUserEntryKey(USER_2, MailboxACL.NEGATIVE_KEY), new MailboxACL.Rfc4314Rights(MailboxACL.Right.Lookup));
+            assertThat(mailboxManager.hasRight(childPath, MailboxACL.Right.Lookup, session2)).isFalse();
+        }
+
+        @Test
         void creatingMixedCaseINBOXShouldCreateItAsINBOX() throws Exception {
             session = mailboxManager.createSystemSession(USER_1);
             mailboxManager.startProcessingRequest(session);
@@ -541,6 +570,52 @@ public abstract class MailboxManagerTest<T extends MailboxManager> {
 
             assertThatThrownBy(() -> mailboxManager.renameMailbox(originPath, MailboxPath.forUser(USER_1, mailboxName), session))
                 .isInstanceOf(TooLongMailboxNameException.class);
+        }
+
+        @Test
+        void renamingMailboxShouldRenameNothingWhenASubMailboxGetsOverLimitNameLength() throws Exception {
+            MailboxSession session = mailboxManager.createSystemSession(USER_1);
+            MailboxPath parent = MailboxPath.forUser(USER_1, "a");
+            MailboxPath shortChild = MailboxPath.forUser(USER_1, "a.b");
+            MailboxPath longChild = MailboxPath.forUser(USER_1, "a." + Strings.repeat("c", MailboxManager.MAX_MAILBOX_NAME_LENGTH - 2));
+            mailboxManager.createMailbox(parent, session);
+            mailboxManager.createMailbox(shortChild, session);
+            mailboxManager.createMailbox(longChild, session);
+
+            assertThatThrownBy(() -> mailboxManager.renameMailbox(parent, MailboxPath.forUser(USER_1, "missing.renamed"), session))
+                .isInstanceOf(TooLongMailboxNameException.class);
+
+            assertThat(mailboxManager.list(session)).containsOnly(parent, shortChild, longChild);
+        }
+
+        @Test
+        void renamingMailboxByIdShouldRenameNothingWhenASubMailboxGetsOverLimitNameLength() throws Exception {
+            MailboxSession session = mailboxManager.createSystemSession(USER_1);
+            MailboxPath parent = MailboxPath.forUser(USER_1, "a");
+            MailboxPath shortChild = MailboxPath.forUser(USER_1, "a.b");
+            MailboxPath longChild = MailboxPath.forUser(USER_1, "a." + Strings.repeat("c", MailboxManager.MAX_MAILBOX_NAME_LENGTH - 2));
+            MailboxId parentId = mailboxManager.createMailbox(parent, session).get();
+            mailboxManager.createMailbox(shortChild, session);
+            mailboxManager.createMailbox(longChild, session);
+
+            assertThatThrownBy(() -> mailboxManager.renameMailbox(parentId, MailboxPath.forUser(USER_1, "missing.renamed"), session))
+                .isInstanceOf(TooLongMailboxNameException.class);
+
+            assertThat(mailboxManager.list(session)).containsOnly(parent, shortChild, longChild);
+        }
+
+        @Test
+        void renamingInboxShouldIgnoreTheNameLengthOfItsSubMailboxes() throws Exception {
+            MailboxSession session = mailboxManager.createSystemSession(USER_1);
+            MailboxPath longChild = MailboxPath.forUser(USER_1, "INBOX." + Strings.repeat("c", MailboxManager.MAX_MAILBOX_NAME_LENGTH - 6));
+            mailboxManager.createMailbox(MailboxPath.inbox(USER_1), session);
+            mailboxManager.createMailbox(longChild, session);
+
+            MailboxPath renamed = MailboxPath.forUser(USER_1, "longer-than-inbox");
+
+            mailboxManager.renameMailbox(MailboxPath.inbox(USER_1), renamed, session);
+
+            assertThat(mailboxManager.list(session)).contains(renamed, longChild);
         }
 
         @Test

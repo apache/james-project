@@ -16,36 +16,13 @@
  * specific language governing permissions and limitations      *
  * under the License.                                           *
  ****************************************************************/
-package org.apache.james.container.spring.rmi;
+package org.apache.james.mailbox.exception;
 
-import java.rmi.RemoteException;
-import java.rmi.registry.LocateRegistry;
-import java.rmi.registry.Registry;
-import java.rmi.server.UnicastRemoteObject;
-
-import org.apache.james.util.RestrictingRMISocketFactory;
-import org.springframework.beans.factory.DisposableBean;
-import org.springframework.beans.factory.FactoryBean;
-
-public class RmiRegistryFactoryBean implements FactoryBean<Registry>, DisposableBean {
-    private final Registry registry;
-
-    public RmiRegistryFactoryBean(int port, RestrictingRMISocketFactory restrictingRMISocketFactory) throws Exception {
-        registry = LocateRegistry.createRegistry(port, restrictingRMISocketFactory, restrictingRMISocketFactory);
-    }
-
-    @Override
-    public Registry getObject() throws Exception {
-        return registry;
-    }
-
-    @Override
-    public Class<?> getObjectType() {
-        return Registry.class;
-    }
-
-    @Override
-    public void destroy() throws RemoteException {
-        UnicastRemoteObject.unexportObject(registry, true);
+/**
+ * The account already has as many mailboxes as allowed.
+ */
+public class TooManyMailboxesException extends MailboxException {
+    public TooManyMailboxesException(int maxMailboxes) {
+        super("An account can not have more than " + maxMailboxes + " mailboxes");
     }
 }

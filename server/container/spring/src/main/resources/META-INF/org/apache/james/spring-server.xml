@@ -218,26 +218,18 @@
         <property name="registerWithFactory" value="true"/>
     </bean>
 
-    <bean id="serverConnector" class="org.springframework.jmx.support.ConnectorServerFactoryBean" depends-on="registry">
-        <property name="objectName" value="connector:name=rmi"/>
-        <property name="serviceUrl"
-                  value="service:jmx:rmi://${jmx.address}/jndi/rmi://${jmx.address}:${jmx.port}/jmxrmi"/>
-        <property name="environment">
+    <bean id="serverConnector" class="org.apache.james.container.spring.rmi.JmxConnector">
+        <constructor-arg index="0" value="${jmx.address}"/>
+        <constructor-arg index="1" value="${jmx.port}"/>
+        <constructor-arg index="2" value="connector:name=rmi"/>
+        <constructor-arg index="3">
             <map>
                 <entry key="jmx.remote.x.password.file" value="../conf/jmxremote.password" />
                 <entry key="jmx.remote.x.access.file" value="../conf/jmxremote.access" />
                 <entry key="jmx.remote.rmi.server.credentials.filter.pattern" value="java.lang.String;!*"/>
             </map>
-        </property>
-    </bean>
-
-    <bean id="registry" class="org.apache.james.container.spring.rmi.RmiRegistryFactoryBean">
-        <constructor-arg index="0" value="${jmx.port}"/>
-        <constructor-arg index="1" ref="restrictedRmiSocketFactory"/>
-    </bean>
-
-    <bean id="restrictedRmiSocketFactory" class="org.apache.james.util.RestrictingRMISocketFactory">
-        <constructor-arg value="${jmx.address}"/>
+        </constructor-arg>
+        <constructor-arg index="4" ref="mbeanserver"/>
     </bean>
 
     <!-- JMX Export -->

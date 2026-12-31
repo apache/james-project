@@ -48,6 +48,7 @@ import org.apache.james.sieverepository.api.SieveRepository;
 import org.apache.james.transport.mailets.managesieve.transcode.MessageToCoreToMessage;
 import org.apache.mailet.Experimental;
 import org.apache.mailet.Mail;
+import org.apache.mailet.base.AutomaticallySentMailDetector;
 import org.apache.mailet.base.GenericMailet;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -71,6 +72,10 @@ import com.google.common.collect.ImmutableList;
  * The command is written in the subject header of a mail received by this
  * mailet. Responses from this mailet are sent to the sender as mail with the
  * message body containing the response.
+ * 
+ * <p>
+ * Mails sent automatically (RFC 3834 <code>Auto-Submitted</code> header) are dropped without a response, and the
+ * responses are marked <code>Auto-Submitted: auto-replied</code>.
  * 
  * <p>
  * The following commands are supported:
@@ -138,6 +143,11 @@ public class ManageSieveMailet extends GenericMailet implements MessageToCoreToM
         }
         if (!getMailetContext().isLocalServer(mail.getMaybeSender().get().getDomain())) {
             LOGGER.error("Sender not local");
+            return;
+        }
+        if (AutomaticallySentMailDetector.isAutoSubmitted(mail.getMessage())) {
+            LOGGER.info("Mail {} was sent automatically, it is not answered", mail.getName());
+            mail.setState(Mail.GHOST);
             return;
         }
 

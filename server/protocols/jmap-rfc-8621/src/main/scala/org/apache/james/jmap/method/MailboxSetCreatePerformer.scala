@@ -32,7 +32,7 @@ import org.apache.james.jmap.routes.{CreateProcessor, ProcessingContext, Session
 import org.apache.james.jmap.utils.quotas.QuotaLoaderWithPreloadedDefaultFactory
 import org.apache.james.mailbox.MailboxSession.isPrimaryAccount
 import org.apache.james.mailbox.acl.ACLEntriesLimit
-import org.apache.james.mailbox.exception.{DifferentDomainException, InsufficientRightsException, MailboxException, MailboxExistsException, MailboxNameException, MailboxNotFoundException}
+import org.apache.james.mailbox.exception.{DifferentDomainException, InsufficientRightsException, MailboxException, MailboxExistsException, MailboxNameException, MailboxNotFoundException, TooManyMailboxesException}
 import org.apache.james.mailbox.model.MailboxACL.{Right => JavaRight}
 import org.apache.james.mailbox.model.{MailboxId, MailboxPath}
 import org.apache.james.mailbox.{MailboxManager, MailboxSession, SubscriptionManager}
@@ -61,6 +61,9 @@ object MailboxSetCreatePerformer {
       case e: MailboxNameException =>
         LOGGER.info("Invalid mailbox name: {}", e.getMessage)
         SetError.invalidArguments(SetErrorDescription(e.getMessage), Some(Properties("name")))
+      case e: TooManyMailboxesException =>
+        LOGGER.info("Can't create mailbox: {}", e.getMessage)
+        SetError.overQuota(SetErrorDescription(e.getMessage))
       case e: MailboxCreationParseException =>
         LOGGER.info("Failed to parse mailbox creation request", e)
         e.setError

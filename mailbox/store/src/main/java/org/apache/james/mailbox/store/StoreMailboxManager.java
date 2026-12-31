@@ -41,6 +41,7 @@ import org.apache.james.core.quota.QuotaSizeUsage;
 import org.apache.james.events.EventBus;
 import org.apache.james.mailbox.Authorizator;
 import org.apache.james.mailbox.MailboxAnnotationManager;
+import org.apache.james.mailbox.MailboxCountLimit;
 import org.apache.james.mailbox.MailboxManager;
 import org.apache.james.mailbox.MailboxPathLocker;
 import org.apache.james.mailbox.MailboxSession;
@@ -55,6 +56,8 @@ import org.apache.james.mailbox.exception.MailboxExistsException;
 import org.apache.james.mailbox.exception.MailboxNameException;
 import org.apache.james.mailbox.exception.MailboxNotFoundException;
 import org.apache.james.mailbox.exception.OverQuotaException;
+import org.apache.james.mailbox.exception.TooLongMailboxNameException;
+import org.apache.james.mailbox.exception.TooManyMailboxesException;
 import org.apache.james.mailbox.exception.UnsupportedRightException;
 import org.apache.james.mailbox.extension.PreDeletionHook;
 import org.apache.james.mailbox.model.Mailbox;
@@ -101,6 +104,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.github.fge.lambdas.Throwing;
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
@@ -150,6 +154,7 @@ public class StoreMailboxManager implements MailboxManager {
     protected final MailboxManagerConfiguration configuration;
     private final ThreadIdGuessingAlgorithm threadIdGuessingAlgorithm;
     private final Clock clock;
+    private MailboxCountLimit mailboxCountLimit = MailboxCountLimit.CONFIGURED;
 
     @Inject
     public StoreMailboxManager(MailboxSessionMapperFactory mailboxSessionMapperFactory, SessionProvider sessionProvider,
@@ -177,6 +182,11 @@ public class StoreMailboxManager implements MailboxManager {
         this.preDeletionHooks = preDeletionHooks;
         this.threadIdGuessingAlgorithm = threadIdGuessingAlgorithm;
         this.clock = clock;
+    }
+
+    @VisibleForTesting
+    public void setMailboxCountLimit(MailboxCountLimit limit) {
+        mailboxCountLimit = limit;
     }
 
     public QuotaComponents getQuotaComponents() {
@@ -364,6 +374,34 @@ public class StoreMailboxManager implements MailboxManager {
             .then(doCreateMailboxReactive(mailboxPath, createOption, mailboxSession));
     }
 
+    private Mono<Void> assertCanAddMailbox(MailboxSession session, MailboxPath path) {
+        if (path.isInbox()) {
+            // An account can not do without its INBOX
+            return Mono.empty();
+        }
+        return assertCanAddMailboxes(session, path, path.getHierarchyLevels(session.getPathDelimiter()).size(),
+            missingParents(path, session, CreateParents.YES).map(missingParents -> missingParents.size() + 1));
+    }
+
+    /**
+     * @param path one of the mailboxes to add
+     * @param atMost how many mailboxes may be added, eg along with missing parents
+     * @param exactly how many mailboxes are added: only computed close to the limit
+     */
+    private Mono<Void> assertCanAddMailboxes(MailboxSession session, MailboxPath path, int atMost, Mono<Integer> exactly) {
+        boolean byJamesOrAnAdministrator = session.getLoggedInUser().isEmpty();
+        if (byJamesOrAnAdministrator || mailboxCountLimit.isUnlimited() || atMost == 0) {
+            return Mono.empty();
+        }
+        // Counted each time: what a node would remember does not hold for the others
+        return mailboxSessionMapperFactory.getMailboxMapper(session)
+            .countMailboxes(path.getNamespace(), path.getUser())
+            .map(count -> mailboxCountLimit.maxMailboxes() - count)
+            .filter(remaining -> atMost > remaining)
+            .flatMap(remaining -> exactly.filter(added -> added > remaining))
+            .flatMap(added -> Mono.error(new TooManyMailboxesException(mailboxCountLimit.maxMailboxes())));
+    }
+
     private Mono<Void> createSubscriptionIfNeeded(MailboxPath mailboxPath, CreateOption createOption, MailboxSession session) {
         if (createOption.equals(CreateOption.CREATE_SUBSCRIPTION)) {
             SubscriptionMapper subscriptionMapper = mailboxSessionMapperFactory.getSubscriptionMapper(session);
@@ -391,7 +429,8 @@ public class StoreMailboxManager implements MailboxManager {
                         if (exists) {
                             return Mono.error(new MailboxExistsException(sanitizedMailboxPath.asString()));
                         } else {
-                            return createMailboxesForPath(mailboxSession, createOption, sanitizedMailboxPath).takeLast(1).next();
+                            return assertCanAddMailbox(mailboxSession, sanitizedMailboxPath)
+                                .then(createMailboxesForPath(mailboxSession, createOption, sanitizedMailboxPath).takeLast(1).next());
                         }
                     })
                     .retryWhen(Retry.backoff(5, Duration.ofMillis(100))
@@ -506,9 +545,10 @@ public class StoreMailboxManager implements MailboxManager {
             });
     }
 
+    // A right to look up the parent can come from another child. A negative entry is always set on purpose: the child keeps it.
     private MailboxACL filterLookupOnlyEntries(MailboxACL acl) {
         return new MailboxACL(acl.getEntries().entrySet().stream()
-            .filter(entry -> !isLookupOnly(entry.getValue()))
+            .filter(entry -> entry.getKey().isNegative() || !isLookupOnly(entry.getValue()))
             .collect(ImmutableMap.toImmutableMap(Map.Entry::getKey, Map.Entry::getValue)));
     }
 
@@ -780,9 +820,12 @@ public class StoreMailboxManager implements MailboxManager {
         // The source and the destination are validated (existence, rights, sub-tree) before any parent is created,
         // so that a refused RENAME creates nothing. Parents are created outside the rename transaction, as CREATE does.
         return fromMailboxPublisher
+            .doOnNext(Throwing.<List<Mailbox>>consumer(mailboxes -> assertRenamedNamesLength(mailboxes, to)).sneakyThrow())
             .flatMap(mailboxes -> {
                 AtomicReference<QuotaUsageMove> usageMove = new AtomicReference<>(QuotaUsageMove.NONE);
-                return createMissingParents(to, toSession, createParents)
+                return missingParents(to, toSession, createParents)
+                    .flatMap(missingParents -> assertCanAddMailboxesUponRename(mailboxes, to, missingParents, toSession)
+                        .then(createParents(missingParents, toSession)))
                     .flatMap(createdParents -> mapper.executeReactive(renameSubMailboxes(to, mapper, mailboxes.get(0).generateAssociatedPath(), mailboxes, fromSession, toSession, usageMove))
                         // A rename refused by the destination quota creates nothing
                         .onErrorResume(OverQuotaException.class, e -> deleteCreatedParents(createdParents).then(Mono.error(e))))
@@ -807,6 +850,31 @@ public class StoreMailboxManager implements MailboxManager {
             });
     }
 
+    /**
+     * The sub-mailboxes get a longer name when their parent does: checked before renaming anything, for all of them to be
+     * renamed or none. A name over the limit already can still be shortened.
+     */
+    private void assertRenamedNamesLength(List<Mailbox> mailboxes, MailboxPath to) throws TooLongMailboxNameException {
+        MailboxPath from = mailboxes.get(0).generateAssociatedPath();
+        for (Mailbox mailbox : mailboxesToRename(from, mailboxes)) {
+            String newName = renamed(mailbox.getName(), from, to);
+            if (newName.length() > MAX_MAILBOX_NAME_LENGTH && newName.length() > mailbox.getName().length()) {
+                throw new TooLongMailboxNameException("Renaming '" + from.getName() + "' gives a sub-mailbox a name exceeding the maximum allowed length of "
+                    + MAX_MAILBOX_NAME_LENGTH + " characters");
+            }
+        }
+    }
+
+    // Renaming INBOX renames the INBOX mailbox itself but leaves its sub-mailboxes in place.
+    // The list is sorted shallowest-first, so the first entry is the renamed root.
+    private static List<Mailbox> mailboxesToRename(MailboxPath from, List<Mailbox> mailboxes) {
+        return from.isInbox() ? mailboxes.subList(0, 1) : mailboxes;
+    }
+
+    private static String renamed(String name, MailboxPath from, MailboxPath to) {
+        return to.getName() + name.substring(from.getName().length());
+    }
+
     private Mono<Void> deleteCreatedParents(List<MailboxPath> createdParents) {
         return Flux.fromIterable(Lists.reverse(createdParents))
             .concatMap(parent -> deleteMailboxReactive(parent, createSystemSession(parent.getUser()))
@@ -828,7 +896,7 @@ public class StoreMailboxManager implements MailboxManager {
      */
     private Mono<QuotaUsageMove> quotaUsageToMove(List<Mailbox> mailboxes, MailboxPath to, MailboxSession fromSession, MailboxSession toSession) {
         MailboxPath from = mailboxes.get(0).generateAssociatedPath();
-        List<Mailbox> movedMailboxes = from.isInbox() ? mailboxes.subList(0, 1) : mailboxes;
+        List<Mailbox> movedMailboxes = mailboxesToRename(from, mailboxes);
         MessageMapper messageMapper = mailboxSessionMapperFactory.getMessageMapper(fromSession);
 
         return Mono.zip(Mono.from(quotaRootResolver.getQuotaRootReactive(from)), Mono.from(quotaRootResolver.getQuotaRootReactive(to)))
@@ -887,21 +955,41 @@ public class StoreMailboxManager implements MailboxManager {
             .then();
     }
 
+    private Mono<List<MailboxPath>> missingParents(MailboxPath to, MailboxSession session, CreateParents createParents) {
+        if (createParents == CreateParents.NO) {
+            return Mono.just(ImmutableList.of());
+        }
+        return Flux.fromIterable(to.getParents(session.getPathDelimiter()))
+            .filterWhen(parent -> mailboxExists(parent, session).map(FunctionalUtils.negate()))
+            .collectList();
+    }
+
     /**
      * RFC 3501 section 6.3.5 / RFC 9051 section 6.3.6: the server SHOULD create any superior hierarchical
      * names that are needed for the RENAME command to complete successfully.
      *
      * The right to create the destination was checked against its nearest existing parent, as CREATE does.
      */
-    private Mono<List<MailboxPath>> createMissingParents(MailboxPath to, MailboxSession session, CreateParents createParents) {
-        if (createParents == CreateParents.NO) {
-            return Mono.just(ImmutableList.of());
-        }
+    private Mono<List<MailboxPath>> createParents(List<MailboxPath> missingParents, MailboxSession session) {
         boolean isRootPath = false;
-        return Flux.fromIterable(to.getParents(session.getPathDelimiter()))
-            .filterWhen(parent -> mailboxExists(parent, session).map(FunctionalUtils.negate()))
+        return Flux.fromIterable(missingParents)
             .concatMap(parent -> manageMailboxCreation(session, isRootPath, parent, CreateOption.NONE).thenReturn(parent))
             .collectList();
+    }
+
+    private Mono<Void> assertCanAddMailboxesUponRename(List<Mailbox> mailboxes, MailboxPath to, List<MailboxPath> missingParents, MailboxSession session) {
+        MailboxPath from = mailboxes.get(0).generateAssociatedPath();
+        int added = missingParents.size() + mailboxesAddedToTheDestinationAccount(from, to, mailboxes);
+        return assertCanAddMailboxes(session, to, added, Mono.just(added));
+    }
+
+    private static int mailboxesAddedToTheDestinationAccount(MailboxPath from, MailboxPath to, List<Mailbox> mailboxes) {
+        boolean sameAccount = from.getUser().equals(to.getUser()) && from.getNamespace().equals(to.getNamespace());
+        if (sameAccount && !from.isInbox()) {
+            return 0;
+        }
+        // A renamed INBOX is created again
+        return mailboxesToRename(from, mailboxes).size();
     }
 
     private Flux<MailboxRenamedResult> dispatchRenamedEvents(List<MailboxRenamedResult> renamedResults, MailboxSession fromSession) {
@@ -920,9 +1008,7 @@ public class StoreMailboxManager implements MailboxManager {
     private Mono<List<MailboxRenamedResult>> renameSubMailboxes(MailboxPath newMailboxPath, MailboxMapper mapper,
                                                MailboxPath from, List<Mailbox> mailboxes, MailboxSession fromSession, MailboxSession toSession,
                                                                 AtomicReference<QuotaUsageMove> usageMove) {
-        // Renaming INBOX renames the INBOX mailbox itself but leaves its sub-mailboxes in place.
-        // The list is sorted shallowest-first, so the first entry is the renamed root.
-        List<Mailbox> mailboxesToRename = from.isInbox() ? mailboxes.subList(0, 1) : mailboxes;
+        List<Mailbox> mailboxesToRename = mailboxesToRename(from, mailboxes);
         // The usage to move to another quota root is counted, and the destination quota checked, right before renaming,
         // under the rename lock. This lock only covers the renamed root path (and does nothing on some backends): messages
         // concurrently added or expunged may still make the usage drift.
@@ -936,7 +1022,7 @@ public class StoreMailboxManager implements MailboxManager {
         return Flux.fromIterable(mailboxesToRename)
             .concatMap(sub -> {
                 String subOriginalName = sub.getName();
-                String subNewName = newMailboxPath.getName() + subOriginalName.substring(from.getName().length());
+                String subNewName = renamed(subOriginalName, from, newMailboxPath);
                 MailboxPath fromPath = new MailboxPath(from, subOriginalName);
                 sub.setNamespace(newMailboxPath.getNamespace());
                 sub.setName(subNewName);

@@ -50,7 +50,9 @@ import com.google.common.annotations.VisibleForTesting;
 @NamedQuery(name = "findMailboxWithNameLike",
     query = "SELECT mailbox FROM Mailbox mailbox WHERE mailbox.name LIKE :nameParam and mailbox.user is NULL and mailbox.namespace= :namespaceParam")
 @NamedQuery(name = "countMailboxesWithNameLikeWithUser",
-    query = "SELECT COUNT(mailbox) FROM Mailbox mailbox WHERE mailbox.name LIKE :nameParam and mailbox.user= :userParam and mailbox.namespace= :namespaceParam")
+    query = "SELECT COUNT(mailbox) FROM Mailbox mailbox WHERE mailbox.name LIKE :nameParam ESCAPE '!' and mailbox.user= :userParam and mailbox.namespace= :namespaceParam")
+@NamedQuery(name = "countMailboxesWithUser",
+    query = "SELECT COUNT(mailbox) FROM Mailbox mailbox WHERE mailbox.user= :userParam and mailbox.namespace= :namespaceParam")
 @NamedQuery(name = "countMailboxesWithNameLike",
     query = "SELECT COUNT(mailbox) FROM Mailbox mailbox WHERE mailbox.name LIKE :nameParam and mailbox.user is NULL and mailbox.namespace= :namespaceParam")
 @NamedQuery(name = "listMailboxes",

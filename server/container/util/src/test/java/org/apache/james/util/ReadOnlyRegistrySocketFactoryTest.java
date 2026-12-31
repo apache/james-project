@@ -16,7 +16,7 @@
  * specific language governing permissions and limitations      *
  * under the License.                                           *
  ****************************************************************/
-package org.apache.james.modules.server;
+package org.apache.james.util;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

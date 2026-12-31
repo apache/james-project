@@ -176,4 +176,35 @@ class SpamAssassinHandlerTest {
         assertThat(mockedMail.getAttribute(SpamAssassinResult.FLAG_MAIL)).describedAs("email was spam").contains(FLAG_MAIL_ATTRIBUTE_YES);
         assertThat(mockedMail.getAttribute(STATUS_MAIL)).withFailMessage("spam hits").isPresent();
     }
+
+    @Test
+    void onMessageShouldNotStateAVerdictWhenTheMailWasNotScanned() throws Exception {
+        spamd.replyWith("SPAMD/1.1 74 EX_IOERR");
+        SMTPSession session = setupMockedSMTPSession(setupMockedMail(setupMockedMimeMessage("test")));
+        SpamAssassinHandler handler = new SpamAssassinHandler(new RecordingMetricFactory(), new SpamAssassinConfiguration(Host.from(SPAMD_HOST, spamd.getPort())));
+        handler.setSpamdRejectionHits(200.0);
+
+        HookResult response = handler.onMessage(session, mockedMail);
+
+        assertThat(response.getResult()).isEqualTo(HookReturnCode.declined());
+        assertThat(mockedMail.getAttribute(SpamAssassinResult.FLAG_MAIL)).isEmpty();
+        assertThat(mockedMail.getAttribute(STATUS_MAIL)).isEmpty();
+    }
+
+    @Test
+    void onMessageShouldRemoveTheVerdictWrittenByTheSender() throws Exception {
+        MimeMessage message = MimeMessageBuilder.mimeMessageBuilder()
+            .addHeader(SpamAssassinResult.FLAG_MAIL.asString(), "NO")
+            .addHeader(STATUS_MAIL.asString(), "No, hits=0 required=5")
+            .setText(MockSpamd.GTUBE)
+            .build();
+        SMTPSession session = setupMockedSMTPSession(setupMockedMail(message));
+        SpamAssassinHandler handler = new SpamAssassinHandler(new RecordingMetricFactory(), new SpamAssassinConfiguration(Host.from(SPAMD_HOST, spamd.getPort())));
+
+        handler.onMessage(session, mockedMail);
+
+        assertThat(mockedMail.getMessage().getHeader(SpamAssassinResult.FLAG_MAIL.asString())).isNull();
+        assertThat(mockedMail.getMessage().getHeader(STATUS_MAIL.asString())).isNull();
+        assertThat(mockedMail.getAttribute(SpamAssassinResult.FLAG_MAIL)).contains(FLAG_MAIL_ATTRIBUTE_YES);
+    }
 }

@@ -34,7 +34,7 @@ import org.apache.james.jmap.routes.ProcessingContext
 import org.apache.james.mailbox.MailboxManager.{MailboxSearchFetchType, RenameOption}
 import org.apache.james.mailbox.MailboxSession.isPrimaryAccount
 import org.apache.james.mailbox.acl.ACLEntriesLimit
-import org.apache.james.mailbox.exception.{DifferentDomainException, InsufficientRightsException, MailboxExistsException, MailboxNameException, MailboxNotFoundException, OverQuotaException}
+import org.apache.james.mailbox.exception.{DifferentDomainException, InsufficientRightsException, MailboxExistsException, MailboxNameException, MailboxNotFoundException, OverQuotaException, TooManyMailboxesException}
 import org.apache.james.mailbox.model.search.{MailboxQuery, PrefixedWildcard}
 import org.apache.james.mailbox.model.{MailboxACL, MailboxId, MailboxPath}
 import org.apache.james.mailbox.{MailboxManager, MailboxSession, MessageManager, Role, SubscriptionManager}
@@ -70,6 +70,9 @@ object MailboxSetUpdatePerformer {
         SetError.notFound(SetErrorDescription(e.getMessage))
       case e: OverQuotaException =>
         LOGGER.info("Mailbox/set update failed because of the destination quota: {}", e.getMessage)
+        SetError.overQuota(SetErrorDescription(e.getMessage))
+      case e: TooManyMailboxesException =>
+        LOGGER.info("Mailbox/set update failed: {}", e.getMessage)
         SetError.overQuota(SetErrorDescription(e.getMessage))
       case e: MailboxNameException =>
         LOGGER.info("Invalid mailbox name: {}", e.getMessage)
@@ -197,6 +200,7 @@ class MailboxSetUpdatePerformer @Inject()(serializer: MailboxSerializer,
             val delimiter = mailboxSession.getPathDelimiter
             val sanitizedPath = newPath.sanitize(delimiter)
             sanitizedPath.assertAcceptable(delimiter)
+            assertCanCreate(sanitizedPath, mailboxSession)
             if (SMono(mailboxManager.mailboxExists(sanitizedPath, mailboxSession)).block()) {
               throw new MailboxExistsException(sanitizedPath.asString())
             }
@@ -209,6 +213,18 @@ class MailboxSetUpdatePerformer @Inject()(serializer: MailboxSerializer,
     } else {
       SMono.just(scala.Right(None))
     }
+
+  // Checked first, as renameMailbox does, not to tell whether a mailbox the user can not create exists
+  private def assertCanCreate(path: MailboxPath, mailboxSession: MailboxSession): Unit = {
+    def nearestExistingParent: Option[MailboxPath] = path.getParents(mailboxSession.getPathDelimiter)
+      .asScala
+      .reverse
+      .find(parent => SMono(mailboxManager.mailboxExists(parent, mailboxSession)).block())
+
+    if (!path.belongsTo(mailboxSession) && !nearestExistingParent.exists(mailboxManager.hasRight(_, MailboxACL.Right.CreateMailbox, mailboxSession))) {
+      throw new InsufficientRightsException(s"user '${mailboxSession.getUser.asString}' is not allowed to create the mailbox '${path.asString}'")
+    }
+  }
 
   private def restoreRightsOnFailure(mailboxId: MailboxId, rightsRevert: Seq[MailboxACL.ACLCommand], result: MailboxUpdateResult,
                                      mailboxSession: MailboxSession): SMono[MailboxUpdateResult] =

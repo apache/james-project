@@ -37,6 +37,8 @@ import org.apache.james.util.MimeMessageUtil;
 import org.apache.mailet.base.MailAddressFixture;
 import org.apache.mailet.base.test.FakeMail;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.google.common.base.Joiner;
 
@@ -255,6 +257,28 @@ class AutomaticallySentMailDetectorImplTest {
                 .build();
 
         assertThat(new AutomaticallySentMailDetectorImpl().isAutoSubmitted(fakeMail)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Auto-Replied", "auto-replied; owner-email=\"bob@any.com\"", "auto-notified (a comment)",
+        "(a comment) auto-generated", " auto-replied ", "auto-replied;\r\n x=y", "auto-extension"})
+    void isAutoSubmittedShouldReadTheKeyword(String value) throws Exception {
+        assertThat(new AutomaticallySentMailDetectorImpl().isAutoSubmitted(autoSubmitted(value))).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"no", "No", "no (sent by a person)", "no; x=auto-replied", "(auto-replied) no", ""})
+    void isAutoSubmittedShouldNotMatchNo(String value) throws Exception {
+        assertThat(new AutomaticallySentMailDetectorImpl().isAutoSubmitted(autoSubmitted(value))).isFalse();
+    }
+
+    private FakeMail autoSubmitted(String value) throws Exception {
+        return FakeMail.builder()
+            .name("mail")
+            .sender("any@any.com")
+            .mimeMessage(MimeMessageBuilder.mimeMessageBuilder()
+                .addHeader("Auto-Submitted", value))
+            .build();
     }
 
     @Test

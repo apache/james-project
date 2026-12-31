@@ -25,6 +25,8 @@ import org.apache.james.dnsservice.library.inetnetwork.model.Inet4Network;
 import org.apache.james.dnsservice.library.inetnetwork.model.Inet6Network;
 import org.apache.james.dnsservice.library.inetnetwork.model.InetNetwork;
 
+import com.google.common.base.Preconditions;
+
 /**
  * <p>
  * Builds a InetNetwork (Inet4Network or Inet6Network) in function on the
@@ -212,14 +214,25 @@ public class InetNetworkBuilder {
      * @param netspec
      *            the xxx.xxx.xxx.xxx/yyy format
      * @return addrMask the xxx.xxx.xxx.xxx/yyy.yyy.yyy.yyy format
+     * @throws IllegalArgumentException when the prefix length is not between 0 and 32
      */
     private static String normalizeV4FromCIDR(String netspec) {
-
-        final int bits = 32 - Integer.parseInt(netspec.substring(netspec.indexOf('/') + 1));
+        final int bits = 32 - parseV4PrefixLength(netspec);
 
         final int mask = (bits == 32) ? 0 : 0xFFFFFFFF - ((1 << bits) - 1);
 
         return netspec.substring(0, netspec.indexOf('/') + 1) + Integer.toString(mask >> 24 & 0xFF, 10) + "." + Integer.toString(mask >> 16 & 0xFF, 10) + "." + Integer.toString(mask >> 8 & 0xFF, 10) + "." + Integer.toString(mask & 0xFF, 10);
+    }
+
+    private static int parseV4PrefixLength(String netspec) {
+        String message = "Invalid IPv4 prefix length in " + netspec + ": it should be between 0 and 32";
+        try {
+            int prefixLength = Integer.parseInt(netspec.substring(netspec.indexOf('/') + 1));
+            Preconditions.checkArgument(prefixLength >= 0 && prefixLength <= 32, message);
+            return prefixLength;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(message, e);
+        }
     }
 
 }

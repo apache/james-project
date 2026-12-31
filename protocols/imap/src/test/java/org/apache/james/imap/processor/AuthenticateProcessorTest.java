@@ -36,7 +36,9 @@ import java.util.Base64;
 import java.util.Optional;
 
 import org.apache.james.core.Username;
+import org.apache.james.imap.api.display.HumanReadableText;
 import org.apache.james.imap.api.message.response.ImapResponseMessage;
+import org.apache.james.imap.api.message.response.StatusResponse;
 import org.apache.james.imap.api.process.ImapLineHandler;
 import org.apache.james.imap.api.process.ImapProcessor;
 import org.apache.james.imap.encode.FakeImapSession;
@@ -46,9 +48,14 @@ import org.apache.james.imap.message.response.UnpooledStatusResponseFactory;
 import org.apache.james.mailbox.Authenticator;
 import org.apache.james.mailbox.Authorizator;
 import org.apache.james.mailbox.MailboxManager;
+import org.apache.james.mailbox.SessionProvider;
+import org.apache.james.mailbox.exception.ForbiddenDelegationException;
+import org.apache.james.mailbox.exception.MailboxException;
+import org.apache.james.mailbox.exception.UserDoesNotExistException;
 import org.apache.james.metrics.tests.RecordingMetricFactory;
 import org.apache.james.protocols.api.sasl.SaslAuthenticator;
 import org.apache.james.protocols.api.sasl.SaslExchange;
+import org.apache.james.protocols.api.sasl.SaslFailure;
 import org.apache.james.protocols.api.sasl.SaslIdentity;
 import org.apache.james.protocols.api.sasl.SaslInitialRequest;
 import org.apache.james.protocols.api.sasl.SaslMechanism;
@@ -173,12 +180,58 @@ class AuthenticateProcessorTest {
         }
     }
 
+    private final MailboxManager mailboxManager = mock(MailboxManager.class);
     private final AuthenticateProcessor testee = new AuthenticateProcessor(
-        mock(MailboxManager.class),
+        mailboxManager,
         new UnpooledStatusResponseFactory(),
         new RecordingMetricFactory(),
         PathConverter.Factory.DEFAULT,
         new JamesSaslAuthenticator(mock(Authenticator.class), mock(Authorizator.class)));
+
+    @Test
+    void delegationFailuresShouldAllGetTheSameAnswer() {
+        Username target = Username.of("target@example.com");
+
+        assertThat(answerTo(SaslFailure.userDoesNotExist(USER, target, "unknown")))
+            .isEqualTo(answerTo(SaslFailure.delegationForbidden(USER, target, "forbidden")));
+    }
+
+    @Test
+    void delegationsRefusedByTheMailboxManagerShouldAllGetTheSameAnswer() throws Exception {
+        Username target = Username.of("target@example.com");
+
+        assertThat(answerToDelegationFailingWith(target, new UserDoesNotExistException(target)))
+            .isEqualTo(answerToDelegationFailingWith(target, new ForbiddenDelegationException(USER, target)))
+            .isEqualTo("NO " + HumanReadableText.DELEGATION_FORBIDDEN.getDefaultValue());
+    }
+
+    private String answerToDelegationFailingWith(Username target, MailboxException failure) throws Exception {
+        SessionProvider.AuthorizationStep authorizationStep = mock(SessionProvider.AuthorizationStep.class);
+        when(authorizationStep.as(target)).thenThrow(failure);
+        SessionProvider sessionProvider = mock(SessionProvider.class);
+        when(sessionProvider.authenticate(USER)).thenReturn(authorizationStep);
+        when(mailboxManager.withExtraAuthorizator(any())).thenReturn(sessionProvider);
+
+        return answerTo(new SaslStep.Success(new SaslIdentity(USER, target), Optional.empty()));
+    }
+
+    private String answerTo(SaslFailure failure) {
+        return answerTo(new SaslStep.Failure(failure));
+    }
+
+    private String answerTo(SaslStep step) {
+        SaslExchange exchange = mock(SaslExchange.class);
+        when(exchange.firstStep()).thenReturn(step);
+        testee.configureSaslMechanisms(ImmutableList.of(new TestSaslMechanism(exchange)));
+        ImapProcessor.Responder responder = mock(ImapProcessor.Responder.class);
+
+        testee.processRequest(new AuthenticateRequest(BROKEN_MECHANISM, TAG), new FakeImapSession(), responder);
+
+        ArgumentCaptor<ImapResponseMessage> captor = ArgumentCaptor.forClass(ImapResponseMessage.class);
+        verify(responder).respond(captor.capture());
+        StatusResponse response = (StatusResponse) captor.getValue();
+        return response.getServerResponseType() + " " + response.getTextKey().getDefaultValue();
+    }
 
     @Test
     void processRequestShouldCloseExchangeWhenFirstStepThrows() {

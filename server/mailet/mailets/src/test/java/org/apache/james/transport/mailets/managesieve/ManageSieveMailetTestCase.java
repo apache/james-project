@@ -508,6 +508,32 @@ class ManageSieveMailetTestCase {
         mailet.init(config);
     }
 
+    @Test
+    void serviceShouldMarkTheAnswerAsAutoReplied() throws Exception {
+        mailet.service(createUnauthenticatedMail(prepareMimeMessage("CAPABILITY extra")));
+
+        assertThat(fakeMailContext.getSentMails().get(0).getMsg().getHeader("Auto-Submitted"))
+            .containsExactly("auto-replied");
+    }
+
+    @Test
+    void serviceShouldNotAnswerItsOwnAnswer() throws Exception {
+        mailet.service(createUnauthenticatedMail(prepareMimeMessage("CAPABILITY extra")));
+        MimeMessage answer = fakeMailContext.getSentMails().get(0).getMsg();
+        fakeMailContext.resetSentMails();
+
+        Mail mail = FakeMail.builder()
+            .name("answer")
+            .mimeMessage(answer)
+            .sender(SIEVE_LOCALHOST)
+            .recipient(SIEVE_LOCALHOST)
+            .build();
+        mailet.service(mail);
+
+        assertThat(fakeMailContext.getSentMails()).isEmpty();
+        assertThat(mail.getState()).isEqualTo(Mail.GHOST);
+    }
+
     private Mail createUnauthenticatedMail(MimeMessage message) throws Exception {
         return FakeMail.builder()
                 .name("name")

@@ -32,6 +32,7 @@ import org.apache.james.mailbox.MailboxManager;
 import org.apache.james.mailbox.exception.MailboxException;
 import org.apache.james.mailbox.exception.MailboxExistsException;
 import org.apache.james.mailbox.exception.TooLongMailboxNameException;
+import org.apache.james.mailbox.exception.TooManyMailboxesException;
 import org.apache.james.metrics.api.MetricFactory;
 import org.apache.james.util.MDCBuilder;
 import org.apache.james.util.ReactorUtils;
@@ -80,6 +81,10 @@ public class CreateProcessor extends AbstractMailboxProcessor<CreateRequest> {
             .onErrorResume(TooLongMailboxNameException.class, e -> {
                 taggedBad(request, responder, HumanReadableText.FAILURE_MAILBOX_NAME);
                 return ReactorUtils.logAsMono(() -> LOGGER.debug("The mailbox name length is over limit: {}", request.getMailboxName(), e));
+            })
+            .onErrorResume(TooManyMailboxesException.class, e -> {
+                no(request, responder, HumanReadableText.TOO_MANY_MAILBOXES, StatusResponse.ResponseCode.limit());
+                return ReactorUtils.logAsMono(() -> LOGGER.info("Create failed for mailbox {}: {}", request.getMailboxName(), e.getMessage()));
             })
             .onErrorResume(MailboxException.class, e -> {
                 no(request, responder, HumanReadableText.GENERIC_FAILURE_DURING_PROCESSING);

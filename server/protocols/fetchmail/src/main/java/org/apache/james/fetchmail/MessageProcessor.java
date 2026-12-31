@@ -22,8 +22,8 @@ package org.apache.james.fetchmail;
 import java.net.UnknownHostException;
 import java.util.Enumeration;
 import java.util.StringTokenizer;
+import java.util.stream.Stream;
 
-import jakarta.mail.Address;
 import jakarta.mail.Flags;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.InternetAddress;
@@ -32,6 +32,7 @@ import jakarta.mail.internet.ParseException;
 
 import org.apache.james.core.MailAddress;
 import org.apache.james.domainlist.api.DomainListException;
+import org.apache.james.javax.AddressHelper;
 import org.apache.james.server.core.MailImpl;
 import org.apache.james.user.api.UsersRepositoryException;
 import org.apache.mailet.Attribute;
@@ -455,8 +456,8 @@ public class MessageProcessor extends ProcessorAbstract {
 
         StringBuilder messageBuffer = new StringBuilder("Rejected mail for which a sole intended recipient could not be found.");
         messageBuffer.append(" Recipients: ");
-        Address[] allRecipients = getMessageIn().getAllRecipients();
-        for (Address allRecipient : allRecipients) {
+        InternetAddress[] allRecipients = readAllRecipients();
+        for (InternetAddress allRecipient : allRecipients) {
             messageBuffer.append(allRecipient);
             messageBuffer.append(' ');
         }
@@ -663,7 +664,7 @@ public class MessageProcessor extends ProcessorAbstract {
         InternetAddress internetAddress;
 
         try {
-            from = ((InternetAddress) getMessageIn().getFrom()[0]).getAddress().trim();
+            from = readFrom()[0].getAddress().trim();
             setDefaultSenderLocalPart(false);
         } catch (Exception ignored) {
             from = getDefaultLocalPart();
@@ -1030,12 +1031,12 @@ public class MessageProcessor extends ProcessorAbstract {
         // recipients,
         // answer the intended recipient. This requires that there is exactly
         // one
-        // recipient answered by getAllRecipients(), which examines the TO: CC:
+        // recipient answered by readAllRecipients(), which examines the TO: CC:
         // and
         // BCC: headers
-        Address[] allRecipients = getMessageIn().getAllRecipients();
+        InternetAddress[] allRecipients = readAllRecipients();
         if (allRecipients.length == 1) {
-            MailAddress recipient = new MailAddress((InternetAddress) allRecipients[0]);
+            MailAddress recipient = new MailAddress(allRecipients[0]);
             StringBuilder messageBuffer = new StringBuilder("Using sole recipient header address as new envelope recipient: ");
             messageBuffer.append(recipient);
             messageBuffer.append('.');
@@ -1044,6 +1045,31 @@ public class MessageProcessor extends ProcessorAbstract {
         }
 
         return null;
+    }
+
+    private InternetAddress[] readFrom() throws MessagingException {
+        if (getMessageIn().getHeader(RFC2822Headers.FROM, ",") != null) {
+            return readAddresses(RFC2822Headers.FROM);
+        }
+        return readAddresses(RFC2822Headers.SENDER);
+    }
+
+    private InternetAddress[] readAllRecipients() throws MessagingException {
+        return Stream.of(readAddresses(RFC2822Headers.TO), readAddresses(RFC2822Headers.CC), readAddresses(RFC2822Headers.BCC))
+            .flatMap(Stream::of)
+            .toArray(InternetAddress[]::new);
+    }
+
+    /**
+     * Reads the addresses as the rest of James does: the time jakarta.mail takes is not proportional to the length of a
+     * malformed header.
+     */
+    private InternetAddress[] readAddresses(String headerName) throws MessagingException {
+        String value = getMessageIn().getHeader(headerName, ",");
+        if (value == null) {
+            return new InternetAddress[0];
+        }
+        return AddressHelper.readMailboxes(value);
     }
 
     /**

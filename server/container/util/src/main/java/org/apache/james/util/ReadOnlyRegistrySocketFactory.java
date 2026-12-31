@@ -16,7 +16,7 @@
  * specific language governing permissions and limitations      *
  * under the License.                                           *
  ****************************************************************/
-package org.apache.james.modules.server;
+package org.apache.james.util;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -40,7 +40,7 @@ import com.google.common.annotations.VisibleForTesting;
  * bind, rebind and unbind to every client, while lookup and list keep working. The connector entry bound
  * by James itself (an in-JVM call) can not be replaced from outside.
  */
-class ReadOnlyRegistrySocketFactory extends RMISocketFactory {
+public class ReadOnlyRegistrySocketFactory extends RMISocketFactory {
     private static class UnknownOriginSocket extends Socket {
         private final Set<Socket> openSockets;
 
@@ -108,7 +108,7 @@ class ReadOnlyRegistrySocketFactory extends RMISocketFactory {
     private final String address;
     private final List<ServerSocket> sockets = new CopyOnWriteArrayList<>();
 
-    ReadOnlyRegistrySocketFactory(String address) {
+    public ReadOnlyRegistrySocketFactory(String address) {
         this.address = address;
     }
 
@@ -125,7 +125,7 @@ class ReadOnlyRegistrySocketFactory extends RMISocketFactory {
         return new Socket(host, port);
     }
 
-    List<ServerSocket> getSockets() {
+    public List<ServerSocket> getSockets() {
         return sockets;
     }
 

@@ -212,11 +212,10 @@ public class SMIMEKeyHolder implements KeyHolder {
         // create the generator for creating an smime/signed message
         SMIMESignedGenerator generator = new SMIMESignedGenerator();
         
-        // add a signer to the generator - this specifies we are using SHA1
-        // the encryption algorithm used is taken from the key
+        // add a signer to the generator - the signature algorithm is taken from the key
         SignerInfoGenerator signerInfoGenerator = new JcaSimpleSignerInfoGeneratorBuilder()
             .setProvider("BC")
-            .build("SHA1withRSA", privateKey, certificate);
+            .build(signatureAlgorithm(privateKey), privateKey, certificate);
         generator.addSignerInfoGenerator(signerInfoGenerator);
         
         // add our pool of certs and cerls (if any) to go with the signature
@@ -226,6 +225,16 @@ public class SMIMEKeyHolder implements KeyHolder {
         
     }
     
+    private static String signatureAlgorithm(PrivateKey privateKey) throws OperatorCreationException {
+        return switch (privateKey.getAlgorithm()) {
+            case "EC", "ECDSA" -> "SHA256withECDSA";
+            case "DSA" -> "SHA256withDSA";
+            case "RSA" -> "SHA256withRSA";
+            case "RSASSA-PSS" -> "SHA256withRSAandMGF1";
+            default -> throw new OperatorCreationException("Can not sign with a " + privateKey.getAlgorithm() + " key: RSA, EC and DSA keys are supported");
+        };
+    }
+
     /**
      * Generates a signed MimeMultipart from a MimeMessage.
      * @param message The message to sign.

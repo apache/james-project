@@ -108,31 +108,33 @@ class DelegateSetCreatePerformer @Inject()(delegationStore: DelegationStore,
     }
 
   private def addDelegation(delegateCreationId: DelegateCreationId, request: DelegateCreationRequest, mailboxSession: MailboxSession): SMono[CreationResult] =
-    SMono.fromPublisher(usersRepository.containsReactive(request.username))
-      .filter(bool => bool)
-      .flatMap(_ => isDelegated(mailboxSession.getUser, request.username))
-      .flatMap(isDelegated => addDelegation(delegateCreationId, request, isDelegated, mailboxSession))
-      .switchIfEmpty(SMono.just[CreationResult](CreationFailure(delegateCreationId, new UserDoesNotExistException(request.username))))
+    isDelegated(mailboxSession.getUser, request.username)
+      .flatMap(isDelegated =>
+        // Delegations to a user of another domain predating the cross-domain check can still be created again.
+        // Checked before the existence of the user, which is not told for the other domains
+        if (!isDelegated && !CrossDomainAccess.isAllowed(mailboxSession.getUser, request.username)) {
+          SMono.just[CreationResult](CreationFailure(delegateCreationId, new IllegalArgumentException("Cannot delegate an account to a user of another domain")))
+        } else {
+          SMono.fromPublisher(usersRepository.containsReactive(request.username))
+            .filter(bool => bool)
+            .flatMap(_ => addDelegation(delegateCreationId, request, isDelegated, mailboxSession))
+            .switchIfEmpty(SMono.just[CreationResult](CreationFailure(delegateCreationId, new UserDoesNotExistException(request.username))))
+        })
+      .onErrorResume(e => SMono.just[CreationResult](CreationFailure(delegateCreationId, e)))
 
   private def addDelegation(delegateCreationId: DelegateCreationId, request: DelegateCreationRequest, isDelegated: Boolean, mailboxSession: MailboxSession): SMono[CreationResult] =
-    // Delegations to a user of another domain predating the cross-domain check can still be created again
-    if (!isDelegated && !CrossDomainAccess.isAllowed(mailboxSession.getUser, request.username)) {
-      SMono.just[CreationResult](CreationFailure(delegateCreationId, new IllegalArgumentException("Cannot delegate an account to a user of another domain")))
-    } else {
-      // The restriction comes first, so that a failure does not grant more than requested
-      setSendAs(request, isDelegated, mailboxSession)
-        .`then`(SMono.fromPublisher(delegationStore.addAuthorizedUser(mailboxSession.getUser, request.username)))
-        .`then`(SMono(ReactorUtils.logAsMono(() => AuditTrail.entry
-          .username(() => mailboxSession.getUser.asString())
-          .protocol("JMAP")
-          .action("DelegateSet/create")
-          .parameters(() => ImmutableMap.of("delegator", mailboxSession.getUser.asString(),
-            "delegatee", request.username.asString(),
-            "sendAs", request.isSendAs.toString))
-          .log("Delegation added."))))
-        .`then`(SMono.just[CreationResult](CreationSuccess(delegateCreationId, evaluateCreationResponse(request, mailboxSession))))
-        .onErrorResume(e => SMono.just[CreationResult](CreationFailure(delegateCreationId, e)))
-    }
+    // The restriction comes first, so that a failure does not grant more than requested
+    setSendAs(request, isDelegated, mailboxSession)
+      .`then`(SMono.fromPublisher(delegationStore.addAuthorizedUser(mailboxSession.getUser, request.username)))
+      .`then`(SMono(ReactorUtils.logAsMono(() => AuditTrail.entry
+        .username(() => mailboxSession.getUser.asString())
+        .protocol("JMAP")
+        .action("DelegateSet/create")
+        .parameters(() => ImmutableMap.of("delegator", mailboxSession.getUser.asString(),
+          "delegatee", request.username.asString(),
+          "sendAs", request.isSendAs.toString))
+        .log("Delegation added."))))
+      .`then`(SMono.just[CreationResult](CreationSuccess(delegateCreationId, evaluateCreationResponse(request, mailboxSession))))
 
   private def isDelegated(delegator: Username, delegatee: Username): SMono[Boolean] =
     SFlux(delegationStore.authorizedUsers(delegator))
