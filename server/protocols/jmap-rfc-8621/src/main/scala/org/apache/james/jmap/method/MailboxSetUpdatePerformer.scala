@@ -68,6 +68,10 @@ object MailboxSetUpdatePerformer {
       case e: MailboxNotFoundException =>
         LOGGER.info("Mailbox/set update failed: {}", e.getMessage)
         SetError.notFound(SetErrorDescription(e.getMessage))
+      case e: InvalidMailboxIdException =>
+        // RFC 8620 section 5.3: an id that can not be found is a notFound set error. An id James can not parse was never issued.
+        LOGGER.info("Mailbox/set update failed: invalid mailboxId", e)
+        SetError.notFound(SetErrorDescription(s"${e.id} can not be found"))
       case e: OverQuotaException =>
         LOGGER.info("Mailbox/set update failed because of the destination quota: {}", e.getMessage)
         SetError.overQuota(SetErrorDescription(e.getMessage))

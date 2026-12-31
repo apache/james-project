@@ -141,9 +141,11 @@ class MailboxSetReferenceResolverTest {
       case (Seq(TargetResolution(updateKey, Left(updateError))), Seq(TargetResolution(destroyKey, Left(destroyError)))) =>
         assertSoftly(softly => {
           softly.assertThat(updateKey.id.value).isEqualTo("not-a-number")
-          softly.assertThat(updateError).isInstanceOf(classOf[NumberFormatException])
+          softly.assertThat(updateError).isInstanceOf(classOf[InvalidMailboxIdException])
+            .hasCauseInstanceOf(classOf[NumberFormatException])
           softly.assertThat(destroyKey.id.value).isEqualTo("not-a-number")
-          softly.assertThat(destroyError).isInstanceOf(classOf[NumberFormatException])
+          softly.assertThat(destroyError).isInstanceOf(classOf[InvalidMailboxIdException])
+            .hasCauseInstanceOf(classOf[NumberFormatException])
         })
       case other => throw new AssertionError(s"Expected one parse failure for each operation, got $other")
     }

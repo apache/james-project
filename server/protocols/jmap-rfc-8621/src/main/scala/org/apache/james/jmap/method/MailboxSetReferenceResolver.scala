@@ -38,7 +38,9 @@ object MailboxSetReferenceResolver {
     TargetKeys("mailbox", _.id.value, serverId => UnparsedMailboxId(serverId.value))
 
   private def parse(serverId: ServerId, factory: MailboxId.Factory): Either[Throwable, MailboxId] =
-    MailboxGet.parseString(factory)(serverId.value.value).toEither
+    MailboxGet.parseString(factory)(serverId.value.value)
+      .toEither
+      .left.map(InvalidMailboxIdException(serverId.value.value, _))
 
   def patch(patch: MailboxPatchObject, context: ProcessingContext): Either[Exception, MailboxPatchObject] =
     patch.value.get("parentId") match {
