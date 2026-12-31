@@ -39,6 +39,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
  - [UPGRADE] Adopt MIME4J 0.8.14 (#3032)
  - [UPGRADE] Adopt Tika 3.2.3.0
  - [UPGRADE] Cassandra driver 4.19.0 -> 4.19.4 (#2859)
+ - [UPGRADE] S3 SDK 2.33.5 -> 2.61.9
  - [UPGRADE] ical4j 4.1.1 -> 4.2.5
  - [UPGRADE] RSpamD 3.12.0 -> 3.14.3 and Kvrocks 2.12.1 -> 2.15.0 (#3027)
  - [UPGRADE] commons-text 1.13.1 -> 1.15.0, commons-configuration2 2.12.0 -> 2.15.0
