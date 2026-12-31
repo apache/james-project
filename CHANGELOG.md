@@ -31,14 +31,15 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
  - [FIX] `findNonPersonalMailboxes`: handle null rights
  - [ENHANCEMENT] OIDC SASL should validate `aud` upon token verification, without requiring introspection
  - [UPGRADE] ActiveMQ 6.2.1 -> 6.2.7 and Artemis 2.52.0 -> 2.55.0 (fixes numerous CVEs)
- - [UPGRADE] Netty 4.1.126.Final -> 4.1.132.Final (CVE-2025-67735)
+ - [UPGRADE] Netty 4.1.126.Final -> 4.1.142.Final (fixes numerous CVEs, including CVE-2025-67735 and CVE-2026-75595)
  - [UPGRADE] Log4J 2.24.3 -> 2.25.4 (CVE-2026-34477, CVE-2026-34478, CVE-2026-34479, CVE-2026-34480)
  - [UPGRADE] Spark java 3.0.2 -> 3.0.4 (CVE-2026-1605)
  - [UPGRADE] Logback 1.5.18 -> 1.5.19 (CVE-2025-11226)
  - [UPGRADE] BouncyCastle 1.81 -> 1.82
  - [UPGRADE] Adopt MIME4J 0.8.14 (#3032)
  - [UPGRADE] Adopt Tika 3.2.3.0
- - [UPGRADE] Cassandra driver 4.19.0 -> 4.19.1 (#2859)
+ - [UPGRADE] Cassandra driver 4.19.0 -> 4.19.4 (#2859)
+ - [UPGRADE] S3 SDK 2.33.5 -> 2.61.9
  - [UPGRADE] ical4j 4.1.1 -> 4.2.5
  - [UPGRADE] RSpamD 3.12.0 -> 3.14.3 and Kvrocks 2.12.1 -> 2.15.0 (#3027)
  - [UPGRADE] commons-text 1.13.1 -> 1.15.0, commons-configuration2 2.12.0 -> 2.15.0
