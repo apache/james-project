@@ -85,6 +85,62 @@ will not compress new writes
 
 If both compression and AES encryption are enabled, James compresses first and encrypts afterwards.
 
+=== Compaction choice
+
+*Experimental.* S3 blob compaction packs small standalone blobs from inactive deduplication generations into larger S3
+chunks to reduce object count and per-object storage overhead. When reading a compacted blob, James fetches only its
+slot via a single S3 byte-range request.
+
+When combined with compression and AES encryption, James applies them in this order: Zstd -> AES -> Chunked -> S3.
+
+Prerequisites and incompatibilities:
+
+- Requires `implementation=s3` and `deduplication.enable=true`. Startup fails if `compaction.enable=true` is set
+otherwise.
+- Incompatible with `mailbox.blob.recovery.mode=enabled` in `cassandra.properties` (startup fails because S3 recovery
+expects standalone `_hdr` objects).
+- When using the distributed task manager, requires `james.task.rabbitmq.singleActive.enabled=true` and
+`james.task.rabbitmq.qos=1` (startup fails otherwise; see `jvm.properties`).
+
+WARNING: Upgrade all James nodes before running compaction. Once messages have been compacted into chunks, downgrading
+to a James version that does not support chunked reads makes those messages unreadable. Disabling
+`compaction.enable=false` on an upgraded version only turns off compaction tasks and WebAdmin endpoints; existing
+compacted blobs remain readable and previously run compaction tasks remain listable via `GET /tasks`.
+
+Compaction is triggered via WebAdmin. See
+xref:{pages-path}/operate/webadmin.adoc#_running_blob_compaction[Running blob compaction].
+
+.blobstore.properties compaction related properties
+|===
+| Property name | explanation
+
+| compaction.enable
+| Optional boolean, defaults to `false`. Enables compaction tasks and the `POST /blobs` WebAdmin endpoints.
+
+| compaction.chunk-target-size
+| Optional size, defaults to `100M`. Target size of packed chunks. Supported units: `B`, `K`, `M`, `G`.
+
+| compaction.max-packable-size
+| Optional size, defaults to `1M`. Blobs larger than this threshold remain standalone. Supported units: `B`, `K`, `M`, `G`.
+
+| compaction.recompaction-dead-ratio
+| Optional double in `(0, 1]`, defaults to `0.5`. Minimum fraction of unreferenced slot bytes before re-compaction
+rewrites a chunk.
+
+| compaction.small-chunk-size
+| Optional size, defaults to `50M`. Chunks smaller than this threshold are eligible to be merged during re-compaction.
+Supported units: `B`, `K`, `M`, `G`.
+
+| compaction.expected-references
+| Optional positive long, defaults to `10000000`. Expected number of live references used to size the Bloom filter.
+
+| compaction.reference-false-positive-rate
+| Optional double in `(0, 1)`, defaults to `1e-6`. Target false-positive rate of the reference Bloom filter.
+
+| compaction.concurrency
+| Optional positive integer, defaults to `8`. Number of concurrent blob reads or chunk footer inspections per pass.
+|===
+
 === Object storage configuration
 
 ==== AWS S3 Configuration

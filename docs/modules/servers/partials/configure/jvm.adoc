@@ -299,6 +299,10 @@ Defaults to `1`.
 james.task.rabbitmq.qos=4
 ----
 
+WARNING: Setting `james.task.rabbitmq.singleActive.enabled=false` or `james.task.rabbitmq.qos` above `1` is
+incompatible with S3 blob compaction (`compaction.enable=true` in `blob.properties`). Overlapping compaction passes on
+the same generation can lose data, so James refuses to start when compaction is enabled with parallel task consumption.
+
 endif::[]
 ifndef::no-acl[]
 == Allow users to have rights for shares of different domain
