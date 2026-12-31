@@ -2968,6 +2968,41 @@ trait EmailGetMethodContract {
 
   @ParameterizedTest
   @ValueSource(strings = Array("properties", "bodyProperties"))
+  def forbiddenHeaderFormsShouldBeToleratedByDefault(name: String): Unit = {
+    val request: String =
+      s"""{
+         |  "using": [
+         |    "urn:ietf:params:jmap:core",
+         |    "urn:ietf:params:jmap:mail"],
+         |  "methodCalls": [[
+         |    "Email/get",
+         |    {
+         |      "accountId": "$bobAccountId",
+         |      "ids": [],
+         |      "$name": ["header:Subject:asDate", "header:Subject:asText", "header:From:asDate"]
+         |    },
+         |    "c1"]]
+         |}""".stripMargin
+
+    val response: String = `given`
+      .header(ACCEPT.toString, ACCEPT_RFC8621_VERSION_HEADER)
+      .body(request)
+    .when
+      .post
+    .`then`
+      .statusCode(SC_OK)
+      .contentType(JSON)
+      .extract
+      .body
+      .asString
+
+    assertThatJson(response)
+      .inPath("methodResponses[0][0]")
+      .isEqualTo("\"Email/get\"")
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = Array("properties", "bodyProperties"))
   def tooManyPropertiesShouldFail(name: String): Unit = {
     val properties: String = (1 to 1025).map(i => s""""header:X-$i"""").mkString(", ")
     val request: String =

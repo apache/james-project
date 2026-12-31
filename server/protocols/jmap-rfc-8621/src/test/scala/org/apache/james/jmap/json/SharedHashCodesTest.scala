@@ -61,7 +61,7 @@ object SharedHashCodesTest {
 class SharedHashCodesTest extends AnyWordSpec with Matchers {
   import SharedHashCodesTest._
 
-  private val emailSetSerializer: EmailSetSerializer = new EmailSetSerializer(new TestMessageId.Factory, new TestId.Factory)
+  private val emailSetSerializer: EmailSetSerializer = new EmailSetSerializer(new TestMessageId.Factory, new TestId.Factory, LOCALHOST_CONFIGURATION)
   private val emailQuerySerializer: EmailQuerySerializer = new EmailQuerySerializer(new TestId.Factory)
   private val mailboxSerializer: MailboxSerializer = new MailboxSerializer(new TestId.Factory)
 

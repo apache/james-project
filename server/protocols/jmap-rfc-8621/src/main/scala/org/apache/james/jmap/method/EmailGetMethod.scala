@@ -98,8 +98,8 @@ class EmailGetMethod @Inject() (readerFactory: EmailViewReaderFactory,
 
   private def computeResponseInvocation(capabilities: Set[CapabilityIdentifier], request: EmailGetRequest, invocation: Invocation, mailboxSession: MailboxSession): SMono[Invocation] = {
     val either: Either[Exception, SMono[Invocation]] = for {
-      properties <- Email.validateProperties(request.properties)
-      bodyProperties <- Email.validateBodyProperties(request.bodyProperties)
+      properties <- Email.validateProperties(request.properties, configuration)
+      bodyProperties <- Email.validateBodyProperties(request.bodyProperties, configuration)
       _ <- request.validate(configuration)
     } yield {
       getEmails(capabilities, request, mailboxSession)

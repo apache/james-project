@@ -28,6 +28,7 @@ import eu.timepit.refined.types.string.NonEmptyString
 import org.apache.james.jmap.api.change.Limit
 import org.apache.james.jmap.core.{AccountId, JmapRfc8621Configuration, Properties, UuidState}
 import org.apache.james.jmap.mail.EmailGetRequest.MaxBodyValueBytes
+import org.apache.james.jmap.mail.EmailHeaderName.LEGACY_CHECKED_NAMES
 import org.apache.james.jmap.mail.EmailHeaders.SPECIFIC_HEADER_PREFIX
 import org.apache.james.jmap.mail.FastViewWithAttachmentsMetadataReadLevel.supportedByFastViewWithAttachments
 import org.apache.james.jmap.method.{GetRequest, WithAccountId}
@@ -151,14 +152,21 @@ case class SpecificHeaderRequest(property: NonEmptyString, headerName: String, p
     }
   }
 
-  def validate: Either[IllegalArgumentException, SpecificHeaderRequest] = {
-    val forbiddenNames = parseOption.map(_.forbiddenHeaderNames).getOrElse(Set())
-    if (forbiddenNames.contains(EmailHeaderName(headerName))) {
-      Left(new IllegalArgumentException(s"$property is forbidden with $parseOption"))
+  // Header field names are case-insensitive
+  def validate: Either[IllegalArgumentException, SpecificHeaderRequest] =
+    rejectWhen(parseOption.exists(_.forbiddenHeaderNames.exists(_.value.equalsIgnoreCase(headerName))))
+
+  // Only what Email/set rejected before the forms of RFC 8621 section 4.1.2 were all checked: legacy clients can rely on the other ones
+  def validateForLegacyClients: Either[IllegalArgumentException, SpecificHeaderRequest] =
+    rejectWhen(parseOption.filter(_ != AsText)
+      .exists(_.forbiddenHeaderNames.intersect(LEGACY_CHECKED_NAMES).contains(EmailHeaderName(headerName))))
+
+  private def rejectWhen(forbidden: Boolean): Either[IllegalArgumentException, SpecificHeaderRequest] =
+    if (forbidden) {
+      Left(new IllegalArgumentException(s"${property.value} is forbidden: this form can not be used with the $headerName header field"))
     } else {
       scala.Right(this)
     }
-  }
 }
 
 case class EmailChangesRequest(accountId: AccountId,

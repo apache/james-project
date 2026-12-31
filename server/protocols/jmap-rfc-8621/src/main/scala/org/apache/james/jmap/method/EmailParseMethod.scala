@@ -65,8 +65,8 @@ class EmailParseMethod @Inject()(val blobResolvers: BlobResolvers,
   def computeResponseInvocation(request: EmailParseRequest,
                                 invocation: Invocation,
                                 mailboxSession: MailboxSession): SMono[Invocation] =
-    Email.validateProperties(request.properties)
-      .flatMap(properties => Email.validateBodyProperties(request.bodyProperties).map((properties, _)))
+    Email.validateProperties(request.properties, configuration)
+      .flatMap(properties => Email.validateBodyProperties(request.bodyProperties, configuration).map((properties, _)))
       .fold(
         e => SMono.error(e), {
           case (properties, bodyProperties) => computeResponse(request, mailboxSession)

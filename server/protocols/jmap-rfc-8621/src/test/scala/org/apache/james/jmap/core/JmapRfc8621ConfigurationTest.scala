@@ -29,7 +29,7 @@ import org.assertj.core.api.Assertions.{assertThat, assertThatThrownBy}
 import org.assertj.core.api.ThrowableAssert
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.{CsvSource, ValueSource}
 
 class JmapRfc8621ConfigurationTest {
   private def configurationWith(properties: (String, String)*): JmapRfc8621Configuration = {
@@ -126,6 +126,15 @@ class JmapRfc8621ConfigurationTest {
   def maxAddressesInIdentityShouldNotBeNegative(): Unit =
     assertThatThrownBy(() => configurationWith("identity.max.addresses" -> "-1"))
       .hasMessage("`identity.max.addresses` must be positive, or 0")
+
+  @Test
+  def forbiddenHeaderFormsShouldBeToleratedByDefault(): Unit =
+    assertThat(configurationWith().tolerateForbiddenHeaderForms).isTrue
+
+  @ParameterizedTest
+  @ValueSource(booleans = Array(true, false))
+  def tolerateForbiddenHeaderFormsShouldBeReadWhenConfigured(value: Boolean): Unit =
+    assertThat(configurationWith("email.forbidden.header.forms.tolerated" -> value.toString).tolerateForbiddenHeaderForms).isEqualTo(value)
 
   @Test
   def vapidShouldBeAbsentByDefault(): Unit =
