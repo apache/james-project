@@ -24,6 +24,7 @@ import static org.apache.james.modules.blobstore.BlobStoreModulesChooser.CHUNKED
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -48,6 +49,8 @@ import org.apache.james.server.task.json.JsonTaskAdditionalInformationSerializer
 import org.apache.james.server.task.json.dto.AdditionalInformationDTO;
 import org.apache.james.server.task.json.dto.AdditionalInformationDTOModule;
 import org.apache.james.task.TaskExecutionDetails;
+import org.apache.james.task.eventsourcing.distributed.RabbitMQWorkQueueConfiguration;
+import org.apache.james.task.eventsourcing.distributed.RabbitMQWorkQueueConfiguration$;
 import org.apache.james.webadmin.dto.DTOModuleInjections;
 import org.junit.jupiter.api.Test;
 
@@ -130,7 +133,48 @@ class BlobStoreModulesChooserTest {
     }
 
     @Test
-    void enabledCompactionShouldRegisterRecoveryModeStartUpCheck() {
+    void taskManagerStartUpCheckShouldRejectNonSerializedDistributedWorkQueue() {
+        Optional<RabbitMQWorkQueueConfiguration> distributed = Optional.of(RabbitMQWorkQueueConfiguration$.MODULE$.enabled());
+
+        StartUpCheck.CheckResult singleActiveDisabled = new BlobCompactionTaskManagerStartUpCheck(
+            distributed, Map.of(BlobCompactionTaskManagerStartUpCheck.SINGLE_ACTIVE_PROPERTY, "false")::get).check();
+        assertThat(singleActiveDisabled.isBad()).isTrue();
+        assertThat(singleActiveDisabled.getDescription()).hasValueSatisfying(
+            description -> assertThat(description).contains(BlobCompactionTaskManagerStartUpCheck.SINGLE_ACTIVE_PROPERTY));
+
+        StartUpCheck.CheckResult qosAboveOne = new BlobCompactionTaskManagerStartUpCheck(
+            distributed, Map.of(BlobCompactionTaskManagerStartUpCheck.QOS_PROPERTY, "4")::get).check();
+        assertThat(qosAboveOne.isBad()).isTrue();
+        assertThat(qosAboveOne.getDescription()).hasValueSatisfying(
+            description -> assertThat(description).contains(BlobCompactionTaskManagerStartUpCheck.QOS_PROPERTY));
+
+        StartUpCheck.CheckResult invalidQos = new BlobCompactionTaskManagerStartUpCheck(
+            distributed, Map.of(BlobCompactionTaskManagerStartUpCheck.QOS_PROPERTY, "invalid")::get).check();
+        assertThat(invalidQos.isBad()).isTrue();
+    }
+
+    @Test
+    void taskManagerStartUpCheckShouldAcceptDefaultsAndNonDistributedTaskManagers() {
+        Optional<RabbitMQWorkQueueConfiguration> distributed = Optional.of(RabbitMQWorkQueueConfiguration$.MODULE$.enabled());
+
+        assertThat(new BlobCompactionTaskManagerStartUpCheck(distributed, Map.<String, String>of()::get).check().isGood())
+            .isTrue();
+        assertThat(new BlobCompactionTaskManagerStartUpCheck(
+            distributed,
+            Map.of(
+                BlobCompactionTaskManagerStartUpCheck.SINGLE_ACTIVE_PROPERTY, "true",
+                BlobCompactionTaskManagerStartUpCheck.QOS_PROPERTY, "1")::get).check().isGood())
+            .isTrue();
+        assertThat(new BlobCompactionTaskManagerStartUpCheck(
+            Optional.empty(),
+            Map.of(
+                BlobCompactionTaskManagerStartUpCheck.SINGLE_ACTIVE_PROPERTY, "false",
+                BlobCompactionTaskManagerStartUpCheck.QOS_PROPERTY, "4")::get).check().isGood())
+            .isTrue();
+    }
+
+    @Test
+    void enabledCompactionShouldRegisterRecoveryModeAndTaskManagerStartUpChecks() {
         BlobStoreConfiguration enabled = configuration.compactionConfig(CompactionConfiguration.DEFAULT);
         Injector injector = Guice.createInjector(BlobStoreModulesChooser.chooseCompactionTaskModules(enabled).stream()
             .filter(module -> !(module instanceof BlobCompactionModule))
@@ -138,20 +182,32 @@ class BlobStoreModulesChooserTest {
         Set<StartUpCheck> checks = injector.getInstance(Key.get(new TypeLiteral<>() { }));
 
         assertThat(checks)
-            .singleElement()
-            .isInstanceOf(BlobCompactionRecoveryModeStartUpCheck.class);
-        assertThat(checks.iterator().next().check().isGood()).isTrue();
+            .map(Object::getClass)
+            .containsExactlyInAnyOrder(
+                BlobCompactionRecoveryModeStartUpCheck.class,
+                BlobCompactionTaskManagerStartUpCheck.class);
+        assertThat(checks).allSatisfy(check -> assertThat(check.check().isGood()).isTrue());
 
         CassandraConfiguration recoveryEnabled = CassandraConfiguration.builder()
             .blobRecoveryMode(CassandraConfiguration.BlobRecoveryMode.ENABLED)
             .build();
         Injector withRecovery = Guice.createInjector(
-            binder -> binder.bind(CassandraConfiguration.class).toInstance(recoveryEnabled),
+            binder -> {
+                binder.bind(CassandraConfiguration.class).toInstance(recoveryEnabled);
+                binder.bind(RabbitMQWorkQueueConfiguration.class).toInstance(RabbitMQWorkQueueConfiguration$.MODULE$.enabled());
+            },
             BlobStoreModulesChooser.chooseCompactionTaskModules(enabled).stream()
                 .filter(module -> !(module instanceof BlobCompactionModule))
                 .toList().get(1));
         Set<StartUpCheck> recoveryChecks = withRecovery.getInstance(Key.get(new TypeLiteral<>() { }));
-        assertThat(recoveryChecks.iterator().next().check().isBad()).isTrue();
+        assertThat(recoveryChecks)
+            .filteredOn(BlobCompactionRecoveryModeStartUpCheck.class::isInstance)
+            .singleElement()
+            .satisfies(check -> assertThat(check.check().isBad()).isTrue());
+        assertThat(recoveryChecks)
+            .filteredOn(BlobCompactionTaskManagerStartUpCheck.class::isInstance)
+            .singleElement()
+            .satisfies(check -> assertThat(check.check().isGood()).isTrue());
     }
 
     private BlobStoreDAO chunkedDao(BlobStoreConfiguration config) {

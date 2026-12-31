@@ -60,6 +60,7 @@ import org.apache.james.server.blob.deduplication.DeDuplicationBlobStore;
 import org.apache.james.server.blob.deduplication.PassThroughBlobStore;
 import org.apache.james.server.blob.deduplication.StorageStrategy;
 import org.apache.james.server.core.MissingArgumentException;
+import org.apache.james.task.eventsourcing.distributed.RabbitMQWorkQueueConfiguration;
 
 import com.google.common.collect.ImmutableList;
 import com.google.inject.AbstractModule;
@@ -231,8 +232,10 @@ public class BlobStoreModulesChooser {
             modules.add(new BlobCompactionModule(compactionConfiguration));
             modules.add(binder -> {
                 OptionalBinder.newOptionalBinder(binder, CassandraConfiguration.class);
-                Multibinder.newSetBinder(binder, StartUpCheck.class)
-                    .addBinding().to(BlobCompactionRecoveryModeStartUpCheck.class);
+                OptionalBinder.newOptionalBinder(binder, RabbitMQWorkQueueConfiguration.class);
+                Multibinder<StartUpCheck> startUpChecks = Multibinder.newSetBinder(binder, StartUpCheck.class);
+                startUpChecks.addBinding().to(BlobCompactionRecoveryModeStartUpCheck.class);
+                startUpChecks.addBinding().to(BlobCompactionTaskManagerStartUpCheck.class);
             });
         });
         return modules.build();
