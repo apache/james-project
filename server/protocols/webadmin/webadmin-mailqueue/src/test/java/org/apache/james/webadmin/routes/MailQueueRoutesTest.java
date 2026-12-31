@@ -32,9 +32,12 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.mockito.Mockito.mock;
 
 import java.time.ZonedDateTime;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 import org.apache.james.core.MailAddress;
@@ -44,6 +47,7 @@ import org.apache.james.queue.api.Mails;
 import org.apache.james.queue.api.ManageableMailQueue;
 import org.apache.james.queue.api.RawMailQueueItemDecoratorFactory;
 import org.apache.james.queue.memory.MemoryMailQueueFactory;
+import org.apache.james.server.core.MailImpl;
 import org.apache.james.task.Hostname;
 import org.apache.james.task.MemoryTaskManager;
 import org.apache.james.task.TaskManager;
@@ -62,6 +66,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 import com.google.common.collect.ImmutableList;
 
@@ -251,6 +256,66 @@ class MailQueueRoutesTest {
                     .statusCode(HttpStatus.OK_200)
                     .contentType(ContentType.JSON)
                     .body(".", hasSize(2));
+            }
+
+            @Test
+            void listMailsShouldReleaseTheMailsCreatedByTheQueue() throws Exception {
+                Mail browsed = MailImpl.duplicate(Mails.defaultMail().name("name").build());
+                assertThat(browsed.getMessage()).isNotNull();
+                MemoryMailQueueFactory.MemoryCacheableMailQueue queue = mock(MemoryMailQueueFactory.MemoryCacheableMailQueue.class);
+                Mockito.when(queue.browse()).thenReturn(iterator(new ManageableMailQueue.DefaultMailQueueItemView(browsed)));
+                MemoryMailQueueFactory queueFactory = mock(MemoryMailQueueFactory.class);
+                Mockito.when(queueFactory.getQueue(FIRST_QUEUE)).thenReturn(Optional.of(queue));
+
+                WebAdminServer server = createServer(queueFactory);
+                try {
+                    given()
+                        .port(server.getPort().getValue())
+                    .when()
+                        .get(FIRST_QUEUE.asString() + "/mails")
+                    .then()
+                        .statusCode(HttpStatus.OK_200)
+                        .body(".", hasSize(1));
+                } finally {
+                    server.destroy();
+                }
+
+                assertThat(browsed.getMessage()).isNull();
+            }
+
+            private ManageableMailQueue.MailQueueIterator iterator(ManageableMailQueue.MailQueueItemView item) {
+                Iterator<ManageableMailQueue.MailQueueItemView> items = List.of(item).iterator();
+                return new ManageableMailQueue.MailQueueIterator() {
+                    @Override
+                    public void close() {
+                    }
+
+                    @Override
+                    public boolean hasNext() {
+                        return items.hasNext();
+                    }
+
+                    @Override
+                    public ManageableMailQueue.MailQueueItemView next() {
+                        return items.next();
+                    }
+                };
+            }
+
+            @Test
+            void listMailsShouldNotAlterTheQueuedMails() throws Exception {
+                MemoryMailQueueFactory.MemoryCacheableMailQueue queue = mailQueueFactory.createQueue(FIRST_QUEUE);
+                // Someone else uses the queue: it is not closed by the listing
+                queue.reference();
+                queue.enQueue(Mails.defaultMail().name("name").build());
+
+                when()
+                    .get(FIRST_QUEUE.asString() + "/mails")
+                .then()
+                    .statusCode(HttpStatus.OK_200)
+                    .body(".", hasSize(1));
+
+                assertThat(queue.getLastMail().getMessage()).isNotNull();
             }
 
             @Test

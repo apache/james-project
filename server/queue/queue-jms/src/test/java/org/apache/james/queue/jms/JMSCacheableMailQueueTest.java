@@ -32,6 +32,7 @@ import jakarta.mail.MessagingException;
 import org.apache.activemq.artemis.core.server.embedded.EmbeddedActiveMQ;
 import org.apache.activemq.artemis.jms.client.ActiveMQConnectionFactory;
 import org.apache.james.core.MailAddress;
+import org.apache.james.lifecycle.api.LifecycleUtil;
 import org.apache.james.metrics.api.GaugeRegistry;
 import org.apache.james.metrics.api.MetricFactory;
 import org.apache.james.queue.api.DelayedManageableMailQueueContract;
@@ -252,5 +253,26 @@ public class JMSCacheableMailQueueTest implements DelayedManageableMailQueueCont
         MailQueue.MailQueueItem item = Flux.from(mailQueue.deQueue()).blockFirst();
 
         assertThat(item.getMail().getRecipients()).containsExactly(RECIPIENT1, RECIPIENT2);
+    }
+
+    @Test
+    void disposingABrowsedItemShouldReleaseItsMailButNotAlterTheQueue() throws Exception {
+        enQueue(defaultMailNoRecipient()
+            .name("name1")
+            .recipient(RECIPIENT1)
+            .build());
+
+        try (ManageableMailQueue.MailQueueIterator iterator = mailQueue.browse()) {
+            ManageableMailQueue.MailQueueItemView browsed = iterator.next();
+            assertThat(browsed.getMail().getMessage()).isNotNull();
+
+            LifecycleUtil.dispose(browsed);
+
+            assertThat(browsed.getMail().getMessage()).isNull();
+        }
+
+        MailQueue.MailQueueItem item = Flux.from(mailQueue.deQueue()).blockFirst();
+        assertThat(item.getMail().getName()).isEqualTo("name1");
+        assertThat(item.getMail().getMessage()).isNotNull();
     }
 }

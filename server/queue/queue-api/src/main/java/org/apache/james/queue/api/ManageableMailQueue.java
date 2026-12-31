@@ -22,8 +22,8 @@ import java.time.ZonedDateTime;
 import java.util.Iterator;
 import java.util.Optional;
 
+import org.apache.james.lifecycle.api.Disposable;
 import org.apache.james.lifecycle.api.LifecycleUtil;
-import org.apache.james.mime4j.dom.Disposable;
 import org.apache.mailet.Mail;
 import org.reactivestreams.Publisher;
 
