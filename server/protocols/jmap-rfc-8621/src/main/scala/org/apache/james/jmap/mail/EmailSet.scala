@@ -49,6 +49,7 @@ import org.apache.james.mime4j.stream.{Field, NameValuePair, RawField}
 import org.apache.james.mime4j.util.MimeUtil
 import org.apache.james.util.ReactorUtils
 import org.apache.james.util.html.HtmlTextExtractor
+import org.slf4j.{Logger, LoggerFactory}
 import play.api.libs.json.JsObject
 import reactor.core.scala.publisher.{SFlux, SMono}
 
@@ -219,6 +220,8 @@ case class UncheckedAddressesHeaderValue(value: List[UncheckedEmailAddress]) {
 case class InvalidEmailCreationPropertiesException(properties: Set[String], description: String) extends IllegalArgumentException(description)
 
 object EmailCreationRequest {
+  private val LOGGER: Logger = LoggerFactory.getLogger(classOf[EmailCreationRequest])
+
   val KEYWORD_DRAFT: Keyword = org.apache.james.jmap.mail.Keyword("$draft")
 
   private val SPECIFIC_HEADER_PREFIX: String = "header:"
@@ -301,7 +304,10 @@ case class EmailCreationRequest(mailboxIds: MailboxIds,
         }
         .onErrorResume {
           case _: BlobNotFoundException => SMono.just[Option[BlobId]](Some(blobId))
-          case e => SMono.error[Option[BlobId]](e)
+          case e =>
+            // this blob may well exist: log the failure, and answer with the blobs known to be missing
+            EmailCreationRequest.LOGGER.warn("Failed to look up blob {} while listing the missing blobs of an Email/set create", blobId.value.value, e)
+            SMono.just[Option[BlobId]](None)
         })
       .collectSeq()
       .map(otherMissing => firstMissing +: otherMissing.flatten.toList)

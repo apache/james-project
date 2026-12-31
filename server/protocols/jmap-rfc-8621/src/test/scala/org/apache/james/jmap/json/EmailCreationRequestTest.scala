@@ -151,6 +151,22 @@ class EmailCreationRequestTest extends AnyWordSpec with Matchers {
         .failed.get shouldBe MISSING_BLOBS
     }
 
+    "report the missing blobs when looking up another blob fails" in {
+      val resolver = new BlobResolver {
+        override def resolve(blobId: BlobId, mailboxSession: MailboxSession): SMono[BlobResolutionResult] =
+          if (blobId.value.value == "attachment") {
+            SMono.error(new RuntimeException("lookup failed"))
+          } else {
+            SMono.just(NonApplicable)
+          }
+
+        override def validateAccess(blobId: BlobId, mailboxSession: MailboxSession): SMono[java.lang.Boolean] = SMono.just(TRUE)
+      }
+
+      toMessage(WITH_MISSING_BLOBS, new BlobResolvers(Set[BlobResolver](resolver)), LIMITS)
+        .failed.get shouldBe MISSING_BLOBS
+    }
+
     "look up each missing blob only once" in {
       val resolver = new SingleAttachmentResolver(() => ())
 
