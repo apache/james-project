@@ -545,9 +545,10 @@ public class StoreMailboxManager implements MailboxManager {
             });
     }
 
+    // A right to look up the parent can come from another child. A negative entry is always set on purpose: the child keeps it.
     private MailboxACL filterLookupOnlyEntries(MailboxACL acl) {
         return new MailboxACL(acl.getEntries().entrySet().stream()
-            .filter(entry -> !isLookupOnly(entry.getValue()))
+            .filter(entry -> entry.getKey().isNegative() || !isLookupOnly(entry.getValue()))
             .collect(ImmutableMap.toImmutableMap(Map.Entry::getKey, Map.Entry::getValue)));
     }
 

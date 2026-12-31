@@ -422,6 +422,35 @@ public abstract class MailboxManagerTest<T extends MailboxManager> {
         }
 
         @Test
+        void createMailboxShouldPropagateParentNegativeLookupOnlyRights() throws Exception {
+            assumeTrue(mailboxManager.hasCapability(MailboxCapabilities.ACL));
+            session = mailboxManager.createSystemSession(USER_1);
+            MailboxSession session2 = mailboxManager.createSystemSession(USER_2);
+            MailboxPath parentPath = MailboxPath.forUser(USER_1, "a");
+            mailboxManager.createMailbox(parentPath, session);
+
+            // USER_2 can read "a", but a negative entry hides it
+            mailboxManager.applyRightsCommand(parentPath,
+                MailboxACL.command()
+                    .forUser(USER_2)
+                    .rights(MailboxACL.Right.Lookup, MailboxACL.Right.Read)
+                    .asAddition(), session);
+            mailboxManager.applyRightsCommand(parentPath,
+                MailboxACL.command()
+                    .key(MailboxACL.EntryKey.createUserEntryKey(USER_2, MailboxACL.NEGATIVE_KEY))
+                    .rights(MailboxACL.Right.Lookup)
+                    .asAddition(), session);
+
+            MailboxPath childPath = MailboxPath.forUser(USER_1, "a.b");
+            mailboxManager.createMailbox(childPath, session);
+
+            assertThat(mailboxManager.getMailbox(childPath, session)
+                .getMailboxEntity().getACL().getEntries())
+                .containsEntry(MailboxACL.EntryKey.createUserEntryKey(USER_2, MailboxACL.NEGATIVE_KEY), new MailboxACL.Rfc4314Rights(MailboxACL.Right.Lookup));
+            assertThat(mailboxManager.hasRight(childPath, MailboxACL.Right.Lookup, session2)).isFalse();
+        }
+
+        @Test
         void creatingMixedCaseINBOXShouldCreateItAsINBOX() throws Exception {
             session = mailboxManager.createSystemSession(USER_1);
             mailboxManager.startProcessingRequest(session);
