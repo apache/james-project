@@ -61,6 +61,7 @@ public class BlobCompactionTaskManagerStartUpCheck implements StartUpCheck {
         }
 
         List<String> violations = new ArrayList<>();
+        // RabbitMQWorkQueue.declareQueue() still uses SINGLE_ACTIVE even when task.consumption.enabled=false.
         boolean singleActive = Optional.ofNullable(systemPropertyLookup.apply(SINGLE_ACTIVE_PROPERTY))
             .map(Boolean::parseBoolean)
             .orElse(true);
@@ -68,15 +69,17 @@ public class BlobCompactionTaskManagerStartUpCheck implements StartUpCheck {
             violations.add(SINGLE_ACTIVE_PROPERTY + " must be true");
         }
 
-        String rawQos = systemPropertyLookup.apply(QOS_PROPERTY);
-        if (rawQos != null) {
-            try {
-                int qos = Integer.parseInt(rawQos);
-                if (qos > 1) {
-                    violations.add(QOS_PROPERTY + " must be <= 1 (was " + qos + ")");
+        if (workQueueConfiguration.get().enabled()) {
+            String rawQos = systemPropertyLookup.apply(QOS_PROPERTY);
+            if (rawQos != null) {
+                try {
+                    int qos = Integer.parseInt(rawQos);
+                    if (qos > 1) {
+                        violations.add(QOS_PROPERTY + " must be <= 1 (was " + qos + ")");
+                    }
+                } catch (NumberFormatException e) {
+                    violations.add(QOS_PROPERTY + " must be an integer <= 1 (was '" + rawQos + "')");
                 }
-            } catch (NumberFormatException e) {
-                violations.add(QOS_PROPERTY + " must be an integer <= 1 (was '" + rawQos + "')");
             }
         }
 

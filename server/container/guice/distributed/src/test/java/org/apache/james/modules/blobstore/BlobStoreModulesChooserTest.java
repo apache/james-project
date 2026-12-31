@@ -151,11 +151,18 @@ class BlobStoreModulesChooserTest {
         StartUpCheck.CheckResult invalidQos = new BlobCompactionTaskManagerStartUpCheck(
             distributed, Map.of(BlobCompactionTaskManagerStartUpCheck.QOS_PROPERTY, "invalid")::get).check();
         assertThat(invalidQos.isBad()).isTrue();
+
+        // Even with task.consumption.enabled=false, declareQueue() still uses singleActive.
+        Optional<RabbitMQWorkQueueConfiguration> consumptionDisabled = Optional.of(RabbitMQWorkQueueConfiguration$.MODULE$.disabled());
+        StartUpCheck.CheckResult disabledConsumptionSingleActiveOff = new BlobCompactionTaskManagerStartUpCheck(
+            consumptionDisabled, Map.of(BlobCompactionTaskManagerStartUpCheck.SINGLE_ACTIVE_PROPERTY, "false")::get).check();
+        assertThat(disabledConsumptionSingleActiveOff.isBad()).isTrue();
     }
 
     @Test
     void taskManagerStartUpCheckShouldAcceptDefaultsAndNonDistributedTaskManagers() {
         Optional<RabbitMQWorkQueueConfiguration> distributed = Optional.of(RabbitMQWorkQueueConfiguration$.MODULE$.enabled());
+        Optional<RabbitMQWorkQueueConfiguration> consumptionDisabled = Optional.of(RabbitMQWorkQueueConfiguration$.MODULE$.disabled());
 
         assertThat(new BlobCompactionTaskManagerStartUpCheck(distributed, Map.<String, String>of()::get).check().isGood())
             .isTrue();
@@ -164,6 +171,10 @@ class BlobStoreModulesChooserTest {
             Map.of(
                 BlobCompactionTaskManagerStartUpCheck.SINGLE_ACTIVE_PROPERTY, "true",
                 BlobCompactionTaskManagerStartUpCheck.QOS_PROPERTY, "1")::get).check().isGood())
+            .isTrue();
+        assertThat(new BlobCompactionTaskManagerStartUpCheck(
+            consumptionDisabled,
+            Map.of(BlobCompactionTaskManagerStartUpCheck.QOS_PROPERTY, "4")::get).check().isGood())
             .isTrue();
         assertThat(new BlobCompactionTaskManagerStartUpCheck(
             Optional.empty(),
