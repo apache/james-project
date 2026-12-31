@@ -3198,6 +3198,119 @@ Where:
 filter in later runs.
 - *gcedBlobCount* is the count of blobs that were garbage collected.
 
+== Running blob compaction
+
+*Experimental.* When S3 blob compaction is enabled (`compaction.enable=true` in
+xref:{xref-base}/configure/blobstore.adoc#_compaction_choice[blob.properties]), operators can pack small standalone
+objects of an inactive deduplication generation into larger S3 chunks and later reclaim dead space from chunks whose
+blobs were deleted.
+
+Initial compaction:
+
+....
+curl -XPOST 'http://ip:port/blobs?action=initial-compaction&generation=680'
+....
+
+Re-compaction:
+
+....
+curl -XPOST 'http://ip:port/blobs?action=re-compaction&generation=680'
+....
+
+link:#_endpoints_returning_a_task[More details about endpoints returning a task].
+
+Query parameters:
+
+- *action* (mandatory): `initial-compaction` to pack eligible standalone blobs of the target generation into chunks, or
+`re-compaction` to delete chunks with no live references and rewrite sparse or small chunks.
+- *generation* (mandatory): non-negative integer identifying an inactive generation. A generation number is computed as
+`epochSeconds / generationDurationSeconds`, where `generationDurationSeconds` is `deduplication.gc.generation.duration`
+(defaults to 30 days, `2592000` seconds). In the current family, the current generation and the previous one
+(`generation >= currentGeneration - 1`) are still active and cannot be compacted.
+- *family* (optional): strictly positive integer; defaults to `deduplication.gc.generation.family` (default `1`). Only
+specify it when targeting an older family left over from a previous `deduplication.gc.generation.duration` change.
+
+Response codes:
+
+- `201`: The compaction task was created.
+- `400`: `action` is missing or unknown, `generation` is missing, non-numeric, or negative, `family` is non-numeric or
+not strictly positive, or the target generation is still active.
+- `409`: Another blob compaction task (`InitialBlobCompactionTask` or `BlobReCompactionTask`) is already waiting,
+running, or being cancelled.
+
+The `InitialBlobCompactionTask` has the following additional information:
+
+....
+{
+  "type": "InitialBlobCompactionTask",
+  "bucketName": "mail",
+  "family": 1,
+  "generation": 42,
+  "timestamp": "2007-12-03T10:15:30Z",
+  "packableBlobs": 1,
+  "packedBlobs": 2,
+  "chunksWritten": 3,
+  "failedReferenceUpdates": 4
+}
+....
+
+Where:
+
+- *bucketName*, *family*, *generation*: the target bucket, generation family, and generation number.
+- *packableBlobs*: eligible standalone blobs read from the target generation.
+- *packedBlobs*: blobs packed into chunks.
+- *chunksWritten*: number of chunks written to S3.
+- *failedReferenceUpdates*: references that could not be updated to the new slot address (original blobs remain readable).
+
+The `BlobReCompactionTask` has the following additional information:
+
+....
+{
+  "type": "BlobReCompactionTask",
+  "bucketName": "mail",
+  "family": 1,
+  "generation": 42,
+  "timestamp": "2007-12-03T10:15:30Z",
+  "inspectedChunks": 1,
+  "deletedChunks": 2,
+  "unreadableChunks": 3,
+  "movedSlots": 4,
+  "chunksWritten": 5,
+  "failedReferenceUpdates": 6
+}
+....
+
+Where:
+
+- *bucketName*, *family*, *generation*: the target bucket, generation family, and generation number.
+- *inspectedChunks*: chunks whose footers were inspected.
+- *deletedChunks*: chunks with no live references deleted during this pass.
+- *unreadableChunks*: chunks skipped because their footer or payload could not be parsed.
+- *movedSlots*: live slots copied from sparse or small chunks into new chunks.
+- *chunksWritten*: replacement chunks written to S3.
+- *failedReferenceUpdates*: slot references that could not be updated (source chunks remain readable).
+
+Expected operational sequence for an inactive generation:
+
+1. Run `POST /blobs?action=initial-compaction&generation=N` to pack small blobs into chunks and update references.
+Original standalone objects are not deleted by initial compaction because other stores may still reference deduplicated
+blobs.
+2. Run blob garbage collection (`DELETE /blobs?scope=unreferenced`) to delete the now-unreferenced original standalone
+objects. Normal GC ignores chunk objects.
+3. Once deletions leave unreferenced slots in chunks, run `POST /blobs?action=re-compaction&generation=N` **twice**:
+the first pass copies live slots from sparse or small chunks into new chunks without deleting the source chunks (so
+in-flight readers are not disrupted), and the second pass deletes the superseded source chunks once no references point
+to them.
+
+WARNING: Passes over the same generation must not overlap: a concurrent re-compaction could delete a newly written chunk
+before initial compaction updates its references. When using the distributed task manager, keep
+`james.task.rabbitmq.singleActive.enabled=true` and `james.task.rabbitmq.qos=1` (enforced at startup).
+
+WARNING: Upgrade all James nodes to a version supporting chunked blob reads before running compaction. Once compacted
+chunks exist, downgrading to a version without chunked-read support makes compacted messages unreadable. Turning
+`compaction.enable=false` on an upgraded version is safe: existing compacted blobs remain readable and stored task
+details remain listable via `GET /tasks`.
+
 endif::[]
 == Administrating Recipient rewriting
 

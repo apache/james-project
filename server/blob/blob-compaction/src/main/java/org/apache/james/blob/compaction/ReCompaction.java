@@ -77,7 +77,7 @@ public class ReCompaction {
     private record LiveSlot(ChunkPacker.Candidate candidate, BlobId chunk, boolean chunkHasDeadSlots) {
     }
 
-    private static class Counters {
+    static final class Counters {
         private final AtomicLong inspectedChunks = new AtomicLong();
         private final AtomicLong deletedChunks = new AtomicLong();
         private final AtomicLong unreadableChunks = new AtomicLong();
@@ -91,7 +91,7 @@ public class ReCompaction {
             failedReferenceUpdates.addAndGet(packing.failedReplacements());
         }
 
-        private Result result() {
+        Result result() {
             return new Result(inspectedChunks.get(), deletedChunks.get(), unreadableChunks.get(), movedSlots.get(),
                 chunksWritten.get(), failedReferenceUpdates.get());
         }
@@ -124,12 +124,15 @@ public class ReCompaction {
     }
 
     public Mono<Result> compact(CompactionTarget target) {
+        return compact(target, new Counters());
+    }
+
+    Mono<Result> compact(CompactionTarget target, Counters counters) {
         if (target.isActive(generations, clock.instant())) {
             return Mono.error(new IllegalArgumentException(target + " is still an active generation"));
         }
         return Mono.defer(() -> {
             ReferenceSet references = new ReferenceSet(configuration);
-            Counters counters = new Counters();
             return Mono.usingWhen(
                     updaterFactory.forPredicate(blobId -> target.contains(blobId) && ChunkMarker.isChunkId(blobId),
                         references.observer(target)),

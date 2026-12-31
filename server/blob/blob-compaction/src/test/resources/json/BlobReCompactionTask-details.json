@@ -1,0 +1,13 @@
+{
+  "type": "BlobReCompactionTask",
+  "bucketName": "mail",
+  "family": 1,
+  "generation": 42,
+  "timestamp": "2007-12-03T10:15:30Z",
+  "inspectedChunks": 1,
+  "deletedChunks": 2,
+  "unreadableChunks": 3,
+  "movedSlots": 4,
+  "chunksWritten": 5,
+  "failedReferenceUpdates": 6
+}

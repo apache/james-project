@@ -1,0 +1,11 @@
+{
+  "type": "InitialBlobCompactionTask",
+  "bucketName": "mail",
+  "family": 1,
+  "generation": 42,
+  "timestamp": "2007-12-03T10:15:30Z",
+  "packableBlobs": 1,
+  "packedBlobs": 2,
+  "chunksWritten": 3,
+  "failedReferenceUpdates": 4
+}

@@ -49,8 +49,8 @@ public record CompactionTarget(BucketName bucketName, int family, long generatio
      * Same rule as {@link GenerationAwareBlobId#inActiveGeneration}, which protects blobs from the garbage collector:
      * deduplicated saves may still reference the blobs of an active generation.
      */
-    boolean isActive(GenerationAwareBlobId.Configuration configuration, Instant now) {
+    public boolean isActive(GenerationAwareBlobId.Configuration configuration, Instant now) {
         long currentGeneration = now.getEpochSecond() / configuration.getDuration().toSeconds();
-        return family == configuration.getFamily() && generation + 1 >= currentGeneration;
+        return family == configuration.getFamily() && generation >= currentGeneration - 1;
     }
 }

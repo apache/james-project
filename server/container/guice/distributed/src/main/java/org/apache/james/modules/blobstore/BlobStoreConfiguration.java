@@ -29,6 +29,7 @@ import org.apache.commons.configuration2.Configuration;
 import org.apache.commons.configuration2.ex.ConfigurationException;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.james.blob.aes.CryptoConfig;
+import org.apache.james.blob.compaction.CompactionConfiguration;
 import org.apache.james.blob.zstd.CompressionConfiguration;
 import org.apache.james.modules.mailbox.ConfigurationComponent;
 import org.apache.james.server.blob.deduplication.StorageStrategy;
@@ -40,6 +41,7 @@ import org.slf4j.LoggerFactory;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.MoreObjects;
+import com.google.common.base.Preconditions;
 
 import io.vavr.control.Try;
 
@@ -213,21 +215,32 @@ public class BlobStoreConfiguration {
         Optional<CryptoConfig> cryptoConfig = parseCryptoConfig(configuration);
         CompressionConfiguration compressionConfiguration = parseCompressionConfiguration(configuration);
 
-        if (deduplicationEnabled) {
-            return builder()
-                .implementation(blobStoreImplName)
-                .enableCache(cacheEnabled)
-                .deduplication()
-                .cryptoConfig(cryptoConfig)
-                .compressionConfig(compressionConfiguration);
-        } else {
-            return builder()
-                .implementation(blobStoreImplName)
-                .enableCache(cacheEnabled)
-                .passthrough()
-                .cryptoConfig(cryptoConfig)
-                .compressionConfig(compressionConfiguration);
+        return new BlobStoreConfiguration(blobStoreImplName, cacheEnabled,
+            deduplicationEnabled ? StorageStrategy.DEDUPLICATION : StorageStrategy.PASSTHROUGH,
+            cryptoConfig, compressionConfiguration, parseCompactionConfiguration(configuration));
+    }
+
+    private static Optional<CompactionConfiguration> parseCompactionConfiguration(Configuration configuration) {
+        if (!configuration.getBoolean("compaction.enable", false)) {
+            return Optional.empty();
         }
+        CompactionConfiguration defaults = CompactionConfiguration.DEFAULT;
+        return Optional.of(new CompactionConfiguration(
+            compactionSize(configuration, "compaction.chunk-target-size", defaults.chunkTargetSize()),
+            compactionSize(configuration, "compaction.max-packable-size", defaults.maxPackableSize()),
+            configuration.getDouble("compaction.recompaction-dead-ratio", defaults.reCompactionDeadRatio()),
+            compactionSize(configuration, "compaction.small-chunk-size", defaults.smallChunkSize()),
+            configuration.getLong("compaction.expected-references", defaults.expectedReferences()),
+            configuration.getDouble("compaction.reference-false-positive-rate", defaults.referenceFalsePositiveRate()),
+            configuration.getInt("compaction.concurrency", defaults.concurrency())));
+    }
+
+    private static long compactionSize(Configuration configuration, String key, long defaultValue) {
+        return Optional.ofNullable(configuration.getString(key))
+            .map(StringUtils::deleteWhitespace)
+            .map(Size::parse)
+            .map(Size::asBytes)
+            .orElse(defaultValue);
     }
 
     private static Optional<CryptoConfig> parseCryptoConfig(Configuration configuration) {
@@ -271,6 +284,7 @@ public class BlobStoreConfiguration {
     private final StorageStrategy storageStrategy;
     private final Optional<CryptoConfig> cryptoConfig;
     private final CompressionConfiguration compressionConfiguration;
+    private final Optional<CompactionConfiguration> compactionConfiguration;
 
     BlobStoreConfiguration(BlobStoreImplName implementation, boolean cacheEnabled, StorageStrategy storageStrategy, Optional<CryptoConfig> cryptoConfig) {
         this(implementation, cacheEnabled, storageStrategy, cryptoConfig, CompressionConfiguration.disabled());
@@ -278,11 +292,22 @@ public class BlobStoreConfiguration {
 
     BlobStoreConfiguration(BlobStoreImplName implementation, boolean cacheEnabled, StorageStrategy storageStrategy,
                            Optional<CryptoConfig> cryptoConfig, CompressionConfiguration compressionConfiguration) {
+        this(implementation, cacheEnabled, storageStrategy, cryptoConfig, compressionConfiguration, Optional.empty());
+    }
+
+    private BlobStoreConfiguration(BlobStoreImplName implementation, boolean cacheEnabled, StorageStrategy storageStrategy,
+                                   Optional<CryptoConfig> cryptoConfig, CompressionConfiguration compressionConfiguration,
+                                   Optional<CompactionConfiguration> compactionConfiguration) {
+        if (compactionConfiguration.isPresent()) {
+            Preconditions.checkState(implementation == BlobStoreImplName.S3, "Blob compaction requires implementation=s3");
+            Preconditions.checkState(storageStrategy == StorageStrategy.DEDUPLICATION, "Blob compaction requires deduplication.enable=true");
+        }
         this.implementation = implementation;
         this.cacheEnabled = cacheEnabled;
         this.storageStrategy = storageStrategy;
         this.cryptoConfig = cryptoConfig;
         this.compressionConfiguration = compressionConfiguration;
+        this.compactionConfiguration = compactionConfiguration;
     }
 
     public boolean cacheEnabled() {
@@ -306,7 +331,15 @@ public class BlobStoreConfiguration {
     }
 
     public BlobStoreConfiguration compressionConfig(CompressionConfiguration compressionConfiguration) {
-        return new BlobStoreConfiguration(implementation, cacheEnabled, storageStrategy, cryptoConfig, compressionConfiguration);
+        return new BlobStoreConfiguration(implementation, cacheEnabled, storageStrategy, cryptoConfig, compressionConfiguration, compactionConfiguration);
+    }
+
+    public Optional<CompactionConfiguration> getCompactionConfiguration() {
+        return compactionConfiguration;
+    }
+
+    public BlobStoreConfiguration compactionConfig(CompactionConfiguration configuration) {
+        return new BlobStoreConfiguration(implementation, cacheEnabled, storageStrategy, cryptoConfig, compressionConfiguration, Optional.of(configuration));
     }
 
     @Override
@@ -318,14 +351,15 @@ public class BlobStoreConfiguration {
                 && Objects.equals(this.cacheEnabled, that.cacheEnabled)
                 && Objects.equals(this.storageStrategy, that.storageStrategy)
                 && Objects.equals(this.cryptoConfig, that.cryptoConfig)
-                && Objects.equals(this.compressionConfiguration, that.compressionConfiguration);
+                && Objects.equals(this.compressionConfiguration, that.compressionConfiguration)
+                && Objects.equals(this.compactionConfiguration, that.compactionConfiguration);
         }
         return false;
     }
 
     @Override
     public final int hashCode() {
-        return Objects.hash(implementation, cacheEnabled, storageStrategy, cryptoConfig, compressionConfiguration);
+        return Objects.hash(implementation, cacheEnabled, storageStrategy, cryptoConfig, compressionConfiguration, compactionConfiguration);
     }
 
     @Override
@@ -336,6 +370,7 @@ public class BlobStoreConfiguration {
             .add("storageStrategy", storageStrategy.name())
             .add("cryptoConfig", cryptoConfig)
             .add("compressionConfiguration", compressionConfiguration)
+            .add("compactionConfiguration", compactionConfiguration)
             .toString();
     }
 }

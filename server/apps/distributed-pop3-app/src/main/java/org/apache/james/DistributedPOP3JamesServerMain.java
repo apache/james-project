@@ -204,6 +204,7 @@ public class DistributedPOP3JamesServerMain implements JamesServerMain {
             .combineWith(MODULES)
             .combineWith(MailQueueViewChoice.ModuleChooser.choose(configuration.getMailQueueViewChoice()))
             .combineWith(BlobStoreModulesChooser.chooseModules(blobStoreConfiguration))
+            .combineWith(BlobStoreModulesChooser.chooseCompactionTaskModules(blobStoreConfiguration))
             .combineWith(BlobStoreCacheModulesChooser.chooseModules(blobStoreConfiguration))
             .combineWith(SearchModuleChooser.chooseModules(searchConfiguration))
             .combineWith(chooseQuotaModule(configuration))

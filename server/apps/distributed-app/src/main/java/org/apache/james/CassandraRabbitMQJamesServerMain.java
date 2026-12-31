@@ -212,6 +212,7 @@ public class CassandraRabbitMQJamesServerMain implements JamesServerMain {
             .combineWith(MODULES)
             .combineWith(chooseMailQueue(configuration))
             .combineWith(BlobStoreModulesChooser.chooseModules(blobStoreConfiguration))
+            .combineWith(BlobStoreModulesChooser.chooseCompactionTaskModules(blobStoreConfiguration))
             .combineWith(BlobStoreCacheModulesChooser.chooseModules(blobStoreConfiguration))
             .combineWith(SearchModuleChooser.chooseModules(searchConfiguration))
             .combineWith(new UsersRepositoryModuleChooser(new CassandraUsersRepositoryModule())

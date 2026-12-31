@@ -33,6 +33,7 @@ import org.apache.james.adapter.mailbox.QuotaUsernameChangeTaskStep;
 import org.apache.james.adapter.mailbox.UserRepositoryAuthenticator;
 import org.apache.james.backends.cassandra.components.CassandraDataDefinition;
 import org.apache.james.backends.cassandra.init.configuration.CassandraConfiguration;
+import org.apache.james.blob.api.BlobIdUpdater;
 import org.apache.james.blob.api.BlobReferenceSource;
 import org.apache.james.blob.api.BlobStoreCacheCallback;
 import org.apache.james.events.EventListener;
@@ -105,6 +106,7 @@ import org.apache.james.mailbox.cassandra.modules.CassandraMessageDataDefinition
 import org.apache.james.mailbox.cassandra.modules.CassandraModSeqDataDefinition;
 import org.apache.james.mailbox.cassandra.modules.CassandraSubscriptionDataDefinition;
 import org.apache.james.mailbox.cassandra.modules.CassandraUidDataDefinition;
+import org.apache.james.mailbox.cassandra.object.compaction.CassandraBlobIdUpdater;
 import org.apache.james.mailbox.indexer.MessageIdReIndexer;
 import org.apache.james.mailbox.indexer.ReIndexer;
 import org.apache.james.mailbox.model.MailboxId;
@@ -150,6 +152,7 @@ public class CassandraMailboxModule extends AbstractModule {
 
     @Override
     protected void configure() {
+        bind(BlobIdUpdater.Factory.class).to(CassandraBlobIdUpdater.Factory.class).in(Singleton.class);
         install(new DefaultEventModule());
         install(new CassandraQuotaModule());
         install(new CassandraDeadLetterModule());
