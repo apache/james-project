@@ -700,6 +700,7 @@
         <jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
         <javacrumbs.json-unit.version>6.4.1</javacrumbs.json-unit.version>
         <fastutil-core.version>8.5.19</fastutil-core.version>
+        <rest-assured.version>7.0.1</rest-assured.version>
         <git.useNativeGit>true</git.useNativeGit>
     </properties>
 
@@ -2636,8 +2637,13 @@
             </dependency>
             <dependency>
                 <groupId>io.rest-assured</groupId>
+                <artifactId>json-path-gpath</artifactId>
+                <version>${rest-assured.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.rest-assured</groupId>
                 <artifactId>rest-assured</artifactId>
-                <version>7.0.1</version>
+                <version>${rest-assured.version}</version>
                 <exclusions>
                     <exclusion>
                         <groupId>commons-logging</groupId>
