@@ -30,9 +30,9 @@ import org.apache.james.jmap.api.model.Size.sanitizeSize
 import org.apache.james.jmap.core.SetError.SetErrorDescription
 import org.apache.james.jmap.core.{JmapRfc8621Configuration, Properties, SetError, UTCDate}
 import org.apache.james.jmap.json.EmailSetSerializer
-import org.apache.james.jmap.mail.{AttachmentNotFoundException, AttachmentsTooLargeException, BlobId, EmailCreationId, EmailCreationLimits, EmailCreationRequest, EmailCreationResponse, EmailSetRequest, InvalidEmailCreationPropertiesException, ThreadId, TooManyAttachmentsException}
+import org.apache.james.jmap.mail.{AttachmentsTooLargeException, BlobId, EmailBlobsNotFoundException, EmailCreationId, EmailCreationLimits, EmailCreationRequest, EmailCreationResponse, EmailSetRequest, InvalidEmailCreationPropertiesException, ThreadId, TooManyAttachmentsException}
 import org.apache.james.jmap.method.EmailSetCreatePerformer.{CreationFailure, CreationResult, CreationResults, CreationSuccess}
-import org.apache.james.jmap.routes.{BlobNotFoundException, BlobResolvers}
+import org.apache.james.jmap.routes.BlobResolvers
 import org.apache.james.mailbox.MessageManager.AppendCommand
 import org.apache.james.mailbox.exception.{MailboxNotFoundException, OverQuotaException, TooManyUserFlagsException}
 import org.apache.james.mailbox.model.MailboxId
@@ -71,12 +71,10 @@ object EmailSetCreatePerformer {
       case e: MailboxNotFoundException =>
         LOGGER.info(s"Mailbox ${e.getMessage}")
         SetError.notFound(SetErrorDescription("Mailbox " + e.getMessage))
-      case e: AttachmentNotFoundException =>
-        LOGGER.info(s"Attachment not found: ${e.blobId.value}")
-        SetError.invalidArguments(SetErrorDescription(s"Attachment not found: ${e.blobId.value}"), Some(Properties("attachments")))
-      case e: BlobNotFoundException =>
-        LOGGER.info(s"Blob not found: ${e.blobId.value}")
-        SetError.invalidArguments(SetErrorDescription(s"Blob not found: ${e.blobId.value}"), Some(Properties("blobId")))
+      case e: EmailBlobsNotFoundException =>
+        val blobIds: List[String] = e.blobIds.map(_.value.value)
+        LOGGER.info("Blobs not found: {}", blobIds.mkString(", "))
+        SetError.blobNotFound(SetErrorDescription(s"Blobs not found: ${blobIds.mkString(", ")}"), blobIds)
       case e: AttachmentsTooLargeException =>
         LOGGER.info("Attempt to create a message with too big attachments")
         SetError.tooLarge(SetErrorDescription(e.getMessage))

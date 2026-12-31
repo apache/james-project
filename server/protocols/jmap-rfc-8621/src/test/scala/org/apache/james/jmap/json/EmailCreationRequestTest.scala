@@ -19,21 +19,22 @@
 
 package org.apache.james.jmap.json
 
-import java.io.{ByteArrayInputStream, InputStream}
+import java.io.{ByteArrayInputStream, IOException, InputStream}
 import java.lang.Boolean.TRUE
 import java.nio.charset.StandardCharsets
 import java.time.Instant
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 
 import org.apache.commons.io.input.CountingInputStream
 import org.apache.james.core.{MailAddress, Username}
 import org.apache.james.jmap.api.model.Size.sanitizeSize
 import org.apache.james.jmap.api.model.{Upload, UploadId}
 import org.apache.james.jmap.json.EmailSetSerializerTest.SERIALIZER
-import org.apache.james.jmap.mail.{AttachmentsTooLargeException, BlobId, EmailCreationLimits, EmailCreationRequest, TooManyAttachmentsException}
-import org.apache.james.jmap.routes.{Applicable, BlobResolutionResult, BlobResolver, BlobResolvers, UploadedBlob}
+import org.apache.james.jmap.mail.{AttachmentsTooLargeException, BlobId, EmailBlobsNotFoundException, EmailCreationLimits, EmailCreationRequest, TooManyAttachmentsException}
+import org.apache.james.jmap.routes.{Applicable, AttachmentBlob, BlobResolutionResult, BlobResolver, BlobResolvers, NonApplicable, UploadedBlob}
 import org.apache.james.jmap.utils.JsoupHtmlTextExtractor
-import org.apache.james.mailbox.model.ContentType
+import org.apache.james.mailbox.model.{AttachmentMetadata, ContentType, StringBackedAttachmentId, TestMessageId}
 import org.apache.james.mailbox.{MailboxSession, MailboxSessionUtil}
 import org.apache.james.mime4j.dom.{Message, Multipart}
 import org.apache.james.mime4j.message.{DefaultMessageBuilder, DefaultMessageWriter}
@@ -42,6 +43,7 @@ import org.scalatest.wordspec.AnyWordSpec
 import play.api.libs.json.Json
 import reactor.core.scala.publisher.SMono
 
+import scala.jdk.CollectionConverters._
 import scala.util.Try
 
 object EmailCreationRequestTest {
@@ -78,6 +80,38 @@ object EmailCreationRequestTest {
 
     override def validateAccess(blobId: BlobId, mailboxSession: MailboxSession): SMono[java.lang.Boolean] = SMono.just(TRUE)
   }
+
+  private val WITH_MISSING_BLOBS: String =
+    """{"mailboxIds":{"1":true},
+      |"textBody":[{"blobId":"missing1","type":"text/plain"}],
+      |"attachments":[{"blobId":"attachment","type":"text/plain"},{"blobId":"missing2","type":"text/plain"}]}""".stripMargin
+  private val MISSING_BLOBS: EmailBlobsNotFoundException = EmailBlobsNotFoundException(List("missing1", "missing2").map(BlobId.of(_).get))
+
+  /**
+   * Resolves "attachment" only, recording every blobId it is asked for.
+   */
+  class SingleAttachmentResolver(onClose: () => Unit) extends BlobResolver {
+    val lookups: ConcurrentLinkedQueue[String] = new ConcurrentLinkedQueue[String]()
+
+    override def resolve(blobId: BlobId, mailboxSession: MailboxSession): SMono[BlobResolutionResult] = {
+      lookups.add(blobId.value.value)
+      if (blobId.value.value == "attachment") {
+        val metadata = AttachmentMetadata.builder()
+          .attachmentId(StringBackedAttachmentId.from("attachment"))
+          .messageId(TestMessageId.of(1))
+          .`type`("text/plain")
+          .size(3)
+          .build()
+        SMono.just(Applicable(SMono.just(AttachmentBlob(metadata, new ByteArrayInputStream("abc".getBytes(StandardCharsets.UTF_8)) {
+          override def close(): Unit = onClose()
+        }))))
+      } else {
+        SMono.just(NonApplicable)
+      }
+    }
+
+    override def validateAccess(blobId: BlobId, mailboxSession: MailboxSession): SMono[java.lang.Boolean] = SMono.just(TRUE)
+  }
 }
 
 class EmailCreationRequestTest extends AnyWordSpec with Matchers {
@@ -101,6 +135,46 @@ class EmailCreationRequestTest extends AnyWordSpec with Matchers {
     new DefaultMessageBuilder().parseMessage(new ByteArrayInputStream(DefaultMessageWriter.asBytes(message)))
 
   "toMime4JMessage" should {
+    "close the attachments it resolved when looking for the missing blobs" in {
+      val closed: AtomicBoolean = new AtomicBoolean(false)
+
+      val result = toMessage(WITH_MISSING_BLOBS, new BlobResolvers(Set[BlobResolver](new SingleAttachmentResolver(() => closed.set(true)))), LIMITS)
+
+      result.failed.get shouldBe MISSING_BLOBS
+      closed.get() shouldBe true
+    }
+
+    "report the missing blobs when closing an attachment fails" in {
+      val resolver = new SingleAttachmentResolver(() => throw new IOException("close failed"))
+
+      toMessage(WITH_MISSING_BLOBS, new BlobResolvers(Set[BlobResolver](resolver)), LIMITS)
+        .failed.get shouldBe MISSING_BLOBS
+    }
+
+    "report the missing blobs when looking up another blob fails" in {
+      val resolver = new BlobResolver {
+        override def resolve(blobId: BlobId, mailboxSession: MailboxSession): SMono[BlobResolutionResult] =
+          if (blobId.value.value == "attachment") {
+            SMono.error(new RuntimeException("lookup failed"))
+          } else {
+            SMono.just(NonApplicable)
+          }
+
+        override def validateAccess(blobId: BlobId, mailboxSession: MailboxSession): SMono[java.lang.Boolean] = SMono.just(TRUE)
+      }
+
+      toMessage(WITH_MISSING_BLOBS, new BlobResolvers(Set[BlobResolver](resolver)), LIMITS)
+        .failed.get shouldBe MISSING_BLOBS
+    }
+
+    "look up each missing blob only once" in {
+      val resolver = new SingleAttachmentResolver(() => ())
+
+      toMessage(WITH_MISSING_BLOBS, new BlobResolvers(Set[BlobResolver](resolver)), LIMITS)
+        .failed.get shouldBe MISSING_BLOBS
+      resolver.lookups.asScala.toList.filter(_.startsWith("missing")) shouldBe List("missing1", "missing2")
+    }
+
     "accept an empty raw header value" in {
       val message = toMessage("""{"mailboxIds":{"1":true},"header:X-Empty:asRaw":""}""")
 
