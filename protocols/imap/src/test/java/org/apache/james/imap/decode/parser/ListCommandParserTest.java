@@ -61,6 +61,21 @@ class ListCommandParserTest {
         assertThat(request.getMailboxPattern()).isEqualTo("Sent/%");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"*scope", "s*cope", "scope*", "%scope", "s%cope", "scope%"})
+    void decodeShouldKeepWildcardCharactersInAQuotedReference(String reference) throws Exception {
+        ListRequest request = decode("\"" + reference + "\" \"rag\"\r\n");
+
+        assertThat(request.getBaseReferenceName()).isEqualTo(reference);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"*scope", "s*cope", "scope*", "%scope", "s%cope", "scope%"})
+    void decodeShouldRejectWildcardCharactersInAnUnquotedReference(String reference) {
+        assertThatThrownBy(() -> decode(reference + " \"rag\"\r\n"))
+            .isInstanceOf(DecodingException.class);
+    }
+
     @Test
     void decodeShouldAcceptAPatternList() throws Exception {
         ListRequest request = decode("\"\" (\"INBOX\" Drafts Sent/% {4+}\r\nTr*s)\r\n");
@@ -83,12 +98,25 @@ class ListCommandParserTest {
 
     @Test
     void decodeShouldNotTreatAListOfAnEmptyPatternAsAHierarchyDelimiterRequest() throws Exception {
-        assertThat(decode("\"\" (\"\")\r\n").isHierarchyDelimiterRequest()).isFalse();
+        ListRequest request = decode("\"\" (\"\")\r\n");
+
+        assertThat(request.isHierarchyDelimiterRequest()).isFalse();
+        assertThat(request.getMailboxPatterns()).isEmpty();
     }
 
     @Test
     void decodeShouldKeepTheHierarchyDelimiterRequest() throws Exception {
         assertThat(decode("\"\" \"\"\r\n").isHierarchyDelimiterRequest()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"() \"scope\" \"\"\r\n", "(SUBSCRIBED) \"scope\" \"\"\r\n",
+        "\"scope\" \"\" RETURN (CHILDREN)\r\n"})
+    void decodeShouldIgnoreAnEmptyMailboxPatternInExtendedList(String input) throws Exception {
+        ListRequest request = decode(input);
+
+        assertThat(request.isHierarchyDelimiterRequest()).isFalse();
+        assertThat(request.getMailboxPatterns()).isEmpty();
     }
 
     @Test

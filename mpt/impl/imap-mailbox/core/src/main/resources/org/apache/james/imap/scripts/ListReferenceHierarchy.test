@@ -1,0 +1,90 @@
+################################################################
+# Licensed to the Apache Software Foundation (ASF) under one   #
+# or more contributor license agreements.  See the NOTICE file #
+# distributed with this work for additional information        #
+# regarding copyright ownership.  The ASF licenses this file   #
+# to you under the Apache License, Version 2.0 (the            #
+# "License"); you may not use this file except in compliance   #
+# with the License.  You may obtain a copy of the License at   #
+#                                                              #
+#   http://www.apache.org/licenses/LICENSE-2.0                 #
+#                                                              #
+# Unless required by applicable law or agreed to in writing,   #
+# software distributed under the License is distributed on an  #
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY       #
+# KIND, either express or implied.  See the License for the    #
+# specific language governing permissions and limitations      #
+# under the License.                                           #
+################################################################
+
+C: A01 CREATE foo.bar.rag.baz
+S: A01 OK \[MAILBOXID \(.+\)\] CREATE completed.
+C: A02 CREATE foo.barrag.baz
+S: A02 OK \[MAILBOXID \(.+\)\] CREATE completed.
+C: A03 CREATE foo.rag.baz
+S: A03 OK \[MAILBOXID \(.+\)\] CREATE completed.
+
+# RFC 9051 section 6.3.9 leaves references without a trailing delimiter implementation-dependent.
+# James treats the reference as a hierarchy level with an optional trailing delimiter.
+C: A04 LIST "foo.bar" "rag.baz"
+S: \* LIST \(\\HasNoChildren\) "\." "foo\.bar\.rag\.baz"
+S: A04 OK LIST completed.
+C: A05 LIST "foo.bar." "rag.baz"
+S: \* LIST \(\\HasNoChildren\) "\." "foo\.bar\.rag\.baz"
+S: A05 OK LIST completed.
+
+C: A06 LIST "foo.bar" "%"
+S: \* LIST \(\\HasChildren\) "\." "foo\.bar\.rag"
+S: A06 OK LIST completed.
+C: A07 LIST "foo.bar." "%"
+S: \* LIST \(\\HasChildren\) "\." "foo\.bar\.rag"
+S: A07 OK LIST completed.
+
+C: A08 LIST "#private.foo.bar." "rag.baz"
+S: \* LIST \(\\HasNoChildren\) "\." "#private\.foo\.bar\.rag\.baz"
+S: A08 OK LIST completed.
+
+C: A09 LIST "foo.bar" ("rag.baz" "missing")
+S: \* LIST \(\\HasNoChildren\) "\." "foo\.bar\.rag\.baz"
+S: A09 OK LIST completed.
+
+C: A10 SUBSCRIBE foo.bar.rag.baz
+S: A10 OK SUBSCRIBE completed.
+C: A11 SUBSCRIBE foo.barrag.baz
+S: A11 OK SUBSCRIBE completed.
+C: A12 LIST (SUBSCRIBED) "foo.bar" "rag.baz"
+S: \* LIST \(\\HasNoChildren \\Subscribed\) "\." "foo\.bar\.rag\.baz"
+S: A12 OK LIST completed.
+
+C: A13 LSUB "foo.bar" "rag.baz"
+S: \* LSUB \(\) "\." "foo\.bar\.rag\.baz"
+S: A13 OK LSUB completed.
+
+# A leading delimiter remains significant. With an empty reference, LIST uses the same naming rules as SELECT.
+C: A14 LIST "foo.bar." ".rag.baz"
+S: A14 OK LIST completed.
+
+C: A15 LIST "foo.bar" ".rag.baz"
+S: A15 OK LIST completed.
+
+C: A16 LIST "" ".foo.rag.baz"
+S: A16 OK LIST completed.
+
+# Only one trailing delimiter is optional in the reference. Empty hierarchy levels remain significant.
+C: A17 LIST "foo.bar.." "rag.baz"
+S: A17 OK LIST completed.
+
+C: A18 LIST "foo..bar." "rag.baz"
+S: A18 OK LIST completed.
+
+C: A19 LIST "#private.foo..bar." "rag.baz"
+S: A19 OK LIST completed.
+
+C: A20 LIST "#private.foo.bar.." "rag.baz"
+S: A20 OK LIST completed.
+
+C: A21 LIST "foo.bar." "..rag.baz"
+S: A21 OK LIST completed.
+
+C: A22 LIST "" "foo..bar"
+S: A22 OK LIST completed.

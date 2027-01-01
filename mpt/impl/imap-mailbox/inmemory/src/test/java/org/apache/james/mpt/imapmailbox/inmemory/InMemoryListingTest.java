@@ -55,4 +55,12 @@ public class InMemoryListingTest extends Listing {
             .withLocale(Locale.KOREA)
             .run("ListSpecialChar");
     }
+
+    @Test
+    void listedInboxChildrenShouldSelectTheirOwnMailbox() throws Exception {
+        system.createMailbox(MailboxPath.forUser(USER, "INBOX.Archive"));
+        system.fillMailbox(MailboxPath.forUser(USER, "inbox.Archive"));
+
+        simpleScriptedTestProtocol.withLocale(Locale.US).run("ListAndSelectLegacyInboxChildren");
+    }
 }

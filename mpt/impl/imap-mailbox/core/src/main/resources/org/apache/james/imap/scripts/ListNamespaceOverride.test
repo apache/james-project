@@ -1,0 +1,56 @@
+################################################################
+# Licensed to the Apache Software Foundation (ASF) under one   #
+# or more contributor license agreements.  See the NOTICE file #
+# distributed with this work for additional information        #
+# regarding copyright ownership.  The ASF licenses this file   #
+# to you under the Apache License, Version 2.0 (the            #
+# "License"); you may not use this file except in compliance   #
+# with the License.  You may obtain a copy of the License at   #
+#                                                              #
+#   http://www.apache.org/licenses/LICENSE-2.0                 #
+#                                                              #
+# Unless required by applicable law or agreed to in writing,   #
+# software distributed under the License is distributed on an  #
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY       #
+# KIND, either express or implied.  See the License for the    #
+# specific language governing permissions and limitations      #
+# under the License.                                           #
+################################################################
+
+C: A01 CREATE target
+S: A01 OK \[MAILBOXID \(.+\)\] CREATE completed.
+C: A02 CREATE base.target
+S: A02 OK \[MAILBOXID \(.+\)\] CREATE completed.
+C: A03 SUBSCRIBE target
+S: A03 OK SUBSCRIBE completed.
+
+C: A04 LIST "" "#private.target"
+S: \* LIST \(\\HasNoChildren\) "\." "#private\.target"
+S: A04 OK LIST completed.
+
+# A namespace prefix overrides the reference only at the start of the supplied pattern.
+C: A04a CREATE "base.#private.target"
+S: A04a OK \[MAILBOXID \(.+\)\] CREATE completed.
+C: A04b LIST "base." ".#private.target"
+S: A04b OK LIST completed.
+
+C: A05 LIST "base" "#private.target"
+S: \* LIST \(\\HasNoChildren\) "\." "#private\.target"
+S: A05 OK LIST completed.
+C: A06 LIST "base." "#private.target"
+S: \* LIST \(\\HasNoChildren\) "\." "#private\.target"
+S: A06 OK LIST completed.
+C: A07 LIST "#private.base." "#private.target"
+S: \* LIST \(\\HasNoChildren\) "\." "#private\.target"
+S: A07 OK LIST completed.
+
+C: A08 LIST "base." ("#private.target" "target")
+SUB {
+S: \* LIST \(\\HasNoChildren\) "\." "#private\.target"
+S: \* LIST \(\\HasNoChildren\) "\." "base\.target"
+}
+S: A08 OK LIST completed.
+
+C: A09 LIST (SUBSCRIBED) "base." "#private.target"
+S: \* LIST \(\\HasNoChildren \\Subscribed\) "\." "#private\.target"
+S: A09 OK LIST completed.

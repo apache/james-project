@@ -32,6 +32,7 @@ import org.apache.james.core.Username;
 import org.apache.james.imap.api.ImapConstants;
 import org.apache.james.imap.api.Tag;
 import org.apache.james.imap.api.message.response.ImapResponseMessage;
+import org.apache.james.imap.api.message.response.StatusResponse;
 import org.apache.james.imap.api.process.DefaultMailboxTyper;
 import org.apache.james.imap.api.process.ImapProcessor;
 import org.apache.james.imap.encode.FakeImapSession;
@@ -47,10 +48,13 @@ import org.apache.james.mailbox.SubscriptionManager;
 import org.apache.james.mailbox.inmemory.DomainSharedMailboxesFixture;
 import org.apache.james.mailbox.inmemory.InMemoryMailboxManager;
 import org.apache.james.mailbox.inmemory.manager.InMemoryIntegrationResources;
+import org.apache.james.mailbox.model.MailboxACL;
 import org.apache.james.mailbox.model.MailboxPath;
 import org.apache.james.metrics.tests.RecordingMetricFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.google.common.collect.ImmutableList;
 
@@ -107,6 +111,66 @@ class ListProcessorTest {
             .isEmpty();
     }
 
+    @ParameterizedTest
+    @CsvSource({"'', INBOX.Archive", "'', inbox.Archive", "INBOX., %", "inbox., %"})
+    void listShouldReturnBothStoredInboxChildCasings(String reference, String pattern) throws Exception {
+        // A legacy mailbox can retain a lowercase INBOX component in storage.
+        mailboxManager.createMailbox(MailboxPath.forUser(BOB, "INBOX.Archive"), mailboxSession);
+        mailboxManager.createMailbox(MailboxPath.forUser(BOB, "inbox.Archive"), mailboxSession);
+
+        assertThat(listedNames(new ListRequest(reference, pattern, new Tag("A1"))))
+            .containsExactlyInAnyOrder("INBOX.Archive", "inbox.Archive");
+    }
+
+    @Test
+    void listShouldCompleteWithoutMailboxResponsesWhenItsOnlyPatternIsUnsupported() {
+        assertListCompleted(request(List.of("#unsupported.target"), EnumSet.noneOf(ListSelectOption.class)), List.of());
+    }
+
+    @Test
+    void listShouldReturnMatchesForSupportedPatternsAlongsideAnUnsupportedPattern() {
+        assertListCompleted(request(List.of("#unsupported.target", "Drafts"), EnumSet.noneOf(ListSelectOption.class)), List.of("Drafts"));
+    }
+
+    @Test
+    void extendedListShouldCompleteWithoutMailboxResponsesWhenNoPatternsRemain() {
+        assertListCompleted(request(List.of(), EnumSet.of(ListSelectOption.SUBSCRIBED)), List.of());
+    }
+
+    @Test
+    void listShouldMatchAnUnqualifiedExactPatternInThePersonalNamespace() throws Exception {
+        Username alice = Username.of("alice");
+        MailboxSession aliceSession = mailboxManager.createSystemSession(alice);
+        MailboxPath sharedDrafts = MailboxPath.forUser(alice, "Drafts");
+        mailboxManager.createMailbox(sharedDrafts, aliceSession);
+        mailboxManager.setRights(sharedDrafts, MailboxACL.EMPTY.apply(MailboxACL.command()
+            .forUser(BOB)
+            .rights(MailboxACL.Right.Lookup)
+            .asAddition()), aliceSession);
+
+        assertListCompleted(new ListRequest("", "#user.alice.Drafts", new Tag("A1")), List.of("#user.alice.Drafts"));
+        assertListCompleted(new ListRequest("", "Drafts", new Tag("A2")), List.of("Drafts"));
+    }
+
+    @Test
+    void listShouldUseOtherUserNamespaceFromPatternAndRespectLookupRights() throws Exception {
+        Username alice = Username.of("alice");
+        MailboxSession aliceSession = mailboxManager.createSystemSession(alice);
+        MailboxPath visible = MailboxPath.forUser(alice, "Shared.visible");
+        mailboxManager.createMailbox(visible, aliceSession);
+        mailboxManager.createMailbox(MailboxPath.forUser(alice, "Shared.hidden"), aliceSession);
+        mailboxManager.createMailbox(MailboxPath.forUser(BOB, "Shared.visible"), mailboxSession);
+        mailboxManager.setRights(visible, MailboxACL.EMPTY.apply(MailboxACL.command()
+            .forUser(BOB)
+            .rights(MailboxACL.Right.Lookup)
+            .asAddition()), aliceSession);
+
+        String pattern = "#user.alice.Shared.%";
+        List<String> expected = List.of("#user.alice.Shared.visible");
+        assertListCompleted(new ListRequest("", pattern, new Tag("A1")), expected);
+        assertListCompleted(new ListRequest("Sent.", pattern, new Tag("A2")), expected);
+    }
+
     @Test
     void listSubscribedShouldReturnOnceASubscriptionMatchingSeveralPatterns() throws Exception {
         when(subscriptionManager.subscriptionsReactive(any())).thenReturn(Flux.just(
@@ -160,6 +224,20 @@ class ListProcessorTest {
         return listResponses(request).stream()
             .map(ListResponse::getName)
             .toList();
+    }
+
+    private void assertListCompleted(ListRequest request, List<String> expectedNames) {
+        List<ImapResponseMessage> responses = responses(testee, session, request);
+        assertThat(responses.stream()
+            .filter(ListResponse.class::isInstance)
+            .map(ListResponse.class::cast)
+            .map(ListResponse::getName))
+            .containsExactlyElementsOf(expectedNames);
+        assertThat(responses).hasSize(expectedNames.size() + 1);
+        assertThat(responses.getLast()).isInstanceOfSatisfying(StatusResponse.class, status -> {
+            assertThat(status.getServerResponseType()).isEqualTo(StatusResponse.Type.OK);
+            assertThat(status.getTag()).isEqualTo(request.getTag());
+        });
     }
 
     private List<ListResponse> listResponses(ListRequest request) {

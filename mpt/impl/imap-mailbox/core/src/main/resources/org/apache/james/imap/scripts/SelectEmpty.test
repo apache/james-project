@@ -64,6 +64,18 @@ S: abcd OK \[READ-WRITE\] SELECT completed.
 C: abcd SELECT subfolder1
 S: abcd NO SELECT failed. No such mailbox.
 
+# A trailing hierarchy delimiter does not name the existing test.subfolder mailbox.
+C: b3 LIST "" "#private.test.subfolder."
+S: b3 OK LIST completed.
+C: b4 SELECT "#private.test.subfolder."
+S: b4 NO .*
+
+# A doubled hierarchy delimiter does not name the existing test.subfolder mailbox.
+C: b1 LIST "" "#private.test..subfolder"
+S: b1 OK LIST completed.
+C: b2 SELECT "#private.test..subfolder"
+S: b2 NO .*
+
 # Cleanup
 C: a1 DELETE test1.subfolder1
 S: a1 OK DELETE completed.

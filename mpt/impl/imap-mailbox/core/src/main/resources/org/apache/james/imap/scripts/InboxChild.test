@@ -46,6 +46,9 @@ S: A4 OK \[READ-WRITE\] SELECT completed\.
 C: A5 CLOSE
 S: A5 OK CLOSE completed\.
 
+C: A5a SELECT Inbox.Sub
+S: A5a NO SELECT failed. No such mailbox.
+
 C: A6 RENAME inbox.sub inbox.renamed
 S: A6 OK RENAME completed\.
 
