@@ -94,6 +94,16 @@ public abstract class Listing implements ImapTestConstants {
     }
 
     @Test
+    public void listShouldTreatReferenceAsAHierarchyLevel() throws Exception {
+        simpleScriptedTestProtocol.run("ListReferenceHierarchy");
+    }
+
+    @Test
+    public void listShouldUseTheNamespaceOfAnAbsolutePattern() throws Exception {
+        simpleScriptedTestProtocol.run("ListNamespaceOverride");
+    }
+
+    @Test
     public void testXList() throws Exception {
         simpleScriptedTestProtocol
             .withLocale(Locale.ITALY)

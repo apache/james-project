@@ -29,6 +29,7 @@ import org.apache.james.mailbox.MailboxSessionUtil;
 import org.apache.james.mailbox.model.MailboxConstants;
 import org.apache.james.mailbox.model.MailboxFolderDelimiterAwareTest;
 import org.apache.james.mailbox.model.MailboxPath;
+import org.apache.james.mailbox.model.search.MailboxQuery;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -47,6 +48,20 @@ public abstract class PathConverterBasicContract extends MailboxFolderDelimiterA
     public final MailboxSession mailboxSession = MailboxSessionUtil.create(USERNAME, folderDelimiter());
 
     abstract PathConverter pathConverter();
+
+    @ParameterizedTest
+    @ValueSource(strings = {"foo.bar", "foo.bar.", "#private.foo.bar", "#private.foo.bar.",
+        "#user.username.foo.bar", "#user.username.foo.bar."})
+    public void mailboxQueryShouldMatchTheReferenceHierarchy(String reference) {
+        FakeImapSession session = new FakeImapSession();
+        session.setMailboxSession(mailboxSession);
+
+        MailboxQuery query = pathConverter().mailboxQuery(adjustToActiveFolderDelimiter(reference),
+            adjustToActiveFolderDelimiter("rag.baz"), session);
+
+        assertThat(query.isPathMatch(MailboxPath.forUser(USERNAME, adjustToActiveFolderDelimiter("foo.bar.rag.baz")))).isTrue();
+        assertThat(query.isPathMatch(MailboxPath.forUser(USERNAME, adjustToActiveFolderDelimiter("foo.barrag.baz")))).isFalse();
+    }
 
     @Test
     public void buildFullPathShouldAcceptNull() {

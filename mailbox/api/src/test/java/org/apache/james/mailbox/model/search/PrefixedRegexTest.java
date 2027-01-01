@@ -262,27 +262,6 @@ class PrefixedRegexTest {
         }
 
         @Test
-        void getCombinedNameShouldIgnoreDelimiterWhenPresentAtBeginningOfExpression() {
-            PrefixedRegex prefixedRegex = new PrefixedRegex(PREFIX, adjustToActiveFolderDelimiter(".mailbox"), folderDelimiter());
-
-            String actual = prefixedRegex.getCombinedName();
-
-            assertThat(actual).isEqualTo(adjustToActiveFolderDelimiter("name.mailbox"));
-        }
-
-        @Test
-        void getCombinedNameShouldIgnoreDelimiterWhenPresentAtEndOfMailboxName() {
-            PrefixedRegex prefixedRegex = new PrefixedRegex(
-                    PREFIX + adjustToActiveFolderDelimiter("."),
-                    adjustToActiveFolderDelimiter(".mailbox"),
-                    folderDelimiter());
-
-            String actual = prefixedRegex.getCombinedName();
-
-            assertThat(actual).isEqualTo(adjustToActiveFolderDelimiter("name.mailbox"));
-        }
-
-        @Test
         void isExpressionMatchShouldMatchInboxCaseInsensitively() {
             assertThat(new PrefixedRegex(EMPTY_PREFIX, "inbox", folderDelimiter()).isExpressionMatch("INBOX")).isTrue();
             assertThat(new PrefixedRegex(EMPTY_PREFIX, "Inbox", folderDelimiter()).isExpressionMatch("INBOX")).isTrue();
@@ -301,6 +280,10 @@ class PrefixedRegexTest {
 
         @Test
         void isExpressionMatchShouldMatchOtherNamesCaseSensitively() {
+            PrefixedRegex inboxes = new PrefixedRegex(EMPTY_PREFIX, "inboxes", folderDelimiter());
+            assertThat(inboxes.isExpressionMatch("inboxes")).isTrue();
+            assertThat(inboxes.isExpressionMatch("INBOXES")).isFalse();
+
             assertThat(new PrefixedRegex(EMPTY_PREFIX, "inbox*", folderDelimiter()).isExpressionMatch("INBOXES")).isFalse();
             assertThat(new PrefixedRegex(EMPTY_PREFIX, "inbox%", folderDelimiter()).isExpressionMatch("INBOX" + folderDelimiter() + "sub")).isFalse();
         }

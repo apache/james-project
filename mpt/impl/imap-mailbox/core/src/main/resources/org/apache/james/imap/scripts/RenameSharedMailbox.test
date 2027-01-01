@@ -82,7 +82,7 @@ S: A110 NO RENAME failed. Insufficient rights.
 # SubMailbox is renamed
 C: A111 RENAME #user.boby.sharedMailbox.child3 #user.boby.sharedMailbox.child3New
 S: A111 OK RENAME completed.
-C: A112 LIST "#user.boby.sharedMailbox.child3New.sub1" "*"
+C: A112 LIST "" "#user.boby.sharedMailbox.child3New.sub1"
 S: \* LIST \(\\HasNoChildren\) \".\" \"#user.boby.sharedMailbox.child3New.sub1\"
 S: A112 OK LIST completed.
 C: A113 MYRIGHTS #user.boby.sharedMailbox.child3

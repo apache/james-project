@@ -94,6 +94,7 @@ import org.apache.james.mailbox.model.QuotaRoot;
 import org.apache.james.mailbox.model.SearchOptions;
 import org.apache.james.mailbox.model.SearchQuery;
 import org.apache.james.mailbox.model.search.MailboxQuery;
+import org.apache.james.mailbox.model.search.PrefixedRegex;
 import org.apache.james.mailbox.util.EventCollector;
 import org.apache.james.mime4j.dom.Message;
 import org.apache.james.util.ClassLoaderUtils;
@@ -104,6 +105,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import com.github.fge.lambdas.Throwing;
@@ -1476,6 +1480,125 @@ public abstract class MailboxManagerTest<T extends MailboxManager> {
 
     @Nested
     class SearchTests {
+        // RFC 9051 section 6.3.9 leaves references without a trailing delimiter implementation-dependent.
+        // James ignores at most one trailing delimiter in the reference.
+        // Apart from that case, delimiters are always significant and never folded.
+        // A leading delimiter in the pattern is significant but does not make the pattern absolute (in
+        // contrast to a pattern starting with a namespace).
+        @ParameterizedTest
+        @CsvSource({
+            "foo.bar, rag.baz, foo.bar.rag.baz",
+            "foo.bar., rag.baz, foo.bar.rag.baz",
+            "foo.bar, rag.baz.,",
+            "foo.bar., rag.baz.,",
+            "foo.bar., rag..baz,",
+            "foo.bar.., rag.baz,",
+            "foo..bar., rag.baz,",
+            "foo.bar, .rag.baz,",
+            "foo.bar., .rag.baz,",
+            "foo.bar., ..rag.baz,",
+            "'', foo.rag.baz, foo.rag.baz",
+            "'', foo.rag.baz.,",
+            "'', .foo.rag.baz,",
+            "'', foo..bar,",
+            "., foo.rag.baz, foo.rag.baz",
+            "., .foo.rag.baz,",
+            "foo.bar, .,",
+            "foo.bar., .,",
+            "foo.bar, %, foo.bar.rag",
+            "foo.bar., %, foo.bar.rag",
+            "foo.bar, .%,",
+            "foo.bar., .%,",
+            "foo.bar, '', foo.bar",
+            "foo.bar., '', foo.bar"
+        })
+        void searchShouldTreatThePrefixAsAHierarchyLevel(String reference, String pattern, String expected) throws Exception {
+            session = mailboxManager.createSystemSession(USER_1);
+            char delimiter = session.getPathDelimiter();
+            mailboxManager.createMailbox(MailboxPath.forUser(USER_1, "foo.bar.rag.baz".replace('.', delimiter)), session);
+            mailboxManager.createMailbox(MailboxPath.forUser(USER_1, "foo.barrag.baz".replace('.', delimiter)), session);
+            mailboxManager.createMailbox(MailboxPath.forUser(USER_1, "foo.rag.baz".replace('.', delimiter)), session);
+
+            MailboxQuery query = MailboxQuery.privateMailboxesBuilder(session)
+                .expression(new PrefixedRegex(reference.replace('.', delimiter), pattern.replace('.', delimiter), delimiter))
+                .build();
+
+            List<MailboxPath> expectedPaths = Optional.ofNullable(expected)
+                .map(name -> List.of(MailboxPath.forUser(USER_1, name.replace('.', delimiter))))
+                .orElseGet(List::of);
+            assertThat(mailboxManager.search(query, session).collectList().block())
+                .extracting(MailboxMetaData::getPath)
+                .containsExactlyElementsOf(expectedPaths);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"foo.bar", "foo.bar."})
+        void searchShouldMatchAllDescendantsOfTheReference(String reference) throws Exception {
+            session = mailboxManager.createSystemSession(USER_1);
+            char delimiter = session.getPathDelimiter();
+            MailboxPath child = MailboxPath.forUser(USER_1, "foo.bar.child".replace('.', delimiter));
+            MailboxPath grandchild = child.child("grandchild", delimiter);
+            mailboxManager.createMailbox(grandchild, session);
+            mailboxManager.createMailbox(MailboxPath.forUser(USER_1, "foo.barrag.child".replace('.', delimiter)), session);
+
+            MailboxQuery query = MailboxQuery.privateMailboxesBuilder(session)
+                .expression(new PrefixedRegex(reference.replace('.', delimiter), "*", delimiter))
+                .build();
+
+            assertThat(mailboxManager.search(query, session).collectList().block())
+                .extracting(MailboxMetaData::getPath)
+                .containsExactlyInAnyOrder(child, grandchild);
+        }
+
+        @ParameterizedTest
+        @CsvSource({
+            "*rag, xrag, x.rag, true",
+            "%rag, xrag, x.rag, false",
+            "r*ag, rxag, r.x.ag, true",
+            "r%ag, rxag, r.x.ag, false",
+            "rag*, ragx, rag.baz, true",
+            "rag%, ragx, rag.baz, false"
+        })
+        void searchShouldApplyPatternWildcardsAtAnyPosition(String pattern, String sameLevel, String acrossLevels,
+                                                          boolean matchesAcrossLevels) throws Exception {
+            session = mailboxManager.createSystemSession(USER_1);
+            char delimiter = session.getPathDelimiter();
+            MailboxPath reference = MailboxPath.forUser(USER_1, "scope");
+            MailboxPath zeroCharacters = reference.child("rag", delimiter);
+            MailboxPath sameLevelMatch = reference.child(sameLevel, delimiter);
+            MailboxPath deeperMailbox = MailboxPath.forUser(USER_1, reference.getName() + delimiter + acrossLevels.replace('.', delimiter));
+            mailboxManager.createMailbox(zeroCharacters, session);
+            mailboxManager.createMailbox(sameLevelMatch, session);
+            mailboxManager.createMailbox(deeperMailbox, session);
+            mailboxManager.createMailbox(MailboxPath.forUser(USER_1, "elsewhere").child("rag", delimiter), session);
+
+            List<MailboxPath> expected = matchesAcrossLevels
+                ? List.of(zeroCharacters, sameLevelMatch, deeperMailbox)
+                : List.of(zeroCharacters, sameLevelMatch);
+
+            MailboxQuery query = MailboxQuery.privateMailboxesBuilder(session)
+                .expression(new PrefixedRegex(reference.getName(), pattern, delimiter))
+                .build();
+
+            assertThat(mailboxManager.search(query, session).collectList().block())
+                .extracting(MailboxMetaData::getPath)
+                .containsExactlyInAnyOrderElementsOf(expected);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"*scope", "s*cope", "scope*", "%scope", "s%cope", "scope%"})
+        void searchShouldTreatWildcardCharactersInTheReferenceLiterally(String reference) throws Exception {
+            session = mailboxManager.createSystemSession(USER_1);
+            char delimiter = session.getPathDelimiter();
+            mailboxManager.createMailbox(MailboxPath.forUser(USER_1, "scope").child("rag", delimiter), session);
+
+            MailboxQuery query = MailboxQuery.privateMailboxesBuilder(session)
+                .expression(new PrefixedRegex(reference, "rag", delimiter))
+                .build();
+
+            assertThat(mailboxManager.search(query, session).collectList().block()).isEmpty();
+        }
+
         @Test
         void searchShouldNotReturnResultsFromOtherNamespaces() throws Exception {
             assumeTrue(mailboxManager.hasCapability(MailboxCapabilities.Namespace));

@@ -45,5 +45,70 @@ C: a5 LSUB "" "inbox"
 S: \* LSUB \(\) \"\.\" \"INBOX\"
 S: a5 OK LSUB completed\.
 
+C: a6 LIST "" "INBOX"
+S: \* LIST \(\\HasNoChildren\) "\." "INBOX"
+S: a6 OK LIST completed\.
+
+C: a7 CREATE INBOX.Archive
+S: a7 OK \[MAILBOXID \(.+\)\] CREATE completed\.
+C: a8 CREATE inboxes.Archive
+S: a8 OK \[MAILBOXID \(.+\)\] CREATE completed\.
+
+# Only the INBOX component is case-insensitive.
+C: a9 LIST "" "INBOX.Archive"
+S: \* LIST \(\\HasNoChildren\) "\." "INBOX\.Archive"
+S: a9 OK LIST completed\.
+C: a10 LIST "" "inbox.Archive"
+S: \* LIST \(\\HasNoChildren\) "\." "INBOX\.Archive"
+S: a10 OK LIST completed\.
+C: a15 LIST "" "inbox.archive"
+S: a15 OK LIST completed\.
+
+C: a13 LIST "" "#private.INBOX.Archive"
+S: \* LIST \(\\HasNoChildren\) "\." "#private\.INBOX\.Archive"
+S: a13 OK LIST completed\.
+C: a14 LIST "" "#private.inbox.Archive"
+S: \* LIST \(\\HasNoChildren\) "\." "#private\.INBOX\.Archive"
+S: a14 OK LIST completed\.
+
+C: a17 LIST "" "inboxes.Archive"
+S: \* LIST \(\\HasNoChildren\) "\." "inboxes\.Archive"
+S: a17 OK LIST completed\.
+C: a18 LIST "" "INBOXES.Archive"
+S: a18 OK LIST completed\.
+
+C: a19 LIST "inboxes." "%"
+S: \* LIST \(\\HasNoChildren\) "\." "inboxes\.Archive"
+S: a19 OK LIST completed\.
+C: a20 LIST "INBOXES." "%"
+S: a20 OK LIST completed\.
+
+C: a11 LIST "INBOX." "%"
+S: \* LIST \(\\HasNoChildren\) "\." "INBOX\.Archive"
+S: a11 OK LIST completed\.
+C: a21 LIST "inbox." "%"
+S: \* LIST \(\\HasNoChildren\) "\." "INBOX\.Archive"
+S: a21 OK LIST completed\.
+
+C: a12 LIST "INBOX" "Archive"
+S: \* LIST \(\\HasNoChildren\) "\." "INBOX\.Archive"
+S: a12 OK LIST completed\.
+C: a22 LIST "inbox" "Archive"
+S: \* LIST \(\\HasNoChildren\) "\." "INBOX\.Archive"
+S: a22 OK LIST completed\.
+C: a16 LIST "INBOX" "archive"
+S: a16 OK LIST completed\.
+
+C: a23 LIST "#private.INBOX." "%"
+S: \* LIST \(\\HasNoChildren\) "\." "#private\.INBOX\.Archive"
+S: a23 OK LIST completed\.
+C: a24 LIST "#private.inbox." "%"
+S: \* LIST \(\\HasNoChildren\) "\." "#private\.INBOX\.Archive"
+S: a24 OK LIST completed\.
+
+C: a25 DELETE INBOX.Archive
+S: a25 OK DELETE completed\.
+C: a26 DELETE inboxes.Archive
+S: a26 OK DELETE completed\.
 C: 11 DELETE inboxes
 S: 11 OK DELETE completed\.
