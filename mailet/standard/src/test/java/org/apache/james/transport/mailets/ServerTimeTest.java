@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.apache.james.core.MailAddress;
 import org.apache.james.core.builder.MimeMessageBuilder;
-import org.apache.mailet.Attribute;
+import org.apache.mailet.Mail;
 import org.apache.mailet.base.test.FakeMail;
 import org.apache.mailet.base.test.FakeMailContext;
 import org.apache.mailet.base.test.FakeMailetConfig;
@@ -69,7 +69,7 @@ class ServerTimeTest {
     @Test
     void serviceShouldAnswerRemoteAddressesWhenRelayIsAllowed() throws Exception {
         testee.service(mail("victim@remote.org")
-            .attribute(Attribute.convertToAttribute("org.apache.james.SMTPIsAuthNetwork", true))
+            .attribute(Mail.SMTP_RELAY_ALLOWED_ATTRIBUTE)
             .build());
 
         assertThat(mailetContext.getSentMails()).hasSize(1);

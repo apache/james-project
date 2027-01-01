@@ -30,12 +30,6 @@ import org.apache.mailet.Mail;
  * This hook adds the default attributes to the just created Mail
  */
 public class AddDefaultAttributesMessageHook implements JamesMessageHook {
-
-    /**
-     * The mail attribute which get set if the client is allowed to relay
-     */
-    public static final String SMTP_AUTH_NETWORK_NAME = "org.apache.james.SMTPIsAuthNetwork";
-
     @Override
     public HookResult onMessage(SMTPSession session, Mail mail) {
         if (mail instanceof MailImpl) {
@@ -60,7 +54,7 @@ public class AddDefaultAttributesMessageHook implements JamesMessageHook {
             }
 
             if (session.isRelayingAllowed()) {
-                mail.setAttribute(Attribute.convertToAttribute(SMTP_AUTH_NETWORK_NAME, true));
+                mail.setAttribute(Mail.SMTP_RELAY_ALLOWED_ATTRIBUTE);
             }
         }
         return HookResult.DECLINED;

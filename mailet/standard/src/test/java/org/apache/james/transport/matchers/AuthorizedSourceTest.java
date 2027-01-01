@@ -130,7 +130,7 @@ public class AuthorizedSourceTest {
         FakeMail fakeMail = FakeMail.builder()
             .name("mail")
             .recipient(MailAddressFixture.ANY_AT_JAMES)
-            .attribute(SMTPIsAuthNetwork.makeAttribute(true))
+            .attribute(Mail.SMTP_RELAY_ALLOWED_ATTRIBUTE)
             .build();
 
         Collection<MailAddress> results = testee.match(fakeMail);
@@ -143,7 +143,7 @@ public class AuthorizedSourceTest {
         FakeMail fakeMail = FakeMail.builder()
             .name("mail")
             .recipient(MailAddressFixture.ANY_AT_JAMES)
-            .attribute(SMTPIsAuthNetwork.makeAttribute(false))
+            .attribute(new Attribute(Mail.SMTP_RELAY_ALLOWED_ATTRIBUTE.getName(), AttributeValue.of(false)))
             .build();
 
         Collection<MailAddress> results = testee.match(fakeMail);
@@ -160,7 +160,7 @@ public class AuthorizedSourceTest {
             .attribute(new Attribute(Mail.JMAP_AUTH_USER, AttributeValue.of(MailAddressFixture.ANY_AT_JAMES.asString())))
             .attribute(Mail.SENT_BY_MAILET_ATTRIBUTE)
             .attribute(Mail.SENT_BY_WEBADMIN_ATTRIBUTE)
-            .attribute(SMTPIsAuthNetwork.makeAttribute(true))
+            .attribute(Mail.SMTP_RELAY_ALLOWED_ATTRIBUTE)
             .build();
 
         Collection<MailAddress> results = testee.match(fakeMail);
